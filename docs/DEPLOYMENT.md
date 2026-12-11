@@ -213,8 +213,31 @@ None of those produce an error you would notice until the metrics say so. Hence 
    the data this app protects. Watch the metrics for a day.
 5. Then do Authentication. Cloud Storage and Functions are unused today, so leave them alone.
 
-**Rollback is immediate and total:** switch the service's enforcement back off in *App Check → APIs*.
+**Rollback is immediate and total:** switch the service's enforcement back off in *App Check → APIs*
+(or `PATCH …/services/firestore.googleapis.com?updateMask=enforcementMode` with `UNENFORCED`).
 Requests are accepted again within seconds. That switch is the reason it is safe to try.
+
+### Current state
+
+| Service | Enforcement | Since |
+|---|---|---|
+| `firestore.googleapis.com` | **ENFORCED** | 2026-12-11 |
+| `identitytoolkit.googleapis.com` (Authentication) | `UNENFORCED` | — (deliberate: one service at a time) |
+
+Firestore was enforced as soon as the client wiring was verified on the live bundle, because there
+were no users to lock out yet and the switch is reversible. What that means in practice:
+
+- The deployed site keeps working: sign-in is unaffected (Auth is not enforced) and the browser
+  obtains an App Check token on the first Firestore call.
+- **Local development now needs the debug provider**, or Firestore calls are rejected. `.env` carries
+  a registered debug token in `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN`; it only applies to the dev server
+  (`import.meta.env.DEV`), so a local `npm run preview` of a production build has no token and cannot
+  read Firestore.
+- The way to confirm it is working is *App Check → Metrics* after a real sign-in: verified requests
+  should dominate. A token-less script now gets rejected, which is the point.
+- Honest limit: a script driving a **real browser** still obtains valid tokens. App Check
+  removes `curl`, the raw REST API and naive scrapers; it does not turn the client into a trusted
+  party. Nothing does — the client is untrusted by definition.
 
 ## 6. Troubleshooting
 
