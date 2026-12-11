@@ -19,6 +19,7 @@ serviceAccount*.json
 firebase-debug.log
 firestore-debug.log
 ui-debug.log
+giftscraft-deploy-key-secret.json
 
 # Editor / OS
 .vscode/*

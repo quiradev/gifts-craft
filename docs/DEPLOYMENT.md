@@ -1,0 +1,204 @@
+# Deployment runbook
+
+Operational reference for shipping GiftsCraft: credentials, the two hosts, how a release happens,
+how to prove it happened, and how to undo it. First-time **console** setup (creating the project,
+enabling Google sign-in, creating Firestore, creating the App Check key) lives in the
+[README](../README.md#firebase-project--step-by-step); this file assumes those exist and covers the
+part that repeats.
+
+No secret value belongs in this repository. `.env` is gitignored and holds local development values;
+CI gets the same values from repository secrets. If a value ever appears in a commit, rotate it —
+removing it from `HEAD` is not enough.
+
+## 1. What this project currently uses
+
+| Thing | Value |
+|---|---|
+| Firebase / GCP project | `giftscraft-c7c9e` (project number `1032536101047`) |
+| Firebase Hosting site | `giftscraft-c7c9e` → <https://giftscraft-c7c9e.web.app> |
+| GitHub Pages site | <https://quiradev.github.io/gifts-craft/> (project subpath) |
+| Web app id | `1:1032536101047:web:61f39af127d6f479e3fd32` |
+| CI service account | `github-hosting-deploy@giftscraft-c7c9e.iam.gserviceaccount.com` |
+| Roles on that account | `roles/firebasehosting.admin`, `roles/serviceusage.apiKeysViewer` |
+| Deploy workflow | [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) — jobs `pages`, `hosting` |
+
+One build, two hosts. `dist/` is host-agnostic on purpose: Vite emits relative URLs
+(`base: './'`), the router is hash-based and the service-worker scope is relative, so the same
+artifacts are valid at a Hosting root and under a Pages project subpath. Never "fix" one host by
+making the build absolute.
+
+## 2. Credentials
+
+### 2.1 Repository secrets — they are not files
+
+GitHub Actions secrets live in *Settings → Secrets and variables → Actions*, encrypted and
+write-only (once saved, nobody can read them back, not even you). The workflow injects them as
+environment variables at build time, so **nothing is added to the repository** and nothing shows up
+in git history.
+
+| Secret | Needed by | Public? | Where its value comes from |
+|---|---|---|---|
+| `VITE_FIREBASE_API_KEY` | both builds | yes — ships in the bundle | Firebase console → *Project settings → Your apps → Web app → SDK setup and configuration* (`firebaseConfig.apiKey`), or your `.env` |
+| `VITE_FIREBASE_AUTH_DOMAIN` | both builds | yes | same snippet (`authDomain`) |
+| `VITE_FIREBASE_PROJECT_ID` | both builds | yes | same snippet (`projectId`) |
+| `VITE_FIREBASE_STORAGE_BUCKET` | both builds | yes | same snippet (`storageBucket`) |
+| `VITE_FIREBASE_MESSAGING_SENDER_ID` | both builds | yes | same snippet (`messagingSenderId`) |
+| `VITE_FIREBASE_APP_ID` | both builds | yes | same snippet (`appId`) |
+| `VITE_FIREBASE_APPCHECK_SITE_KEY` | both builds | yes | Google Cloud console → *Security → Fraud Defense* → the key's **key ID** |
+| `FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E` | `hosting` job only | **no — private key** | Google Cloud console → *IAM & Admin → Service accounts → the CI account → Keys → Add key → Create new key → JSON* |
+
+The seven `VITE_*` values are public by design: they ship inside every client bundle and hiding them
+is not security. They live in secrets anyway so that a fork cannot be pointed at someone else's
+project, and so that a build without them produces an app that **says it is unconfigured** instead of
+a broken one — `src/lib/config.ts` shape-checks the values and the login screen names what is
+missing.
+
+The service-account JSON is the opposite: a private key that never expires. It is only needed if CI
+should publish Hosting. Locally, Hosting deploys with your own `firebase login` session and needs no
+secret at all.
+
+### 2.2 Creating the service account
+
+Manual route (what this project used):
+
+1. <https://console.cloud.google.com/iam-admin/serviceaccounts?project=giftscraft-c7c9e> with the
+   Firebase project selected.
+2. **Create service account** → name it for its job, e.g. `github-hosting-deploy`.
+3. Grant exactly the roles the deploy needs:
+   - `roles/firebasehosting.admin` — create and release Hosting versions.
+   - `roles/serviceusage.apiKeysViewer` — required for deploys made with the Firebase CLI.
+   - *Not* `roles/firebaseauth.admin` and *not* `roles/run.viewer`: the first is only needed by
+     actions that register preview URLs as Auth domains, the second only when Hosting rewrites
+     target Cloud Run. Neither is used here.
+4. **Keys → Add key → Create new key → JSON.** The downloaded file *is* the credential; paste its
+   whole content as the value of `FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E` and then delete the file
+   (or store it in a password manager). Never copy it into the repo, a chat, or a `.env`.
+
+Automated alternative: `firebase init hosting:github` creates the account, the key and the GitHub
+secret in one pass. It needs a GitHub personal access token pasted into its prompt, and it writes its
+own `firebase-hosting-*.yml` workflows — delete those if you already have `deploy.yml`, or use it
+when you also want per-PR preview channels.
+
+Keyless alternative: Workload Identity Federation (`google-github-actions/auth` with an OIDC
+provider) removes the long-lived key entirely. More setup, better posture; the workflow's auth step
+is the only thing that changes.
+
+### 2.3 Rotating or revoking
+
+- **Lost or leaked key**: delete it in *Service accounts → the account → Keys*, then create a new one
+  and update the secret. Deleting the key takes effect immediately; the next deploy fails until the
+  secret is updated.
+- **Retire CI deploys**: delete the service account (its role bindings go with it) and delete the
+  secret. `npm run deploy:hosting` from a machine that has run `firebase login` still works.
+- **Firebase web config or App Check key**: rotate in their consoles and update `.env` plus the
+  secrets together — a half-updated pair is exactly the failure the shape check is meant to catch.
+
+## 3. Deploy paths
+
+| What you want | What to run | What happens |
+|---|---|---|
+| **Both hosts** (normal case) | commit, then `npm run deploy` | `git push` triggers CI: the `pages` job publishes the Pages site, the `hosting` job publishes Hosting (only if the service-account secret exists). Then Hosting is released locally as well by `firebase deploy --only hosting`. |
+| **Hosting only** | `npm run deploy:hosting` | `predeploy` in `firebase.json` runs `npm run build:deploy` first, so the release is never a stale `dist/`. |
+| **Pages only** | push to `main` | CI's `pages` job. Nothing is published from a local build: the Pages deployment consumes the artifact uploaded by the workflow. |
+| **From a phone, no terminal** | GitHub → *Actions → Deploy → Run workflow* | `workflow_dispatch` runs both jobs against the latest `main`. The GitHub mobile web UI works; the mobile app can re-run the last run. |
+| **Firestore rules** | `firebase deploy --only firestore:rules` | Rules are **not** part of the site deploy; they are released on their own and are what actually enforce privacy. |
+
+`npm run deploy:hosting` requires the Firebase CLI (`npm i -g firebase-tools`, or use
+`npx firebase-tools@15`). If a dev server or `vite preview` is running, Vite's project lock makes a
+plain `vite build` fail; that is why `build:deploy` passes `--bypass-lock`.
+
+## 4. Verifying a deploy (do not skip)
+
+1. **Hosting headers** — the cache policy is per path and it is the reason this project can update a
+   PWA instantly:
+   ```bash
+   for p in / /index.html /sw.js /manifest.webmanifest; do
+     printf '%-22s ' "$p"
+     curl -s -o /dev/null -D - "https://giftscraft-c7c9e.web.app$p" | tr -d '\r' | grep -i '^cache-control'
+   done
+   # expect: no-cache, must-revalidate   for all four
+   curl -s -o /dev/null -D - "https://giftscraft-c7c9e.web.app/assets/$(curl -s https://giftscraft-c7c9e.web.app/ | grep -o 'assets/index-[A-Za-z0-9_-]*\.js' | head -1 | cut -d/ -f2)" | tr -d '\r' | grep -i '^cache-control'
+   # expect: public, max-age=31536000, immutable
+   ```
+   Watch out: the header rule for `"/index.html"` does **not** match a request for `/`; both entries
+   are required.
+
+2. **The app actually boots from the deployed bundle** — open the site, and check that the config
+   check is silent (no "config incomplete" banner) and that the service worker registers with the
+   expected scope (`/` on Hosting, `/gifts-craft/` on Pages).
+
+3. **Which release is live and what it contains** (Hosting):
+   ```bash
+   firebase hosting:channel:list --project giftscraft-c7c9e     # shows the live channel release time
+   ```
+   Deeper, via the Hosting API (needs an OAuth token; never print or commit it):
+   ```bash
+   TOKEN=$(python -c "import json,os;print(json.load(open(os.path.expanduser('~/.config/configstore/firebase-tools.json')))['tokens']['access_token'])")
+   curl -s -H "Authorization: Bearer $TOKEN" \
+     "https://firebasehosting.googleapis.com/v1beta1/sites/giftscraft-c7c9e/releases?pageSize=1"
+   ```
+
+4. **Firestore rules actually released** (not just "compiled locally"):
+   ```bash
+   TOKEN=$(python -c "import json,os;print(json.load(open(os.path.expanduser('~/.config/configstore/firebase-tools.json')))['tokens']['access_token'])")
+   curl -s -H "Authorization: Bearer $TOKEN" \
+     "https://firebaserules.googleapis.com/v1/projects/giftscraft-c7c9e/releases"
+   ```
+   The `cloud.firestore` release must point at a recent `rulesetName`.
+
+5. **Sign-in on every host** — a popup that reaches `accounts.google.com` carrying this project's
+   `client_id` proves both the provider is enabled and the origin is authorized. `auth/unauthorized-domain`
+   and `auth/operation-not-allowed` are the two failures to look for, and they are per host.
+
+6. **App Check tokens** — in DevTools → Network, a correctly wired client requests
+   `www.google.com/recaptcha/enterprise.js?render=explicit` and later
+   `content-firebaseappcheck.googleapis.com`. The exchange only happens when the app makes its first
+   Firebase call, so it will not appear on the login screen. The authoritative numbers are in the
+   console: *Security → App Check → Metrics* (valid vs invalid tokens). Keep enforcement **off** until
+   that graph shows valid tokens for a few days on both hosts.
+
+7. **Pages subpath pre-flight** (before blaming CI) — serve the built `dist/` the way Pages serves it:
+   ```bash
+   npm run build
+   mkdir -p /tmp/pages-preview/gifts-craft && cp -r dist/* /tmp/pages-preview/gifts-craft/
+   python -m http.server 8137 --directory /tmp/pages-preview
+   # open http://127.0.0.1:8137/gifts-craft/ and check the SW scope is /gifts-craft/
+   ```
+
+8. **Cold-visit weight** (measure, do not guess). In DevTools console, after unregistering the service
+   worker and clearing caches, else the service worker answers and every number reads 0:
+   ```js
+   performance.getEntriesByType('resource').reduce((a, r) => a + r.transferSize, 0) / 1024 + ' KB'
+   ```
+   Reference points measured on this app: ~292 KB cold without App Check, ~650 KB once the reCAPTCHA
+   Enterprise script is wired (that script is ~358 KB and comes from `gstatic.com`, so it counts
+   against the user's data, not against Hosting's egress).
+
+## 5. Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `pages` job fails at **`actions/configure-pages`** with "Get Pages site failed … Not Found" | Pages is not enabled on the repository. | *Settings → Pages → Source: **GitHub Actions***. |
+| `pages` job fails at **`actions/deploy-pages`** | Pages is enabled but publishing from a branch, which cannot consume a workflow artifact. | Same setting: the Source must be **GitHub Actions**, not "Deploy from a branch". |
+| `GET /repos/{owner}/{repo}/pages` returns 404 | **Misleading on its own**: the endpoint requires authentication, so anonymous calls 404 whether or not Pages is enabled. | Trust the workflow step that fails, or query it with a token. |
+| `hosting` job succeeds but nothing is published | The service-account secret is missing; the job skips the deploy steps on purpose and prints a notice. | Add `FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E`, or deploy locally with `npm run deploy:hosting`. |
+| Hosting deploy fails with a permissions error | The service account is missing `roles/firebasehosting.admin`, or `roles/serviceusage.apiKeysViewer` for CLI deploys. | Grant them on the project. |
+| `firebase deploy` dies with "Found another Vite build process for this project (PID …)" | A dev server or `vite preview` holds the project lock; `predeploy` inherits it. | Use `npm run build:deploy` (`--bypass-lock`); `predeploy` already does. |
+| Sign-in fails with `auth/unauthorized-domain` on one host but not the other | Authorized domains are per origin. | Add that host under *Authentication → Settings → Authorized domains*. |
+| Sign-in fails with `auth/operation-not-allowed` | Google provider disabled. | *Authentication → Sign-in method → Google → Enable*. |
+| App Check tokens rejected although the client looks right | The registered provider and the client provider disagree (Enterprise vs v3), or the host is missing from the key's domain list. | The client uses `ReCaptchaEnterpriseProvider`; the App Check registration must be reCAPTCHA **Enterprise** and the key's domain list must name every host — host only, never a path, and never `localhost`. |
+| App Check logs "skipped: … still a placeholder" | `VITE_FIREBASE_APPCHECK_SITE_KEY` is empty. | App Check is optional; fill the key when you are ready. Local development uses `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN` instead, because production keys must not list `localhost`. |
+| A change is not visible after a deploy | A service worker cache outlives reloads. | Unregister the SW and delete caches from the page, then reload; on Pages also expect a short `Cache-Control` delay, which Hosting does not have. |
+
+## 6. Cost and quota notes
+
+- **Hosting (Spark)**: no-cost up to 10 GB/month of data transfer; past it, Spark **disables** the
+  site until the next month, while Blaze bills overage (~$0.15/GiB). Adding a budget alert, and a
+  quota cap if you want a hard stop, is the cheap insurance.
+- **Firestore (Spark)**: 50k document reads and 20k writes per day, 1 GiB stored, 10 GiB/month egress.
+  For a collaborative app with live listeners this is the quota that binds first, not Hosting.
+- **App Check / reCAPTCHA Enterprise**: no-cost up to 10k assessments per month, then paid. The token
+  TTL decides how often a session re-attests (the library refreshes at roughly half the TTL, so the
+  1-hour default is ~2 per hour per active session).
+- **GitHub Pages**: 1 GB published site, ~100 GB/month soft bandwidth, 10 builds/hour (not applicable
+  when publishing through a custom Actions workflow, which this repo does).

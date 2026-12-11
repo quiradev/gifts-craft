@@ -11,7 +11,7 @@ deseos, reserva de regalos sin duplicados, colaboración con reparto de gastos y
 mensajería anónima para coordinarse sin romper la sorpresa.
 
 **Restricción de partida:** cero backend propio. Todo estático y desplegable en
-GitHub Pages; el estado y la autorización viven en Firebase.
+GitHub Pages y Firebase Hosting; el estado y la autorización viven en Firebase.
 
 ## 2. Alcance
 

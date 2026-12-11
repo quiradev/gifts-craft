@@ -3,7 +3,8 @@
 > Este fichero cumple la función del `AGENTS.md` que no se pudo crear (ruta protegida).
 > Todo agente que trabaje en `D:\workspace\gifts-craft` debe leerlo primero.
 
-App web colaborativa y **100% estática** (GitHub Pages) para gestionar intercambios y
+App web colaborativa y **100% estática** (Firebase Hosting y GitHub Pages, un solo build) para
+gestionar intercambios y
 compras conjuntas de regalos. Sin backend propio: Firebase Auth (Google) + Firestore
 con listeners en tiempo real (`onSnapshot`).
 

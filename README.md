@@ -1,10 +1,12 @@
 # GiftsCraft
 
-Collaborative group-gift and Secret Santa web app. Static PWA on **GitHub Pages**, backend
-on **Firebase** (Google auth + Firestore real time + App Check), bilingual UI (**en / es**).
+Collaborative group-gift and Secret Santa web app. Static PWA on **Firebase Hosting and GitHub
+Pages** (one build, two hosts), backend on **Firebase** (Google auth + Firestore real time + App
+Check), bilingual UI (**en / es**).
 
-The design system lives in [`DESIGN.md`](DESIGN.md); the architecture, data model, rules
-engine and task register live in [`docs/`](docs/).
+The design system lives in [`DESIGN.md`](DESIGN.md); the architecture, data model, rules engine and
+task register live in [`docs/`](docs/); credentials, deploy paths and verification are in
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
 ---
 
@@ -18,7 +20,7 @@ engine and task register live in [`docs/`](docs/).
 | PWA | `vite-plugin-pwa` (Workbox): app shell precached, Firestore/Auth **NetworkOnly** |
 | i18n | Typed `en`/`es` catalogues, browser detection, `localStorage` override |
 | Tests | Vitest (pure domain logic: money, draw engine, rule normalisation) |
-| Deploy | GitHub Actions → GitHub Pages (`.github/workflows/deploy.yml`) |
+| Deploy | GitHub Actions → **Firebase Hosting + GitHub Pages** from one `dist/` (see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)) |
 
 ## Local development
 
@@ -37,8 +39,8 @@ Without a `.env`, the app builds and renders, but sign-in is disabled and it say
 
 Do these once; they take about ten minutes.
 
-1. **Create the project** — <https://console.firebase.google.com> → *Add project* →
-   name it `gifts-craft` (or anything) → Google Analytics is optional.
+1. **Create the project** — <https://console.firebase.google.com> → *Add project* → any name
+   (this repo's is `giftscraft-c7c9e`) → Google Analytics is optional.
 2. **Register the web app** — project overview → the `</>` icon → nickname `gifts-craft`
    web → *Register app*. Firebase shows a `firebaseConfig` object: **copy it**, it is
    what step 7 needs. Skip the CLI snippets it offers.
@@ -47,9 +49,12 @@ Do these once; they take about ten minutes.
 4. **Authorise your domains** — *Authentication → Settings → Authorized domains → Add
    domain*:
    - `localhost` (already there)
-   - `<your-github-user>.github.io`
+   - `<project-id>.firebaseapp.com` and `<project-id>.web.app` (Hosting — usually already
+     there once Hosting is set up)
+   - `<your-github-user>.github.io` (Pages: the **host** only, never the `/repo/` path)
    - your custom domain, if you have one
-   Without this, `signInWithPopup` fails with `auth/unauthorized-domain`.
+   The list is per origin, so a missing entry fails on that host only, with
+   `auth/unauthorized-domain`.
 5. **Create Firestore** — *Build → Firestore Database → Create database → Production
    mode* → region `europe-west1` (or `europe-west3`). Production mode starts locked down;
    the rules in this repo open exactly what the app needs.
@@ -59,8 +64,8 @@ Do these once; they take about ten minutes.
    npx firebase-tools use --add          # pick your project, alias "default"
    npx firebase-tools deploy --only firestore:rules
    ```
-   (`.firebaserc` currently points at a project named `gifts-craft`; change it here or in
-   the console if your project id differs.)
+   `.firebaserc` holds that project id for the default alias; `firebase use --add` rewrites it, so
+   check the id there matches the project you created before deploying rules.
 7. **Write `.env`** — copy `.env.example` and fill the values from step 2:
 
    | Variable | Where it comes from |
@@ -119,12 +124,22 @@ its credential exists.
   `/gifts-craft/` path, and never add `localhost`.
 
 **Once, in GitHub**: *Settings → Pages → Source: **GitHub Actions*** (not "Deploy from a branch" —
-the workflow uploads an artifact), and these repository secrets (*Settings → Secrets and variables →
-Actions*): `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`,
-`VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`,
-`VITE_FIREBASE_APPCHECK_SITE_KEY`, plus `FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E` only if CI should
-publish Hosting too (`firebase init hosting:github`, or a service account with
-`roles/firebasehosting.admin` and its JSON key).
+the workflow uploads an artifact, and `deploy-pages` cannot publish from a branch source).
+
+Then add the **repository secrets** (*Settings → Secrets and variables → Actions*). Secrets are not
+files: they live in the repository settings, encrypted and write-only, and the workflow injects them
+at build time, so nothing is ever added to the repository or to git history.
+
+| Secret | Required for | Public? |
+|---|---|---|
+| `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID` | both hosts | yes — they ship in the bundle |
+| `VITE_FIREBASE_APPCHECK_SITE_KEY` | both hosts (optional) | yes |
+| `FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E` | only the `hosting` job | **no — a private key** |
+
+Without the `VITE_*` secrets the Pages build still succeeds but ships an app that reports itself as
+unconfigured. Without the service-account secret, the `hosting` job skips itself with a notice.
+Where each value comes from, how to create the service account and how to rotate any of them:
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) §2.
 
 **Two hosts, two origins**: Auth sessions (localStorage), service-worker caches and App Check tokens
 are all per-origin. Someone who visits both signs in twice and downloads the shell twice — that is

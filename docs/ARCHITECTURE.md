@@ -11,8 +11,8 @@ Versión 0.1 · Fase 0
 | Estilos | **Tailwind v4 compilado en autoría a `assets/css/styles.css` (commiteado)** | `theme.css` se exporta de `DESIGN.md` con `designmd export --format css-tailwind`. Sin CDN en producción (el Play CDN pesa ~120 KB y compila en el navegador). |
 | Auth | Firebase Authentication, `GoogleAuthProvider`, `signInWithPopup` con fallback a `signInWithRedirect` | Único login requerido. |
 | Datos | Firestore (modular SDK v10+, ESM desde `gstatic`) | Listeners `onSnapshot`, reglas declarativas. |
-| Hosting | GitHub Pages | Estático puro. |
-| Routing | Hash router (`#/g/<groupId>/...`) | Pages no reescribe rutas; el hash evita 404 al recargar. |
+| Hosting | **Firebase Hosting y GitHub Pages**, un solo `dist/` | Estático puro en ambos. Hosting aporta cabeceras de caché por ruta, rollback y dominio propio; Pages aporta ~10× de cuota de banda ancha. Rutas relativas + hash hacen el mismo artefacto válido en raíz y en subpath. |
+| Routing | Hash router (`#/g/<groupId>/...`) | Ningún host reescribe rutas; el hash evita 404 al recargar y mantiene el artefacto válido bajo subpath. |
 | Build | **Opcional**, solo para CSS | `npm run css` en local; el repo contiene el CSS compilado. |
 
 Descartado explícitamente: Vite como requisito (el usuario debe poder clonar y servir),
@@ -49,12 +49,12 @@ puras y se pueden probar con `node --test` sin emulador.
 ```
 gifts-craft/
 ├── index.html                  # shell + <template> de todas las vistas
-├── 404.html                    → redirección a index (Pages)
+├── 404.html                    → no necesario con hash routing (el workflow no lo publica)
 ├── DESIGN.md
 ├── AGENTS.md                   # (protegido: ver docs/PROJECT-CONTEXT.md)
 ├── firestore.rules
-├── firebase.json               # solo para `firebase deploy --only firestore:rules`
-├── .firebaserc
+├── firebase.json               # hosting (dist + cabeceras) y reglas de Firestore
+├── .firebaserc                 # id del proyecto por defecto
 ├── package.json                # devDependencies: tailwindcss, firebase-tools (no runtime)
 ├── README.md
 ├── docs/
@@ -185,25 +185,45 @@ formulario debe ser usable en menos de 10 segundos con teclado.
 
 ## 9. Despliegue
 
-**GitHub Pages**
-1. Settings → Pages → Source: *Deploy from a branch*, branch `main`, folder `/ (root)`.
-2. La app no usa rutas limpias: `#/...` funciona sin 404.
-3. `404.html` redirige a `index.html` conservando el hash.
+Un solo artefacto (`dist/`) sirve a dos hosts. Procedimiento completo, credenciales y
+verificación: [`DEPLOYMENT.md`](DEPLOYMENT.md).
 
-**Firebase**
-1. Crear proyecto → habilitar Authentication → Google.
+**GitHub Pages**
+1. Settings → Pages → Source: **GitHub Actions** — no "Deploy from a branch": `deploy-pages`
+   consume el artifact que sube el workflow, y con fuente de rama ese paso falla.
+2. `.github/workflows/deploy.yml` corre tests, construye y publica el artifact.
+3. La app no usa rutas limpias: `#/...` funciona sin 404, así que no hace falta `404.html`.
+4. El sitio queda bajo un subpath (`/<repo>/`), válido gracias a `base: './'` y al scope
+   relativo del service worker.
+
+**Firebase Hosting**
+1. `firebase.json` → `hosting.public = "dist"` y `predeploy = npm run build:deploy`, con
+   cabeceras por ruta: `no-cache` en `/`, `index.html`, `sw.js` y `manifest.webmanifest`;
+   `immutable` en `/assets/**`; un día en `/icons/**`. La regla de `/index.html` **no** cubre
+   `/`: hacen falta las dos.
+2. `firebase deploy --only hosting`, o el job `hosting` de CI (requiere el secreto del service
+   account; sin él se salta a sí mismo con un aviso).
+
+**Firebase (backend)**
+1. Authentication → *Sign-in method* → Google habilitado.
 2. Authentication → Settings → *Authorized domains*: `localhost`,
-   `<usuario>.github.io`, y el dominio propio si existe.
-3. Crear Firestore en modo producción, región `europe-west1`.
-4. `firebase deploy --only firestore:rules,firestore:indexes`.
-5. `js/firebase-config.js` con la config web (apiKey, authDomain, projectId, …).
+   `<proyecto>.firebaseapp.com`, `<proyecto>.web.app`, `<usuario>.github.io` y el dominio propio
+   si existe. Es por origen: el que falte falla sólo en ese host.
+3. Firestore en modo producción, región `europe-west1`, con las reglas desplegadas aparte:
+   `firebase deploy --only firestore:rules`. El deploy del sitio no toca las reglas.
+4. App Check con reCAPTCHA Enterprise: la clave se crea en Google Cloud (*Security → Fraud
+   Defense*) con **todos** los hosts en su lista de dominios, y se registra en App Check → Apps.
+   El cliente usa `ReCaptchaEnterpriseProvider`: registrarlo para v3 invalida todos los tokens.
+5. La config web va por variables de entorno (`VITE_FIREBASE_*`): `.env` en local, secretos del
+   repo en CI. Nunca un fichero de config commiteado.
 
 **Local**
 ```bash
-cd gifts-craft
-python -m http.server 5173     # o: npx serve .
-npm install && npm run css     # solo si tocas Tailwind
-node --test tests/
+npm install
+npm run dev                                  # http://localhost:5173
+npm test                                     # lógica de dominio pura
+npm run build                                # → dist/
+python -m http.server 8137 --directory dist  # o: npm run preview
 ```
 
 ## 10. Fases
@@ -227,4 +247,4 @@ node --test tests/
 | 1 doc = 1 MB, 20k writes/día gratis | Grupos muy grandes | Listeners acotados al grupo; sin escribir en cada tecla |
 | Listeners por miembro | Coste de lecturas | Un snapshot de `wishes` por grupo, agrupado por pestaña |
 | Alias anónimos revelables por DevTools | Fuga de identidad en modo oculto | Autoría en subdoc privado (`DATA-MODEL.md §4.3`) |
-| GitHub Pages sin cabeceras | No hay CSP por header | `<meta http-equiv="Content-Security-Policy">` parcial + sin `innerHTML` |
+| GitHub Pages no permite cabeceras | Sin CSP por header y caché de `sw.js` no controlable (actualizaciones con retardo) | Firebase Hosting sí las controla y es el host principal; en Pages, `<meta http-equiv="Content-Security-Policy">` parcial + sin `innerHTML`, y aceptar el retardo del service worker |
