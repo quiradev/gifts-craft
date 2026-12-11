@@ -1,0 +1,210 @@
+import {
+  arrayUnion,
+  collection,
+  doc,
+  getDoc,
+  increment,
+  onSnapshot,
+  query,
+  runTransaction,
+  serverTimestamp,
+  where,
+} from 'firebase/firestore';
+import type { Timestamp } from 'firebase/firestore';
+import { db } from '../firebase';
+import { DEFAULT_PRESETS, normalizeSettings } from '../lib/settings';
+import type { GroupSettings } from '../lib/settings';
+
+export type Role = 'owner' | 'admin' | 'member';
+
+export type Exclusion = { uidA: string; uidB: string; proposedBy: string };
+
+export type Group = {
+  id: string;
+  name: string;
+  inviteCode: string;
+  ownerUid: string;
+  adminUids: string[];
+  memberUids: string[];
+  memberCount: number;
+  settings: GroupSettings;
+  exclusions: Exclusion[];
+  assignments: Record<string, string[]>;
+  createdAt: Timestamp | null;
+};
+
+export type Member = {
+  uid: string;
+  displayName: string;
+  photoURL: string;
+  role: Role;
+  joinedAt: Timestamp | null;
+};
+
+/** Codes are unambiguous on purpose: no 0/O, no 1/I/L. */
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+function randomCode(length = 6): string {
+  let out = '';
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  for (const byte of bytes) {
+    out += CODE_ALPHABET[byte % CODE_ALPHABET.length];
+  }
+  return out;
+}
+
+export type AppErrorCode = 'unavailable' | 'collision' | 'invalid_code' | 'already_member' | 'not_member';
+
+export class AppError extends Error {
+  code: AppErrorCode;
+  constructor(code: AppErrorCode) {
+    super(code);
+    this.code = code;
+    this.name = 'AppError';
+  }
+}
+
+function requireDb() {
+  if (!db) throw new AppError('unavailable');
+  return db;
+}
+
+/** Collision is settled by the invite document id itself: two groups cannot own one code. */
+async function createUniqueCode(groupId: string, groupName: string, uid: string): Promise<string> {
+  const firestore = requireDb();
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const code = randomCode();
+    const ref = doc(firestore, 'invites', code);
+    const existing = await getDoc(ref);
+    if (existing.exists()) continue;
+    await runTransaction(firestore, async (tx) => {
+      const again = await tx.get(ref);
+      if (again.exists()) throw new AppError('collision');
+      tx.set(ref, {
+        groupId,
+        groupName,
+        createdByUid: uid,
+        createdAt: serverTimestamp(),
+        revoked: false,
+        uses: 0,
+      });
+    });
+    return code;
+  }
+  throw new AppError('collision');
+}
+
+export function subscribeGroups(uid: string, onChange: (groups: Group[]) => void): () => void {
+  if (!db) return () => undefined;
+  const q = query(collection(db, 'groups'), where('memberUids', 'array-contains', uid));
+  return onSnapshot(q, (snapshot) => {
+    const groups = snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Group, 'id'>) }));
+    groups.sort((a, b) => (a.createdAt?.toMillis() ?? 0) - (b.createdAt?.toMillis() ?? 0));
+    onChange(groups);
+  });
+}
+
+export function subscribeGroup(groupId: string, onChange: (group: Group | null) => void): () => void {
+  if (!db) return () => undefined;
+  return onSnapshot(doc(db, 'groups', groupId), (snapshot) => {
+    onChange(snapshot.exists() ? { id: snapshot.id, ...(snapshot.data() as Omit<Group, 'id'>) } : null);
+  });
+}
+
+export function subscribeMembers(groupId: string, onChange: (members: Member[]) => void): () => void {
+  if (!db) return () => undefined;
+  return onSnapshot(collection(db, 'groups', groupId, 'members'), (snapshot) => {
+    const members = snapshot.docs.map((d) => d.data() as Member);
+    members.sort((a, b) => (a.joinedAt?.toMillis() ?? 0) - (b.joinedAt?.toMillis() ?? 0));
+    onChange(members);
+  });
+}
+
+export async function createGroup(input: {
+  uid: string;
+  displayName: string;
+  photoURL: string;
+  name: string;
+  mode: GroupSettings['mode'];
+}): Promise<string> {
+  const firestore = requireDb();
+  const groupRef = doc(collection(firestore, 'groups'));
+  const settings = normalizeSettings({ ...DEFAULT_PRESETS[input.mode], mode: input.mode });
+  const code = await createUniqueCode(groupRef.id, input.name, input.uid);
+
+  await runTransaction(firestore, async (tx) => {
+    tx.set(groupRef, {
+      name: input.name.trim(),
+      inviteCode: code,
+      ownerUid: input.uid,
+      adminUids: [],
+      memberUids: [input.uid],
+      memberCount: 1,
+      settings,
+      exclusions: [],
+      assignments: {},
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    tx.set(doc(firestore, 'groups', groupRef.id, 'members', input.uid), {
+      uid: input.uid,
+      displayName: input.displayName,
+      photoURL: input.photoURL,
+      role: 'owner',
+      inviteCode: code,
+      joinedAt: serverTimestamp(),
+    });
+    tx.set(
+      doc(firestore, 'users', input.uid),
+      { groupIds: arrayUnion(groupRef.id) },
+      { merge: true },
+    );
+  });
+
+  return groupRef.id;
+}
+
+export async function joinGroupByCode(input: {
+  uid: string;
+  displayName: string;
+  photoURL: string;
+  inviteCode: string;
+}): Promise<string> {
+  const firestore = requireDb();
+  const code = input.inviteCode.trim().toUpperCase();
+  const inviteRef = doc(firestore, 'invites', code);
+  const invite = await getDoc(inviteRef);
+  if (!invite.exists()) throw new AppError('invalid_code');
+
+  const inviteData = invite.data() as { groupId?: string; revoked?: boolean };
+  const groupId = inviteData.groupId;
+  if (!groupId || inviteData.revoked) throw new AppError('invalid_code');
+
+  await runTransaction(firestore, async (tx) => {
+    const groupRef = doc(firestore, 'groups', groupId);
+    const groupSnap = await tx.get(groupRef);
+    if (!groupSnap.exists()) throw new AppError('invalid_code');
+
+    const group = groupSnap.data() as Group;
+    if (group.memberUids?.includes(input.uid)) throw new AppError('already_member');
+
+    tx.set(doc(firestore, 'groups', groupId, 'members', input.uid), {
+      uid: input.uid,
+      displayName: input.displayName,
+      photoURL: input.photoURL,
+      role: 'member',
+      inviteCode: code,
+      joinedAt: serverTimestamp(),
+    });
+    tx.update(groupRef, {
+      memberUids: arrayUnion(input.uid),
+      memberCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+    tx.set(doc(firestore, 'users', input.uid), { groupIds: arrayUnion(groupId) }, { merge: true });
+    tx.update(inviteRef, { uses: increment(1) });
+  });
+
+  return groupId;
+}

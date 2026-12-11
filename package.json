@@ -1,0 +1,35 @@
+{
+  "name": "gifts-craft",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Collaborative group-gift and Secret Santa app. Static PWA on GitHub Pages, Firebase backend.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "tsc --noEmit",
+    "tokens": "npx -y -p @google/design.md designmd export --format css-tailwind DESIGN.md > src/styles/theme.css"
+  },
+  "dependencies": {
+    "@fontsource/bricolage-grotesque": "^5.3.1",
+    "@fontsource/inter": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "firebase": "^13.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
+  }
+}

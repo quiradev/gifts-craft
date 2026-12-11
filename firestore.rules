@@ -1,0 +1,158 @@
+rules_version = '2';
+
+// GiftsCraft — Firestore security rules (v1: identity, groups, membership, invites).
+//
+// Design axioms:
+//   1. Firestore authorises per DOCUMENT, never per field. Anything a member must not
+//      read lives in a different document (see docs/DATA-MODEL.md for the wish split).
+//   2. The client is untrusted. Every rule here must hold against a hand-crafted request.
+//   3. Aggregates (budgets, gift limits) cannot be checked here; they are enforced in
+//      client transactions and documented as non-guaranteed.
+//
+// NOT YET VERIFIED IN THE EMULATOR. T03 owns the negative-case suite.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── helpers ────────────────────────────────────────────────────────────────
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function uid() {
+      return request.auth.uid;
+    }
+
+    function groupRef(gid) {
+      return /databases/$(database)/documents/groups/$(gid);
+    }
+
+    function memberRef(gid, memberUid) {
+      return /databases/$(database)/documents/groups/$(gid)/members/$(memberUid);
+    }
+
+    function isMember(gid) {
+      return signedIn() && exists(memberRef(gid, uid()));
+    }
+
+    function groupData(gid) {
+      return get(groupRef(gid)).data;
+    }
+
+    function isOwner(gid) {
+      return signedIn() && exists(groupRef(gid)) && groupData(gid).ownerUid == uid();
+    }
+
+    function isAdmin(gid) {
+      return isOwner(gid)
+        || (isMember(gid) && get(memberRef(gid, uid())).data.role == 'admin');
+    }
+
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // ── users ──────────────────────────────────────────────────────────────────
+    // Readable only by its owner. Other people's display data is denormalised into
+    // groups/{gid}/members so no cross-user read is ever needed.
+    match /users/{userId} {
+      allow read: if signedIn() && uid() == userId;
+
+      allow create: if signedIn()
+        && uid() == userId
+        && request.resource.data.keys().hasAll(['displayName', 'email', 'photoURL', 'groupIds'])
+        && request.resource.data.groupIds.size() == 0
+        && request.resource.data.email is string;
+
+      allow update: if signedIn()
+        && uid() == userId
+        && changedKeys().hasOnly(['displayName', 'photoURL', 'groupIds', 'lastSeenAt']);
+
+      allow delete: if false;
+    }
+
+    // ── invites ────────────────────────────────────────────────────────────────
+    // A non-member must be able to resolve a code, so `get` is open to any signed-in
+    // user; listing is not. The document id IS the code.
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+
+      // Created in the same batch as its group, so the group cannot be read yet.
+      // A forged invite is useless: joining re-checks the code against the group.
+      allow create: if signedIn()
+        && request.resource.data.createdByUid == uid()
+        && request.resource.data.groupId is string
+        && request.resource.data.revoked == false
+        && request.resource.data.uses == 0;
+
+      allow update: if signedIn()
+        && changedKeys().hasOnly(['uses'])
+        && request.resource.data.uses == resource.data.uses + 1;
+
+      allow delete: if false;
+    }
+
+    // ── groups ─────────────────────────────────────────────────────────────────
+    match /groups/{gid} {
+      allow read: if isMember(gid);
+
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == uid()
+        && request.resource.data.memberUids == [uid()]
+        && request.resource.data.memberCount == 1
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80
+        && request.resource.data.adminUids == []
+        && request.resource.data.exclusions == []
+        && request.resource.data.assignments == {};
+
+      // Owner and admins may rewrite the rule matrix, exclusions and assignments.
+      allow update: if isAdmin(gid)
+        && changedKeys().hasOnly([
+             'settings', 'exclusions', 'assignments', 'adminUids',
+             'name', 'inviteCode', 'updatedAt',
+           ]);
+
+      // Self-service join: the caller may add exactly themselves to memberUids and
+      // bump memberCount by one. Nothing else about the group changes.
+      allow update: if signedIn()
+        && !isMember(gid)
+        && changedKeys().hasOnly(['memberUids', 'memberCount', 'updatedAt'])
+        && request.resource.data.memberUids.hasAll(resource.data.memberUids)
+        && !resource.data.memberUids.hasAll([uid()])
+        && request.resource.data.memberUids.hasAll([uid()])
+        && request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1
+        && request.resource.data.memberCount == resource.data.memberCount + 1
+        && groupData(gid).memberCount < 100;
+
+      allow delete: if isOwner(gid);
+    }
+
+    // ── members ────────────────────────────────────────────────────────────────
+    match /groups/{gid}/members/{memberUid} {
+      allow read: if isMember(gid);
+
+      // Two legitimate creates: the founder (group does not exist yet in this batch)
+      // and a joiner quoting the group's current invite code.
+      allow create: if signedIn()
+        && uid() == memberUid
+        && request.resource.data.uid == memberUid
+        && request.resource.data.role in ['owner', 'member']
+        && !request.resource.data.keys().hasAny(['amountCents', 'paid'])
+        && (
+             !exists(groupRef(gid))
+             || request.resource.data.inviteCode == groupData(gid).inviteCode
+           );
+
+      // Only the owner promotes or demotes, and only between admin and member.
+      allow update: if isOwner(gid)
+        && changedKeys().hasOnly(['role'])
+        && request.resource.data.role in ['admin', 'member'];
+
+      // Leaving, or being removed by the owner.
+      allow delete: if signedIn() && (uid() == memberUid || isOwner(gid));
+    }
+  }
+}

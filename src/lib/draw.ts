@@ -1,0 +1,188 @@
+/**
+ * Draw engine for Secret Santa style assignments.
+ *
+ * Constraint: a single cycle (everybody gives to one person, everybody receives from one
+ * person, no fixed points, exclusions respected). Finding it is a Hamiltonian cycle in
+ * the "allowed" graph — NP-hard in general, trivial in practice for 3–60 people because
+ * the graph is dense and we only forbid a handful of pairs.
+ */
+
+export type Exclusion = { uidA: string; uidB: string };
+
+export type DrawResult =
+  | { ok: true; assignments: Record<string, string[]>; attempts: number }
+  | { ok: false; reason: DrawFailure; blocked: string[] };
+
+export type DrawFailure =
+  | 'too_few_members'
+  | 'no_outgoing_edge'
+  | 'no_incoming_edge'
+  | 'unsatisfiable'
+  | 'budget_exhausted';
+
+const MIN_MEMBERS = 3;
+
+function pairKey(a: string, b: string): string {
+  return `${a}|${b}`;
+}
+
+function buildBlockedSet(exclusions: Exclusion[]): Set<string> {
+  const blocked = new Set<string>();
+  for (const { uidA, uidB } of exclusions) {
+    blocked.add(pairKey(uidA, uidB));
+    blocked.add(pairKey(uidB, uidA));
+  }
+  return blocked;
+}
+
+/** Deterministic PRNG so tests and re-draws are reproducible. */
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffle<T>(items: T[], rng: () => number): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    const a = out[i];
+    const b = out[j];
+    if (a !== undefined && b !== undefined) {
+      out[i] = b;
+      out[j] = a;
+    }
+  }
+  return out;
+}
+
+/** Cheap diagnosis before the expensive search: who has no legal giver or receiver. */
+export function analyzeFeasibility(
+  members: string[],
+  exclusions: Exclusion[],
+): { ok: boolean; reason: DrawFailure | null; isolated: string[] } {
+  if (members.length < MIN_MEMBERS) {
+    return { ok: false, reason: 'too_few_members', isolated: [] };
+  }
+  const blocked = buildBlockedSet(exclusions);
+  const noOut = members.filter(
+    (u) => !members.some((v) => v !== u && !blocked.has(pairKey(u, v))),
+  );
+  const noIn = members.filter(
+    (u) => !members.some((v) => v !== u && !blocked.has(pairKey(v, u))),
+  );
+  const isolated = [...new Set([...noOut, ...noIn])];
+  if (noOut.length > 0) return { ok: false, reason: 'no_outgoing_edge', isolated };
+  if (noIn.length > 0) return { ok: false, reason: 'no_incoming_edge', isolated };
+  return { ok: true, reason: null, isolated: [] };
+}
+
+function cycleToAssignments(cycle: string[]): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  cycle.forEach((giver, index) => {
+    const recipient = cycle[(index + 1) % cycle.length];
+    if (recipient) out[giver] = [recipient];
+  });
+  return out;
+}
+
+export function drawAssignments(
+  members: string[],
+  exclusions: Exclusion[],
+  options: { attempts?: number; nodeBudget?: number; seed?: number } = {},
+): DrawResult {
+  const { attempts = 40, nodeBudget = 200_000, seed = Date.now() } = options;
+
+  const feasibility = analyzeFeasibility(members, exclusions);
+  if (!feasibility.ok) {
+    return {
+      ok: false,
+      reason: feasibility.reason ?? 'unsatisfiable',
+      blocked: feasibility.isolated,
+    };
+  }
+
+  const blocked = buildBlockedSet(exclusions);
+  const rng = mulberry32(seed);
+
+  const outDegree = (u: string, left: string[]): number =>
+    left.filter((v) => v !== u && !blocked.has(pairKey(u, v))).length;
+
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const order = shuffle(members, rng);
+    const first = order[0];
+    if (!first) break;
+
+    const path: string[] = [first];
+    const used = new Set<string>(path);
+    let nodes = 0;
+
+    const search = (): string[] | null => {
+      nodes += 1;
+      if (nodes > nodeBudget) return null;
+
+      const last = path[path.length - 1];
+      if (last === undefined) return null;
+
+      if (path.length === members.length) {
+        return blocked.has(pairKey(last, first)) ? null : [...path];
+      }
+
+      const left = order.filter((u) => !used.has(u));
+      const candidates = left
+        .filter((u) => !blocked.has(pairKey(last, u)))
+        .sort((a, b) => outDegree(a, left) - outDegree(b, left));
+
+      for (const candidate of candidates) {
+        path.push(candidate);
+        used.add(candidate);
+        const found = search();
+        if (found) return found;
+        path.pop();
+        used.delete(candidate);
+      }
+      return null;
+    };
+
+    const cycle = search();
+    if (cycle) return { ok: true, assignments: cycleToAssignments(cycle), attempts: attempt + 1 };
+    if (nodes > nodeBudget) break;
+  }
+
+  return { ok: false, reason: 'unsatisfiable', blocked: [] };
+}
+
+/** Re-validate a stored draw: no self-assignment, exclusions honoured, full coverage. */
+export function validateAssignments(
+  members: string[],
+  assignments: Record<string, string[]>,
+  exclusions: Exclusion[],
+): { ok: boolean; problems: string[] } {
+  const blocked = buildBlockedSet(exclusions);
+  const problems: string[] = [];
+
+  for (const giver of members) {
+    const targets = assignments[giver];
+    if (!targets || targets.length === 0) {
+      problems.push(`missing_assignment:${giver}`);
+      continue;
+    }
+    for (const recipient of targets) {
+      if (recipient === giver) problems.push(`self_assignment:${giver}`);
+      if (!members.includes(recipient)) problems.push(`unknown_recipient:${recipient}`);
+      if (blocked.has(pairKey(giver, recipient))) problems.push(`excluded_pair:${giver}>${recipient}`);
+    }
+  }
+
+  const receivers = new Set(Object.values(assignments).flat());
+  for (const member of members) {
+    if (!receivers.has(member)) problems.push(`nobody_gifts:${member}`);
+  }
+
+  return { ok: problems.length === 0, problems };
+}

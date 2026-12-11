@@ -1,0 +1,5 @@
+# Normalise line endings: this repo is built on Linux CI (Actions) and edited on Windows.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
