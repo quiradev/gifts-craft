@@ -95,8 +95,9 @@ Do these once; they take about ten minutes.
    `ReCaptchaEnterpriseProvider`, so registering the app for reCAPTCHA **v3** would make every
    token fail verification. Local development does not need the key — set
    `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN` instead. Only turn *enforcement* on after a few days of
-   valid tokens in the App Check metrics; the app initialises App Check only when the key
-   exists, so until then everything works unenforced.
+   valid tokens in the App Check metrics; the app initialises App Check only when the key exists, so
+   until then everything works unenforced. What the enforcement switch actually does, why it starts
+   off and the safe order to turn it on (per service, with rollback): [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) §5.
 9. **Emulators (optional)** — `npx firebase-tools emulators:start --only auth,firestore`.
    Use this to prove the rules before touching production.
 

@@ -155,7 +155,8 @@ plain `vite build` fail; that is why `build:deploy` passes `--bypass-lock`.
    `content-firebaseappcheck.googleapis.com`. The exchange only happens when the app makes its first
    Firebase call, so it will not appear on the login screen. The authoritative numbers are in the
    console: *Security → App Check → Metrics* (valid vs invalid tokens). Keep enforcement **off** until
-   that graph shows valid tokens for a few days on both hosts.
+   that graph shows valid tokens for a few days on both hosts — what the switch does, why it starts
+   off, and the safe order to turn it on: §5.
 
 7. **Pages subpath pre-flight** (before blaming CI) — serve the built `dist/` the way Pages serves it:
    ```bash
@@ -174,7 +175,48 @@ plain `vite build` fail; that is why `build:deploy` passes `--bypass-lock`.
    Enterprise script is wired (that script is ~358 KB and comes from `gstatic.com`, so it counts
    against the user's data, not against Hosting's egress).
 
-## 5. Troubleshooting
+## 5. App Check: why enforcement is off, and how to turn it on
+
+**Registering the app is not enforcing anything.** Registering it in *App Check → Apps* only lets the
+service issue tokens; every request is still accepted while enforcement is off. Enforcement is a
+separate, **per-service** switch (*App Check → APIs*): Firestore, Authentication, Cloud Storage,
+Functions each have their own. That is why the app can be fully wired for App Check and still be
+"unenforced" — and why turning it on is a deliberate, reversible act, not a side effect of the setup.
+
+**It is not off because it "doesn't work locally".** Local development is a different problem with a
+different answer: a production key must not list `localhost`, so `localhost` genuinely cannot obtain a
+token from the real provider. The supported path for that is the **debug provider** — set
+`VITE_FIREBASE_APPCHECK_DEBUG_TOKEN` in `.env`, and register that token in *App Check → Apps → your
+app → ⋮ → Manage debug tokens*. Development then attests with the debug token while production attests
+with reCAPTCHA, and enforcement can be on in production without breaking anyone's `npm run dev`.
+
+**It is off because the failure mode is severe and silent until you look.** With enforcement on, any
+request without a valid token is rejected: that client simply cannot read or write Firestore. Real
+clients that cannot obtain a token, none of which you can see from your machine:
+
+- browsers or extensions that block `www.google.com/recaptcha/…` or `gstatic.com` (uBlock Origin, Brave
+  shields, strict privacy modes, some corporate proxies) — the script never loads, no token, no data;
+- a host missing from the key's domain list. Every host is checked separately, so Hosting being listed
+  proves nothing about Pages;
+- token refresh failing after the TTL (1 hour by default) on a long-lived tab.
+
+None of those produce an error you would notice until the metrics say so. Hence the order below.
+
+**How to turn it on safely:**
+
+1. Leave it off while you build. The app works unenforced; nothing else in this project depends on it.
+2. Deploy with the key in place and get several days of real traffic on **both** hosts.
+3. Open *Security → App Check → Metrics* and look at **verified vs unverified** requests per service.
+   A healthy state is essentially all verified. Unverified requests are the users who would be locked
+   out.
+4. Enable enforcement **one service at a time**, starting with Firestore — that is the service holding
+   the data this app protects. Watch the metrics for a day.
+5. Then do Authentication. Cloud Storage and Functions are unused today, so leave them alone.
+
+**Rollback is immediate and total:** switch the service's enforcement back off in *App Check → APIs*.
+Requests are accepted again within seconds. That switch is the reason it is safe to try.
+
+## 6. Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
@@ -190,7 +232,7 @@ plain `vite build` fail; that is why `build:deploy` passes `--bypass-lock`.
 | App Check logs "skipped: … still a placeholder" | `VITE_FIREBASE_APPCHECK_SITE_KEY` is empty. | App Check is optional; fill the key when you are ready. Local development uses `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN` instead, because production keys must not list `localhost`. |
 | A change is not visible after a deploy | A service worker cache outlives reloads. | Unregister the SW and delete caches from the page, then reload; on Pages also expect a short `Cache-Control` delay, which Hosting does not have. |
 
-## 6. Cost and quota notes
+## 7. Cost and quota notes
 
 - **Hosting (Spark)**: no-cost up to 10 GB/month of data transfer; past it, Spark **disables** the
   site until the next month, while Blaze bills overage (~$0.15/GiB). Adding a budget alert, and a
