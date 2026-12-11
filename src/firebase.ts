@@ -72,9 +72,13 @@ export async function initAppCheck(): Promise<boolean> {
     (self as unknown as Record<string, unknown>).FIREBASE_APPCHECK_DEBUG_TOKEN = debugToken;
   }
 
-  const { initializeAppCheck, ReCaptchaV3Provider } = await import('firebase/app-check');
+  // The provider must match what the app is registered with in App Check
+  // (Security → App Check → Apps). A reCAPTCHA Enterprise key paired with a V3Provider — or
+  // the reverse — makes every token fail verification. Enterprise keys are score-based, so
+  // the user never sees a challenge.
+  const { initializeAppCheck, ReCaptchaEnterpriseProvider } = await import('firebase/app-check');
   initializeAppCheck(firebaseApp, {
-    provider: new ReCaptchaV3Provider(siteKey as string),
+    provider: new ReCaptchaEnterpriseProvider(siteKey as string),
     isTokenAutoRefreshEnabled: true,
   });
   return true;
