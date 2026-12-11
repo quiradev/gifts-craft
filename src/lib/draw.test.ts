@@ -2,10 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { analyzeFeasibility, drawAssignments, validateAssignments } from './draw';
 
 describe('draw engine', () => {
-  it('rejects groups smaller than three', () => {
-    const result = drawAssignments(['a', 'b'], [], { seed: 1 });
+  it('rejects a group of one', () => {
+    const result = drawAssignments(['a'], [], { seed: 1 });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason).toBe('too_few_members');
+  });
+
+  it('lets two people play: they gift each other', () => {
+    const result = drawAssignments(['a', 'b'], [], { seed: 1 });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.assignments.a).toEqual(['b']);
+      expect(result.assignments.b).toEqual(['a']);
+    }
   });
 
   it('gives everybody exactly one recipient and never themselves', () => {

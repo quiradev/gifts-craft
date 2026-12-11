@@ -250,8 +250,8 @@ export function SettingsTab({
         {issues.issues.length > 0 ? (
           <ul className="space-y-1 rounded-xl bg-primary-soft px-4 py-3 text-xs text-warning">
             {issues.issues.map((issue) => (
-              <li key={issue.code} className="numeric">
-                {issue.code}
+              <li key={issue.code}>
+                {t(`issue.${issue.code}` as TranslationKey, issue.detail ?? {})}
               </li>
             ))}
           </ul>

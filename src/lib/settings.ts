@@ -110,8 +110,8 @@ export function validateSettings(
   const normalized = normalizeSettings(settings);
   const issues: ValidationIssue[] = [];
 
-  if (normalized.mode === 'secret_santa' && memberCount < 3) {
-    issues.push({ code: 'too_few_members', detail: { min: 3, current: memberCount } });
+  if (normalized.mode === 'secret_santa' && memberCount < 2) {
+    issues.push({ code: 'too_few_members', detail: { min: 2, current: memberCount } });
   }
   if (
     normalized.maxCollaboratorsPerGift !== null &&

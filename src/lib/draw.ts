@@ -20,7 +20,11 @@ export type DrawFailure =
   | 'unsatisfiable'
   | 'budget_exhausted';
 
-const MIN_MEMBERS = 3;
+/**
+ * Two is the floor: with two people the only legal cycle is each gifting the other, which is a
+ * real (if degenerate) way for a couple to play, and refusing it was blocking them for nothing.
+ */
+const MIN_MEMBERS = 2;
 
 function pairKey(a: string, b: string): string {
   return `${a}|${b}`;

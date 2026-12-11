@@ -212,4 +212,8 @@ export const es: Record<keyof typeof en, string> = {
   'reveal.seeList': 'Abrir su lista',
   'reveal.done': 'Entendido',
   'reveal.onlyYou': 'Esta tarjeta es solo tuya.',
+
+  'issue.too_few_members': 'Este modo necesita al menos {min} personas; hay {current}.',
+  'issue.collaborators_exceed_members': 'Como mucho {max} colaborador(es) por regalo en este grupo.',
+  'issue.strict_list_needs_own_wishes': 'Una lista cerrada no puede exigir además un mínimo de regalos.',
 };

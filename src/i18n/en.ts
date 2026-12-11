@@ -209,4 +209,8 @@ export const en = {
   'reveal.seeList': 'Open their list',
   'reveal.done': 'Got it',
   'reveal.onlyYou': 'This card is yours alone.',
+
+  'issue.too_few_members': 'This mode needs at least {min} people; there are {current}.',
+  'issue.collaborators_exceed_members': 'At most {max} collaborator(s) per gift in this group.',
+  'issue.strict_list_needs_own_wishes': 'A closed list cannot also demand a minimum number of gifts.',
 } as const;
