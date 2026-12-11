@@ -1,0 +1,71 @@
+import { useI18n } from '../../i18n';
+import { setMemberRole } from '../../data/groupAdmin';
+import type { Group, Member } from '../../data/groups';
+
+export function MembersTab({
+  group,
+  members,
+  viewerUid,
+  isOwner,
+  onError,
+}: {
+  group: Group;
+  members: Member[];
+  viewerUid: string;
+  isOwner: boolean;
+  onError: (message: string) => void;
+}) {
+  const { t } = useI18n();
+
+  const change = async (member: Member, makeAdmin: boolean) => {
+    try {
+      await setMemberRole(group.id, member.uid, makeAdmin ? 'admin' : 'member', group.ownerUid);
+    } catch {
+      onError(t('error.generic'));
+    }
+  };
+
+  return (
+    <div className="max-w-2xl space-y-4">
+      <h2 className="font-display text-xl font-bold">{t('members.title')}</h2>
+      <p className="text-sm text-muted">{t('members.rolesHint')}</p>
+
+      <ul className="space-y-2">
+        {members.map((member) => {
+          const isOwnerRow = member.uid === group.ownerUid;
+          const isAdminRow = isOwnerRow || group.adminUids?.includes(member.uid);
+          return (
+            <li
+              key={member.uid}
+              className="flex items-center gap-3 rounded-2xl border border-border bg-surface p-3"
+            >
+              {member.photoURL ? (
+                <img src={member.photoURL} alt="" width={36} height={36} className="size-9 rounded-full" />
+              ) : (
+                <span className="grid size-9 place-items-center rounded-full bg-primary-soft text-sm font-semibold">
+                  {member.displayName.slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                {member.displayName}
+                {member.uid === viewerUid ? ` (${t('members.you')})` : ''}
+              </span>
+              <span className="rounded-full bg-neutral px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                {isOwnerRow ? t('group.role.owner') : isAdminRow ? t('group.role.admin') : t('group.role.member')}
+              </span>
+              {isOwner && !isOwnerRow ? (
+                <button
+                  type="button"
+                  onClick={() => void change(member, !isAdminRow)}
+                  className="touch-target shrink-0 rounded-xl border border-border px-3 text-xs font-semibold text-secondary"
+                >
+                  {isAdminRow ? t('members.removeAdmin') : t('members.makeAdmin')}
+                </button>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}

@@ -54,6 +54,32 @@ a chat instruction alone — chat produces rows, rows produce kanban tasks.
 | T07 | Security review: recipient blindness and hidden-mode anonymity | `critique` | T03, T04 | `t_c8ef588a` | blocked |
 | T08 | Verify App Check, PWA install criteria and GitHub Pages limits | `researcher` | — | `t_ec977789` | blocked |
 | T09 | Translate the Phase 0 docs to English and align them with the new stack | `architect` | T01 | `t_4aa637d7` | blocked |
+| T10 | Group pages: wishes, draw, members, rules editor | `default` | T01 | — | done |
+| T11 | Store metadata + multi-store search on wish creation | `default` | T10 | — | done |
+| T12 | Surprise gifts: per-recipient path so the recipient cannot even list them | `architect` | T03 | — | backlog |
+| T13 | Gift lifecycle chats: negotiation thread + per-recipient chat | `fullstack-dev` | T10, T12 | — | backlog |
+
+### T10 — Group pages (done)
+Four tabs behind `#/g/:id/<tab>`: wishes (per-member sections, add sheet, reserve sheet),
+draw (veto matrix + draw + assignments), members (roles), rules (full settings editor).
+**The point of the rules tab:** a preset only pre-fills the form. `updateGroupSettings`
+writes whatever the owner saves at any moment, so a group created as Secret Santa can end
+up behaving like a Kings gift and vice versa. Verified: build + 29 unit tests green,
+`firestore.rules` compiled and released to the project.
+
+### T11 — Metadata and store search (done)
+`src/lib/metadata.ts`: URL normalisation (tracking params stripped), Microlink lookup with
+an 8s hard timeout, and a manual fallback that never blocks saving. Store search cards for
+Amazon.es, AliExpress, El Corte Inglés, PcComponentes, MediaMarkt and Google Shopping.
+
+### T12 — Surprise gifts (blocked by design work)
+Firestore rejects a whole collection query when any candidate document fails the rule, so
+surprises cannot live beside the recipient's own list items. They need a per-recipient
+path. See the correction note in `docs/DATA-MODEL.md`.
+
+### T13 — Chats
+Negotiation thread per reserved gift (with aliases in `hidden` mode) and the per-recipient
+chat the recipient can never read.
 
 ### T01 — Bootstrap the PWA shell
 **Why:** nothing else can be parallelised until the repo has a build, a router and a
@@ -113,6 +139,9 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-11 | T05 and T06 closed as delivered by the shell (i18n catalogues + switcher; draw engine with 6 passing cases). T04 code wrapped up with a watchdog so a silent Auth leaves the app on a spinner never again, plus code→sentence error mapping. |
 | 2026-12-11 | Firebase project `giftscraft-c7c9e` wired into `.env` (apiKey, appId, authDomain, projectId, bucket, sender id all valid). Server-side probe of `accounts:createAuthUri` returns `CONFIGURATION_NOT_FOUND` and the browser returns `auth/configuration-not-found`: **Google sign-in is not enabled yet**. App Check site key and debug token are still placeholders, so App Check stays off (by design). |
 | 2026-12-11 | `.env` values are now shape-checked (`src/lib/config.ts`): a config still holding console templates disables the sign-in button and names the exact variables to paste, instead of enabling a button that can only fail. |
+| 2026-12-11 | T10 + T11 built by the orchestrator: four group tabs (wishes, draw, members, rules), wish creation from a URL with metadata fallback and multi-store search, reservation sheet with split calculator, veto matrix and draw, and a rules editor that edits any group at any time. Presets renamed: `all_to_all` shows as **Regalo de Reyes** (en: *Three Kings gift*), `secret_santa` as *Amigo invisible*. `firestore.rules` extended with the wishes + `private/state` split, compiled and **released to project `giftscraft-c7c9e`**. |
+| 2026-12-11 | Design correction found while writing the rules: an `audience` field cannot separate recipient-visible from recipient-hidden documents, because Firestore fails the whole query when any candidate document is denied. `wishes` now carries one uniform member rule; surprises move to a per-recipient path (T12). `.firebaserc` fixed: it pointed at a project id that does not exist. |
+| 2026-12-11 | Sign-in path proven up to Google: the popup reaches `accounts.google.com` carrying the project's `client_id` and Firebase's `__/auth/handler`. Completing it needs a real account, so the signed-in walk-through is handed to the owner. |
 | 2026-12-11 | GitHub Actions secrets created; repository Pages source set to **GitHub Actions**. Run `f1ca1917` is green on both jobs with nothing skipped: CI published the Pages site **and** released Firestore-backed Hosting (release `1797000573979000`). Verified live: `https://quiradev.github.io/gifts-craft/` returns 200, the app boots configured (no missing-config banner), the service worker registers with scope `/gifts-craft/`, the manifest resolves under the subpath, and the Google popup opens carrying this project's `client_id` — so `quiradev.github.io` is authorized for sign-in. Hosting still serves `no-cache` on `/`, `index.html`, `sw.js` and the manifest, where Pages serves `max-age=600`: that difference is by design, not drift. Remaining: turn App Check *enforcement* on only after the console metrics show valid tokens on both hosts. |
 | 2026-12-11 | `docs/ARCHITECTURE.md` aligned with the real code (it still described the Phase 0 vanilla-JS layout): stack table, layer diagram, file tree, data flow, startup order, implementation rules and phase status now match `src/`. Added a risk row and a runbook section (`DEPLOYMENT.md §5`) for App Check *enforcement*: it is a separate per-service switch, off because the failure mode is silent (clients whose reCAPTCHA is blocked, or a host missing from the key, lose Firestore outright), and local development is covered by the debug provider rather than by `localhost` in a production key. T09 (English translation of the Phase 0 docs) remains open and untouched. |
 | 2026-12-11 | Dual hosting wired (GitHub Pages + Firebase Hosting) from a single `dist/`: `firebase.json` gains a `hosting` block on `dist` with per-path `Cache-Control` and a `predeploy` build; `deploy.yml` grew a `hosting` job that skips itself while the service-account secret is absent; Auth authorized domains now include `quiradev.github.io`; the App Check client moved to `ReCaptchaEnterpriseProvider` to match the console registration. Runbook in `docs/DEPLOYMENT.md` (secrets, deploy paths, verification, rotation). `docs/ARCHITECTURE.md §9` corrected: it prescribed *Deploy from a branch* as the Pages source, which `deploy-pages` cannot use — the real cause of the failing `pages` job. |

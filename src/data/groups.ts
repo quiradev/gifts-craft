@@ -30,6 +30,8 @@ export type Group = {
   settings: GroupSettings;
   exclusions: Exclusion[];
   assignments: Record<string, string[]>;
+  assignmentsDrawnAt: Timestamp | null;
+  assignmentsRevealedAt: Timestamp | null;
   createdAt: Timestamp | null;
 };
 

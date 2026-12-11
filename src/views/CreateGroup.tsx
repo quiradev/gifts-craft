@@ -8,9 +8,9 @@ import { navigate } from '../app/router';
 type Mode = 'secret_santa' | 'all_to_all' | 'custom';
 
 const MODE_OPTIONS: { value: Mode; label: TranslationKey; description: TranslationKey }[] = [
-  { value: 'secret_santa', label: 'create.mode.secret_santa', description: 'create.mode.secret_santa.hint' },
-  { value: 'all_to_all', label: 'create.mode.all_to_all', description: 'create.mode.all_to_all.hint' },
-  { value: 'custom', label: 'create.mode.custom', description: 'create.mode.custom.hint' },
+  { value: 'secret_santa', label: 'preset.secret_santa', description: 'create.mode.secret_santa.hint' },
+  { value: 'all_to_all', label: 'preset.all_to_all', description: 'create.mode.all_to_all.hint' },
+  { value: 'custom', label: 'preset.custom', description: 'create.mode.custom.hint' },
 ];
 
 export function CreateGroup() {

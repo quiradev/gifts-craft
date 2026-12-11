@@ -1,22 +1,29 @@
 import { useEffect, useState } from 'react';
 
+export type GroupTab = 'wishes' | 'draw' | 'members' | 'settings';
+
 export type Route =
   | { name: 'home' }
   | { name: 'login' }
   | { name: 'create' }
-  | { name: 'group'; groupId: string };
+  | { name: 'group'; groupId: string; tab: GroupTab };
+
+const TABS: GroupTab[] = ['wishes', 'draw', 'members', 'settings'];
 
 /**
- * Hash routing: GitHub Pages serves static files only, so `#/g/abc` needs no server
+ * Hash routing: GitHub Pages serves static files only, so `#/g/abc/wishes` needs no server
  * rewrite and survives a reload. Query strings stay untouched for invite links.
  */
 export function parseRoute(hash: string): Route {
   const path = hash.replace(/^#/, '');
-  const [first, second] = path.split('/').filter(Boolean);
+  const [first, second, third] = path.split('/').filter(Boolean);
 
   if (first === 'login') return { name: 'login' };
   if (first === 'new') return { name: 'create' };
-  if (first === 'g' && second) return { name: 'group', groupId: second };
+  if (first === 'g' && second) {
+    const tab = TABS.find((candidate) => candidate === third) ?? 'wishes';
+    return { name: 'group', groupId: second, tab };
+  }
   return { name: 'home' };
 }
 

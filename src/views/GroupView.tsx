@@ -1,90 +1,164 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../i18n';
+import type { TranslationKey } from '../i18n';
 import { useAuth } from '../auth/AuthProvider';
 import { subscribeGroup, subscribeMembers } from '../data/groups';
-import type { Group, Member } from '../data/groups';
-import type { TranslationKey } from '../i18n';
+import type { Group, Member, Role } from '../data/groups';
+import { subscribeWishes } from '../data/wishes';
+import { redactFor } from '../lib/wishes';
+import type { Wish } from '../lib/wishes';
+import { navigate } from '../app/router';
+import type { GroupTab } from '../app/router';
+import { WishesTab } from './group/WishesTab';
+import { DrawTab } from './group/DrawTab';
+import { MembersTab } from './group/MembersTab';
+import { SettingsTab } from './group/SettingsTab';
 
-const ROLE_LABEL: Record<Member['role'], TranslationKey> = {
-  owner: 'group.role.owner',
-  admin: 'group.role.admin',
-  member: 'group.role.member',
-};
+const TABS: { id: GroupTab; label: TranslationKey }[] = [
+  { id: 'wishes', label: 'tab.wishes' },
+  { id: 'draw', label: 'tab.draw' },
+  { id: 'members', label: 'tab.members' },
+  { id: 'settings', label: 'tab.settings' },
+];
 
-export function GroupView({ groupId }: { groupId: string }) {
+function Toast({ message, tone }: { message: string; tone: 'error' | 'info' }) {
+  return (
+    <p
+      role="status"
+      className={`rounded-xl px-4 py-3 text-sm ${
+        tone === 'error' ? 'bg-primary-soft text-danger' : 'bg-neutral text-secondary'
+      }`}
+    >
+      {message}
+    </p>
+  );
+}
+
+export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) {
   const { t } = useI18n();
   const { user } = useAuth();
   const [group, setGroup] = useState<Group | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
+  const [wishes, setWishes] = useState<Wish[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [toast, setToast] = useState<{ message: string; tone: 'error' | 'info' } | null>(null);
 
-  useEffect(() => subscribeGroup(groupId, (next) => {
-    setGroup(next);
-    setLoaded(true);
-  }), [groupId]);
+  useEffect(
+    () =>
+      subscribeGroup(groupId, (next) => {
+        setGroup(next);
+        setLoaded(true);
+      }),
+    [groupId],
+  );
 
   useEffect(() => subscribeMembers(groupId, setMembers), [groupId]);
+  useEffect(() => subscribeWishes(groupId, setWishes), [groupId]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const viewerUid = user?.uid ?? '';
+  const namesByUid = useMemo(
+    () => new Map(members.map((member) => [member.uid, member.displayName])),
+    [members],
+  );
+
+  /**
+   * The single place where a viewer's wishes are filtered. Views never receive a field they
+   * are not allowed to show, so they cannot leak one by forgetting to check.
+   */
+  const visibleWishes = useMemo(
+    () => wishes.map((wish) => redactFor(wish, viewerUid)),
+    [wishes, viewerUid],
+  );
 
   if (!loaded) return <p className="text-muted">{t('state.loading')}</p>;
   if (!group) return <p className="text-muted">{t('error.generic')}</p>;
 
+  const role: Role =
+    group.ownerUid === viewerUid ? 'owner' : group.adminUids?.includes(viewerUid) ? 'admin' : 'member';
+  const isAdmin = role !== 'member';
+  const viewerName = namesByUid.get(viewerUid) ?? user?.displayName ?? '';
+
   return (
-    <div className="space-y-6">
-      <header className="space-y-1">
+    <div className="space-y-5">
+      <header className="space-y-2">
         <a href="#/" className="text-sm text-muted">
           ← {t('home.title')}
         </a>
-        <h1 className="font-display text-2xl font-bold">{group.name}</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="font-display text-2xl font-bold">{group.name}</h1>
+          <p className="text-sm text-muted">
+            {t('settings.invite')}: <span className="numeric tracking-[0.2em]">{group.inviteCode}</span>
+          </p>
+        </div>
       </header>
 
-      <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
-        <section className="rounded-2xl border border-border bg-surface p-5">
-          <h2 className="font-semibold">{t('group.wishes')}</h2>
-          <p className="mt-2 text-sm text-muted">{t('group.emptyWishes')}</p>
-        </section>
+      <nav className="flex gap-2 overflow-x-auto border-b border-border pb-2">
+        {TABS.map((entry) => (
+          <button
+            key={entry.id}
+            type="button"
+            onClick={() => navigate(`/g/${groupId}/${entry.id}`)}
+            aria-current={tab === entry.id}
+            className={`touch-target shrink-0 rounded-full px-4 text-sm font-semibold ${
+              tab === entry.id ? 'bg-secondary text-neutral' : 'text-muted hover:text-secondary'
+            }`}
+          >
+            {t(entry.label)}
+          </button>
+        ))}
+      </nav>
 
-        <aside className="space-y-4">
-          <section className="rounded-2xl border border-border bg-surface p-5">
-            <h2 className="font-semibold">{t('group.invite')}</h2>
-            <p className="numeric mt-2 text-2xl tracking-[0.25em]">{group.inviteCode}</p>
-            <p className="mt-1 text-xs text-muted">{t('group.inviteHint')}</p>
-          </section>
+      {toast ? <Toast message={toast.message} tone={toast.tone} /> : null}
 
-          <section className="rounded-2xl border border-border bg-surface p-5">
-            <h2 className="font-semibold">{t('group.members')}</h2>
-            <ul className="mt-3 space-y-2">
-              {members.map((member) => (
-                <li key={member.uid} className="flex items-center gap-3">
-                  {member.photoURL ? (
-                    <img
-                      src={member.photoURL}
-                      alt=""
-                      width={32}
-                      height={32}
-                      className="size-8 rounded-full"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <span className="grid size-8 place-items-center rounded-full bg-primary-soft text-xs font-semibold">
-                      {member.displayName.slice(0, 1).toUpperCase()}
-                    </span>
-                  )}
-                  <span className="flex-1 truncate text-sm">
-                    {member.displayName}
-                    {member.uid === user?.uid ? ' (you)' : ''}
-                  </span>
-                  <span className="rounded-full bg-neutral px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
-                    {t(ROLE_LABEL[member.role])}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            {members.length === 0 ? (
-              <p className="text-sm text-muted">{t('group.emptyMembers')}</p>
-            ) : null}
-          </section>
-        </aside>
-      </div>
+      {tab === 'wishes' ? (
+        <WishesTab
+          groupId={groupId}
+          settings={group.settings}
+          members={members}
+          wishes={visibleWishes}
+          viewerUid={viewerUid}
+          viewerName={viewerName}
+          namesByUid={namesByUid}
+          role={role}
+          onError={(message) => setToast({ message, tone: 'error' })}
+        />
+      ) : null}
+
+      {tab === 'draw' ? (
+        <DrawTab
+          group={group}
+          members={members}
+          viewerUid={viewerUid}
+          isAdmin={isAdmin}
+          onError={(message) => setToast({ message, tone: 'error' })}
+          onInfo={(message) => setToast({ message, tone: 'info' })}
+        />
+      ) : null}
+
+      {tab === 'members' ? (
+        <MembersTab
+          group={group}
+          members={members}
+          viewerUid={viewerUid}
+          isOwner={role === 'owner'}
+          onError={(message) => setToast({ message, tone: 'error' })}
+        />
+      ) : null}
+
+      {tab === 'settings' ? (
+        <SettingsTab
+          group={group}
+          isAdmin={isAdmin}
+          onError={(message) => setToast({ message, tone: 'error' })}
+          onSaved={() => setToast({ message: t('common.saved'), tone: 'info' })}
+        />
+      ) : null}
     </div>
   );
 }

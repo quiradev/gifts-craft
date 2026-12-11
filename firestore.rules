@@ -35,6 +35,10 @@ service cloud.firestore {
       return signedIn() && exists(memberRef(gid, uid()));
     }
 
+    function isMemberUid(gid, memberUid) {
+      return exists(memberRef(gid, memberUid));
+    }
+
     function groupData(gid) {
       return get(groupRef(gid)).data;
     }
@@ -153,6 +157,58 @@ service cloud.firestore {
 
       // Leaving, or being removed by the owner.
       allow delete: if signedIn() && (uid() == memberUid || isOwner(gid));
+    }
+
+    // ── wishes ─────────────────────────────────────────────────────────────────
+    // Public face: one uniform rule for every member, deliberately with no per-document
+    // condition. Firestore rejects an entire query when any candidate document fails the
+    // rule, so mixing recipient-visible and recipient-hidden documents in one collection
+    // would break listing for the recipient. Surprise gifts need their own path, not an
+    // `audience` field (docs/DATA-MODEL.md).
+    match /groups/{gid}/wishes/{wishId} {
+      allow read: if isMember(gid);
+
+      allow create: if isMember(gid)
+        && request.resource.data.createdByUid == uid()
+        && request.resource.data.audience == 'group'
+        && isMemberUid(gid, request.resource.data.recipientUid)
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 200;
+
+      allow update: if isMember(gid)
+        && changedKeys().hasOnly([
+             'title', 'description', 'category', 'url', 'imageUrl', 'storeName', 'updatedAt',
+           ]);
+
+      allow delete: if isMember(gid)
+        && (uid() == resource.data.recipientUid || isAdmin(gid));
+
+      // Buyer space. Denying the recipient this document is what makes the blindness real
+      // instead of cosmetic.
+      match /private/{docId} {
+        allow read: if isMember(gid) && uid() != resource.data.recipientUid;
+
+        // Create-only: with no delete and no recipient-side update, the placeholder is the
+        // only thing a member can ever write here. Editing someone else's wish is impossible
+        // because the document already exists.
+        allow create: if isMember(gid)
+          && docId == 'state'
+          && request.resource.data.status == 'available'
+          && request.resource.data.buyers == []
+          && request.resource.data.get('reservedByUid', null) == null;
+
+        allow update: if isMember(gid)
+          && uid() != resource.data.recipientUid
+          && request.resource.data.recipientUid == resource.data.recipientUid
+          && changedKeys().hasOnly([
+               'status', 'buyers', 'reservedByUid', 'openForMoreCollaborators',
+               'maxCollaborators', 'boughtAt', 'boughtByUid', 'priceCents', 'isSurprise',
+               'updatedAt',
+             ]);
+
+        allow delete: if false;
+      }
     }
   }
 }

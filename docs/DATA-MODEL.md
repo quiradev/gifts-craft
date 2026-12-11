@@ -79,7 +79,17 @@ miembros sin leer `users/{uid}` de cada uno (N lecturas → 1).
 
 ### `groups/{groupId}/wishes/{wishId}` — cara pública
 
-Solo campos que el **destinatario puede leer** (si `audience === 'group'`).
+> **Corrección (2026-12-11), importante:** la versión original de este documento proponía un
+> campo `audience` para separar los deseos visibles al destinatario de las sorpresas. **No
+> funciona**: Firestore rechaza la consulta *completa* de una colección si algún documento
+> candidato falla la regla, así que una colección con documentos de legibilidad mixta rompe el
+> listado para todo el mundo. La colección `wishes` lleva por tanto **una única regla uniforme**
+> (`isMember`) y las sorpresas necesitan **su propio camino por destinatario**
+> (`groups/{gid}/recipientWishes/{recipientUid}/items/{wishId}`, con la regla
+> `allow read: if isMember(gid) && uid() != recipientUid`, que sí es uniforme y demostrable
+> desde la ruta). Pendiente de implementar: T12.
+
+Solo campos que el **destinatario puede leer**.
 
 ```js
 {
