@@ -59,12 +59,36 @@ a chat instruction alone — chat produces rows, rows produce kanban tasks.
 | T12 | Surprise gifts: per-recipient path so the recipient cannot even list them | `architect` | T03 | — | backlog |
 | T13 | Gift lifecycle chats: negotiation thread + per-recipient chat | `fullstack-dev` | T10, T12 | `t_983b496b` | backlog |
 | T14 | Live rules verification script with two throwaway accounts | `default` | T03 | — | done |
+| T15 | Firestore data durability: backup and restore plan before opening to the public | `architect` | T03, T14 | `t_942ba715` | backlog |
+| T16 | Per-user rate limiting for writes (rules-validated counter) | `architect` | T03 | `t_39a67f78` | backlog |
 
 ### T14 — Live rules verification (done)
 `npm run verify:rules` creates two accounts on the real project and asserts both directions of
 every rule: 21 checks, including membership, the wish public/secret split (the recipient is
 denied their own gift's state in read *and* write) and the rules-editing path an admin needs.
 It found two real defects the first time it ran — see the log.
+
+### T15 — Firestore data durability
+**Why:** a service incident does not lose data; a delete does. On Spark there is no managed backup,
+and the rules currently allow a group owner to delete a group (Firestore does not cascade, so the
+subcollections are orphaned instead).
+**Acceptance:** a written decision, in `docs/DEPLOYMENT.md §9`, between Blaze + scheduled backups/PITR
+and a recurring manual export; a tested recursive export (collections *and* subcollections) and a
+restore path proven against a scratch project or the emulator; and a review of the delete surface the
+rules expose, since that is the real data-loss vector.
+**Output:** `docs/DEPLOYMENT.md` (decision + procedure), any script it needs, log entry.
+
+### T16 — Per-user rate limiting
+**Why:** Firestore has no per-user quota — the free limits are per project (50k reads/day). App Check
+removes anonymous abuse but a signed-in client can still hammer the project and burn the daily quota
+for everyone.
+**Acceptance:** writes throttled by a rules-validated counter (`rateLimits/{uid}` with `windowStart` +
+`count`), where the rule requires `count == resource.data.count + 1` and
+`request.time < windowStart + window`, rejecting anything over the cap; negative cases tested (over
+cap, replayed window, tampered count). Reads are out of scope by design: Firestore cannot gate a read
+on a client-maintained counter without a write per read, so reads stay controlled by listener scope,
+`limit()` and the project quota.
+**Output:** `firestore.rules`, the client path that maintains the counter, tests, log entry.
 
 ### T10 — Group pages (done)
 Four tabs behind `#/g/:id/<tab>`: wishes (per-member sections, add sheet, reserve sheet),
@@ -153,6 +177,6 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-11 | **Joining a group was broken.** `joinGroupByCode` read the group inside a transaction, and a non-member cannot read a group, so the whole join was denied; a rule fix that dropped the membership requirement then let anyone who knew a group id join without the code. Both were caught by the new verification script. Final shape: the join is one batch with **no reads**, and the group-update rule checks `getAfter()` on the caller's membership document, so the invite code is required and write order stops mattering. |
 | 2026-12-11 | T03 acceptance met: `npm run verify:rules` runs 21 live checks against `giftscraft-c7c9e` and passes 21/21 — membership, invite-code gating, the wish public/secret split in both directions, and rule editing by owner/admin vs plain member. |
 | 2026-12-11 | GitHub Actions secrets created; repository Pages source set to **GitHub Actions**. Run `f1ca1917` is green on both jobs with nothing skipped: CI published the Pages site **and** released Firestore-backed Hosting (release `1797000573979000`). Verified live: `https://quiradev.github.io/gifts-craft/` returns 200, the app boots configured (no missing-config banner), the service worker registers with scope `/gifts-craft/`, the manifest resolves under the subpath, and the Google popup opens carrying this project's `client_id` — so `quiradev.github.io` is authorized for sign-in. Hosting still serves `no-cache` on `/`, `index.html`, `sw.js` and the manifest, where Pages serves `max-age=600`: that difference is by design, not drift. Remaining: turn App Check *enforcement* on only after the console metrics show valid tokens on both hosts. |
-| 2026-12-11 | **App Check enforcement ON for Firestore** (`firestore.googleapis.com` → `ENFORCED`, set and read back through the App Check API; Authentication deliberately left `UNENFORCED` so sign-in cannot break while the switch is watched). Local development keeps working through a registered debug token now in `.env` (`VITE_FIREBASE_APPCHECK_DEBUG_TOKEN`, verified against the `exchangeDebugToken` endpoint before being written — the API never returns an existing token's value, and the token id in the resource name is *not* the token). Recorded in `DEPLOYMENT.md §5` with the rollback one-liner. Still open: the rules have never been exercised against negative cases (T03, needs Java 11+ for the Firestore emulator; this machine has Java 8), and per-user rate limiting has no native Firestore equivalent. |
+| 2026-12-11 | **App Check enforcement ON for Firestore** (`firestore.googleapis.com` → `ENFORCED`, set and read back through the App Check API; Authentication deliberately left `UNENFORCED` so sign-in cannot break while the switch is watched). Local development keeps working through a registered debug token now in `.env` (`VITE_FIREBASE_APPCHECK_DEBUG_TOKEN`, verified against the `exchangeDebugToken` endpoint before being written — the API never returns an existing token's value, and the token id in the resource name is *not* the token). Recorded in `DEPLOYMENT.md §5` with the rollback one-liner. Still open and now declared as tasks: **T15** (backup + restore plan, because PITR and managed backups are outside the free quota and the rules do allow an owner to delete a group) and **T16** (per-user write throttling, since Firestore has no per-user quota) — both mirrored to the board as `blocked`. The rules themselves *are* exercised against negative cases: `npm run verify:rules` (T14) runs 21 assertions against the real project with two throwaway accounts. |
 | 2026-12-11 | `docs/ARCHITECTURE.md` aligned with the real code (it still described the Phase 0 vanilla-JS layout): stack table, layer diagram, file tree, data flow, startup order, implementation rules and phase status now match `src/`. Added a risk row and a runbook section (`DEPLOYMENT.md §5`) for App Check *enforcement*: it is a separate per-service switch, off because the failure mode is silent (clients whose reCAPTCHA is blocked, or a host missing from the key, lose Firestore outright), and local development is covered by the debug provider rather than by `localhost` in a production key. T09 (English translation of the Phase 0 docs) remains open and untouched. |
 | 2026-12-11 | Dual hosting wired (GitHub Pages + Firebase Hosting) from a single `dist/`: `firebase.json` gains a `hosting` block on `dist` with per-path `Cache-Control` and a `predeploy` build; `deploy.yml` grew a `hosting` job that skips itself while the service-account secret is absent; Auth authorized domains now include `quiradev.github.io`; the App Check client moved to `ReCaptchaEnterpriseProvider` to match the console registration. Runbook in `docs/DEPLOYMENT.md` (secrets, deploy paths, verification, rotation). `docs/ARCHITECTURE.md §9` corrected: it prescribed *Deploy from a branch* as the Pages source, which `deploy-pages` cannot use — the real cause of the failing `pages` job. |

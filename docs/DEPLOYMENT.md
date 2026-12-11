@@ -294,3 +294,58 @@ What enforcement means in practice:
   1-hour default is ~2 per hour per active session).
 - **GitHub Pages**: 1 GB published site, ~100 GB/month soft bandwidth, 10 builds/hour (not applicable
   when publishing through a custom Actions workflow, which this repo does).
+
+## 9. Data durability and backups
+
+**A service incident does not lose your data; a delete does.** Firestore is managed and replicated, and
+none of this project's deploy paths touch documents — Hosting releases and rules releases are separate
+from data. The realistic ways to lose data here, in order:
+
+1. a client bug or a bad rule that deletes documents;
+2. a manual `firebase firestore:delete` or a bulk delete from the console;
+3. an accidental project deletion;
+4. a mistaken migration.
+
+**What the rules currently allow to be deleted** (review this before opening to the public): a group
+owner may delete the group document, and a member may delete their own membership. Firestore does *not*
+cascade deletes, so an owner deleting a group leaves orphaned `wishes`/`members` documents behind — that
+is a data-integrity bug rather than a data-loss one, but it is the same code path a destructive mistake
+would take.
+
+**On Spark there is no managed backup.** The Firestore quotas page lists PITR data, Backup data,
+Restore, Clone and TTL deletes as features that *"don't include free usage"* and need billing enabled.
+So either enable Blaze (with a budget alert) and schedule backups, or keep your own exports. This is
+task **T15**.
+
+**Free alternative, scriptable today.** The Firestore REST API with a privileged credential
+(Application Default Credentials — the Firebase CLI's own login works) can read the entire database.
+Reads only, so it costs quota but no money. Two calls make a recursive walk, and both were verified
+against this project with `firestore.googleapis.com` **ENFORCED**:
+
+```bash
+# 1. root collections
+curl -s -X POST -H "Authorization: Bearer $TOKEN" \
+  "https://firestore.googleapis.com/v1/projects/giftscraft-c7c9e/databases/(default)/documents:listCollectionIds"
+# → {"collectionIds":["groups","invites","users"]}          (verified 200)
+
+# 2. documents of one collection, paged
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "https://firestore.googleapis.com/v1/projects/giftscraft-c7c9e/databases/(default)/documents/groups?pageSize=300"
+# repeat with &pageToken=... until it is absent               (verified 200)
+
+# 3. subcollections of a document — this is the recursion step
+curl -s -X POST -H "Authorization: Bearer $TOKEN" \
+  "https://firestore.googleapis.com/v1/projects/giftscraft-c7c9e/databases/(default)/documents/groups/<id>:listCollectionIds"
+```
+
+**App Check enforcement does not block any of this.** A request carrying only the public apiKey is
+rejected now, while an IAM-authenticated one (console, CLI, ADC scripts, anything with a service
+account) returns 200 — verified after enforcement was switched on. Privileged access is deliberately
+outside App Check's reach; enforcement guards the client path, not your own tooling.
+
+**Restoring** is the part money decides: `firebase firestore:import` and `databases:importDocuments`
+need Blaze, so the free path is to replay a JSON/NDJSON dump with a small script against the same two
+endpoints (`PATCH …/documents/<path>` per document). For a database this size that is minutes of work;
+for a large one, upgrade and use a real import. Whichever you pick, **write the restore procedure down
+before you need it**, and run it once against a scratch project so it is not theory — that is the
+acceptance criterion of T15.
