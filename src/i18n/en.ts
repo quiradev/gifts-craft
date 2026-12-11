@@ -51,6 +51,7 @@ export const en = {
   'state.loading': 'Loading…',
   'state.offline': 'You are offline. Changes will not sync until the connection is back.',
   'state.error': 'Something went wrong.',
+  'state.loadFailed': 'We could not read your data from Firebase. Reload the page; if it persists, sign out and back in.',
 
   'error.invalidCode': 'That code does not match any group.',
   'error.alreadyMember': 'You are already in this group.',

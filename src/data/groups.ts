@@ -98,30 +98,56 @@ async function createUniqueCode(groupId: string, groupName: string, uid: string)
   throw new AppError('collision');
 }
 
-export function subscribeGroups(uid: string, onChange: (groups: Group[]) => void): () => void {
+export function subscribeGroups(
+  uid: string,
+  onChange: (groups: Group[]) => void,
+  onError?: (code: string) => void,
+): () => void {
   if (!db) return () => undefined;
   const q = query(collection(db, 'groups'), where('memberUids', 'array-contains', uid));
-  return onSnapshot(q, (snapshot) => {
-    const groups = snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Group, 'id'>) }));
-    groups.sort((a, b) => (a.createdAt?.toMillis() ?? 0) - (b.createdAt?.toMillis() ?? 0));
-    onChange(groups);
-  });
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const groups = snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Group, 'id'>) }));
+      groups.sort((a, b) => (a.createdAt?.toMillis() ?? 0) - (b.createdAt?.toMillis() ?? 0));
+      onChange(groups);
+    },
+    // Without this the list stayed empty and silent when the query was denied, which reads
+    // exactly like "you have no groups" — indistinguishable from the real empty state.
+    (error) => onError?.(error.code),
+  );
 }
 
-export function subscribeGroup(groupId: string, onChange: (group: Group | null) => void): () => void {
+export function subscribeGroup(
+  groupId: string,
+  onChange: (group: Group | null) => void,
+  onError?: (code: string) => void,
+): () => void {
   if (!db) return () => undefined;
-  return onSnapshot(doc(db, 'groups', groupId), (snapshot) => {
-    onChange(snapshot.exists() ? { id: snapshot.id, ...(snapshot.data() as Omit<Group, 'id'>) } : null);
-  });
+  return onSnapshot(
+    doc(db, 'groups', groupId),
+    (snapshot) => {
+      onChange(snapshot.exists() ? { id: snapshot.id, ...(snapshot.data() as Omit<Group, 'id'>) } : null);
+    },
+    (error) => onError?.(error.code),
+  );
 }
 
-export function subscribeMembers(groupId: string, onChange: (members: Member[]) => void): () => void {
+export function subscribeMembers(
+  groupId: string,
+  onChange: (members: Member[]) => void,
+  onError?: (code: string) => void,
+): () => void {
   if (!db) return () => undefined;
-  return onSnapshot(collection(db, 'groups', groupId, 'members'), (snapshot) => {
-    const members = snapshot.docs.map((d) => d.data() as Member);
-    members.sort((a, b) => (a.joinedAt?.toMillis() ?? 0) - (b.joinedAt?.toMillis() ?? 0));
-    onChange(members);
-  });
+  return onSnapshot(
+    collection(db, 'groups', groupId, 'members'),
+    (snapshot) => {
+      const members = snapshot.docs.map((d) => d.data() as Member);
+      members.sort((a, b) => (a.joinedAt?.toMillis() ?? 0) - (b.joinedAt?.toMillis() ?? 0));
+      onChange(members);
+    },
+    (error) => onError?.(error.code),
+  );
 }
 
 export async function createGroup(input: {

@@ -54,6 +54,7 @@ export const es: Record<keyof typeof en, string> = {
   'state.loading': 'Cargando…',
   'state.offline': 'Estás sin conexión. Los cambios no se sincronizarán hasta que vuelvas.',
   'state.error': 'Algo ha ido mal.',
+  'state.loadFailed': 'No hemos podido leer tus datos de Firebase. Recarga la página; si sigue igual, sal y vuelve a entrar.',
 
   'error.invalidCode': 'Ese código no corresponde a ningún grupo.',
   'error.alreadyMember': 'Ya estás en este grupo.',

@@ -41,18 +41,26 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
   const [members, setMembers] = useState<Member[]>([]);
   const [wishes, setWishes] = useState<Wish[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; tone: 'error' | 'info' } | null>(null);
 
   useEffect(
     () =>
-      subscribeGroup(groupId, (next) => {
-        setGroup(next);
-        setLoaded(true);
-      }),
-    [groupId],
+      subscribeGroup(
+        groupId,
+        (next) => {
+          setGroup(next);
+          setLoaded(true);
+        },
+        () => {
+          setLoadError(t('state.loadFailed'));
+          setLoaded(true);
+        },
+      ),
+    [groupId, t],
   );
 
-  useEffect(() => subscribeMembers(groupId, setMembers), [groupId]);
+  useEffect(() => subscribeMembers(groupId, setMembers, () => setLoadError(t('state.loadFailed'))), [groupId, t]);
   useEffect(() => subscribeWishes(groupId, setWishes), [groupId]);
 
   useEffect(() => {
@@ -113,6 +121,12 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
           </button>
         ))}
       </nav>
+
+      {loadError ? (
+        <p role="alert" className="rounded-xl bg-primary-soft px-4 py-3 text-sm text-danger">
+          {loadError}
+        </p>
+      ) : null}
 
       {toast ? <Toast message={toast.message} tone={toast.tone} /> : null}
 

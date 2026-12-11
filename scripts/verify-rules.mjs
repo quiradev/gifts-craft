@@ -27,10 +27,12 @@ import {
   getDoc,
   getDocs,
   increment,
+  query,
   runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { getFirestore } from 'firebase/firestore';
@@ -207,6 +209,15 @@ async function main() {
   await check('stranger cannot overwrite another user profile', () =>
     updateDoc(doc(db, 'users', owner.uid), { displayName: 'hacked' }), { allow: false });
 
+  // Still a stranger here (the join happens further down): the dashboard query must come back
+  // empty rather than leaking a group they are not in.
+  await check('stranger sees no groups in the dashboard query', async () => {
+    const snapshot = await getDocs(
+      query(collection(db, 'groups'), where('memberUids', 'array-contains', member.uid)),
+    );
+    if (snapshot.size > 0) throw new Error(`leaked ${snapshot.size} group(s)`);
+  }, { allow: true });
+
   // ── joining by code ─────────────────────────────────────────────────────────
   await check('joiner with the live code joins the group (batch, no reads)', async () => {
     const invite = await getDoc(doc(db, 'invites', code));
@@ -273,6 +284,18 @@ async function main() {
     await signInAs(owner);
     await updateDoc(groupRef, { memberUids: arrayUnion('some-other-uid'), memberCount: increment(1) });
   }, { allow: false });
+
+  // ── the queries the app itself runs (a collection query is a different beast: a rule
+  //    that uses exists()/get() cannot be evaluated for one, and the whole query is denied) ──
+  await check('member can list their own groups (dashboard query)', async () => {
+    const snapshot = await getDocs(
+      query(collection(db, 'groups'), where('memberUids', 'array-contains', owner.uid)),
+    );
+    if (snapshot.size === 0) throw new Error('the query ran but returned nothing');
+  }, { allow: true });
+
+  await check('members list loads', () => getDocs(collection(db, 'groups', groupRef.id, 'members')), { allow: true });
+  await check('wishes list loads', () => getDocs(collection(db, 'groups', groupRef.id, 'wishes')), { allow: true });
 
   // ── wishes: the public/secret split ─────────────────────────────────────────
   await check('owner creates a wish for themselves + its private state', async () => {

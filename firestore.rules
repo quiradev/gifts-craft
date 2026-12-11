@@ -99,7 +99,13 @@ service cloud.firestore {
 
     // ── groups ─────────────────────────────────────────────────────────────────
     match /groups/{gid} {
-      allow read: if isMember(gid);
+      // `uid() in resource.data.memberUids` instead of `isMember(gid)`: the membership
+      // lookup in a rule cannot be evaluated for a *collection query* (the client's
+      // "my groups" query is `where('memberUids','array-contains', uid)`), and Firestore
+      // answers the whole query with permission-denied. A condition over the document's own
+      // fields is provable from the query, so listing works; subcollection rules keep using
+      // isMember(gid), which is fine there because the parent path is fixed.
+      allow read: if signedIn() && uid() in resource.data.memberUids;
 
       allow create: if signedIn()
         && request.resource.data.ownerUid == uid()

@@ -11,12 +11,20 @@ export function Dashboard() {
   const [groups, setGroups] = useState<Group[]>([]);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!user) return;
-    return subscribeGroups(user.uid, setGroups);
-  }, [user]);
+    return subscribeGroups(
+      user.uid,
+      (next) => {
+        setGroups(next);
+        setLoadError(null);
+      },
+      () => setLoadError(t('state.loadFailed')),
+    );
+  }, [user, t]);
 
   if (!user) return null;
 
@@ -59,6 +67,12 @@ export function Dashboard() {
           {t('home.newGroup')}
         </button>
       </div>
+
+      {loadError ? (
+        <p role="alert" className="rounded-xl bg-primary-soft px-4 py-3 text-sm text-danger">
+          {loadError}
+        </p>
+      ) : null}
 
       {groups.length === 0 ? (
         <div className="rounded-2xl border border-border bg-surface p-6">
