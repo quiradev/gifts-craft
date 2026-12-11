@@ -119,16 +119,23 @@ service cloud.firestore {
              'name', 'inviteCode', 'updatedAt',
            ]);
 
-      // Self-service join: the caller may add exactly themselves to memberUids and
-      // bump memberCount by one. Nothing else about the group changes.
+      // Self-service join: the caller may add exactly themselves to memberUids and bump
+      // memberCount by one. Nothing else about the group changes.
+      //
+      // `getAfter` is what makes this safe and order-independent: it reads the member
+      // document as it will be *after* this write set is applied, so the caller must have
+      // created their own membership quoting the group's live invite code in the same
+      // batch. A leaked group id is not enough, and the join needs no read of the group
+      // (a non-member cannot read it, which is what broke an earlier transaction that
+      // tried).
       allow update: if signedIn()
-        && !isMember(gid)
         && changedKeys().hasOnly(['memberUids', 'memberCount', 'updatedAt'])
         && request.resource.data.memberUids.hasAll(resource.data.memberUids)
         && !resource.data.memberUids.hasAll([uid()])
         && request.resource.data.memberUids.hasAll([uid()])
         && request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1
         && request.resource.data.memberCount == resource.data.memberCount + 1
+        && getAfter(memberRef(gid, uid())).data.inviteCode == resource.data.inviteCode
         && groupData(gid).memberCount < 100;
 
       allow delete: if isOwner(gid);

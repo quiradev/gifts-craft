@@ -9,6 +9,7 @@ import {
   runTransaction,
   serverTimestamp,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import type { Timestamp } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -167,6 +168,12 @@ export async function createGroup(input: {
   return groupRef.id;
 }
 
+/**
+ * Joining is the one flow a non-member performs, and a non-member cannot read the group.
+ * So the whole join is a single batched write with **no reads**, and the rule checks the
+ * membership document as it will be after the batch (`getAfter`): whoever joins must quote
+ * the group's live invite code, and knowing the group id alone is not enough.
+ */
 export async function joinGroupByCode(input: {
   uid: string;
   displayName: string;
@@ -183,30 +190,29 @@ export async function joinGroupByCode(input: {
   const groupId = inviteData.groupId;
   if (!groupId || inviteData.revoked) throw new AppError('invalid_code');
 
-  await runTransaction(firestore, async (tx) => {
-    const groupRef = doc(firestore, 'groups', groupId);
-    const groupSnap = await tx.get(groupRef);
-    if (!groupSnap.exists()) throw new AppError('invalid_code');
-
-    const group = groupSnap.data() as Group;
-    if (group.memberUids?.includes(input.uid)) throw new AppError('already_member');
-
-    tx.set(doc(firestore, 'groups', groupId, 'members', input.uid), {
-      uid: input.uid,
-      displayName: input.displayName,
-      photoURL: input.photoURL,
-      role: 'member',
-      inviteCode: code,
-      joinedAt: serverTimestamp(),
-    });
-    tx.update(groupRef, {
-      memberUids: arrayUnion(input.uid),
-      memberCount: increment(1),
-      updatedAt: serverTimestamp(),
-    });
-    tx.set(doc(firestore, 'users', input.uid), { groupIds: arrayUnion(groupId) }, { merge: true });
-    tx.update(inviteRef, { uses: increment(1) });
+  const batch = writeBatch(firestore);
+  batch.set(doc(firestore, 'groups', groupId, 'members', input.uid), {
+    uid: input.uid,
+    displayName: input.displayName,
+    photoURL: input.photoURL,
+    role: 'member',
+    inviteCode: code,
+    joinedAt: serverTimestamp(),
   });
+  batch.update(doc(firestore, 'groups', groupId), {
+    memberUids: arrayUnion(input.uid),
+    memberCount: increment(1),
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(firestore, 'users', input.uid), { groupIds: arrayUnion(groupId) }, { merge: true });
+  batch.update(inviteRef, { uses: increment(1) });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    const code_ = (error as { code?: string }).code;
+    throw new AppError(code_ === 'permission-denied' ? 'already_member' : 'unavailable');
+  }
 
   return groupId;
 }

@@ -30,6 +30,7 @@ npm run dev          # http://localhost:5173
 npm test             # unit tests
 npm run build        # tsc --noEmit && vite build  → dist/
 npm run preview      # serve the production build
+npm run verify:rules # live check of firestore.rules against the real project
 npm run tokens       # regenerate src/styles/theme.css from DESIGN.md
 ```
 

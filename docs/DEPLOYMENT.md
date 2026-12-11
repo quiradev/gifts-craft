@@ -221,23 +221,41 @@ Requests are accepted again within seconds. That switch is the reason it is safe
 
 | Service | Enforcement | Since |
 |---|---|---|
-| `firestore.googleapis.com` | **ENFORCED** | 2026-12-11 |
+| `firestore.googleapis.com` | **UNENFORCED** (turned back off 2026-12-11) | was ENFORCED 15:21 → 16:2x |
 | `identitytoolkit.googleapis.com` (Authentication) | `UNENFORCED` | — (deliberate: one service at a time) |
 
-Firestore was enforced as soon as the client wiring was verified on the live bundle, because there
-were no users to lock out yet and the switch is reversible. What that means in practice:
+**Correction to an earlier claim in this runbook.** Enforcement had been switched on because "the
+client wiring was verified on the live bundle". That verification was done against a *local*
+build — which reads `.env` — while the artifact the CI publishes reads repository **secrets**, and
+`VITE_FIREBASE_APPCHECK_SITE_KEY` was not among them. The deployed bundle therefore initialised no
+App Check at all (`initAppCheck()` returns false without a key), and with Firestore enforced every
+request from a signed-in user was rejected: sign-in worked, nothing else did. The secret has been
+created, and enforcement is back off until a build that carries the key has been verified.
 
-- The deployed site keeps working: sign-in is unaffected (Auth is not enforced) and the browser
-  obtains an App Check token on the first Firestore call.
-- **Local development now needs the debug provider**, or Firestore calls are rejected. `.env` carries
-  a registered debug token in `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN`; it only applies to the dev server
-  (`import.meta.env.DEV`), so a local `npm run preview` of a production build has no token and cannot
-  read Firestore.
-- The way to confirm it is working is *App Check → Metrics* after a real sign-in: verified requests
-  should dominate. A token-less script now gets rejected, which is the point.
-- Honest limit: a script driving a **real browser** still obtains valid tokens. App Check
-  removes `curl`, the raw REST API and naive scrapers; it does not turn the client into a trusted
-  party. Nothing does — the client is untrusted by definition.
+Before enforcing, run these three checks — in this order:
+
+1. **The secret exists**: `GET /repos/{owner}/{repo}/actions/secrets` lists
+   `VITE_FIREBASE_APPCHECK_SITE_KEY`. A missing secret is not an error in GitHub Actions: the
+   workflow silently substitutes an empty string, which is how this was missed.
+2. **The published artifact carries it**: `curl -s <site>/assets/index-*.js | grep -c '<siteKey>'`
+   must be ≥ 1. Checking the local `dist/` proves nothing about the deploy.
+3. **The browser obtains a token**: on the deployed site, the first Firestore call triggers an
+   exchange against `content-firebaseappcheck.googleapis.com`; App Check → Metrics then shows
+   verified requests. Only then flip the switch.
+
+What enforcement means in practice:
+
+- Sign-in is unaffected while Auth stays unenforced; the browser obtains an App Check token on the
+  first Firestore call.
+- **Local development needs the debug provider**, or Firestore calls are rejected. `.env` carries a
+  registered debug token in `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN`; it only applies to the dev server
+  (`import.meta.env.DEV`), so a local `npm run preview` of a production build has no token and
+  cannot reach Firestore. `npm run verify:rules` hits the same wall: run it while enforcement is
+  off, or register a debug token for the web app in the console (*App Check → Apps → Manage debug
+  tokens*).
+- Honest limit: a script driving a **real browser** still obtains valid tokens. App Check removes
+  `curl`, the raw REST API and naive scrapers; it does not turn the client into a trusted party.
+  Nothing does — the client is untrusted by definition.
 
 ## 6. Troubleshooting
 
@@ -247,6 +265,7 @@ were no users to lock out yet and the switch is reversible. What that means in p
 | `pages` job fails at **`actions/deploy-pages`** | Pages is enabled but publishing from a branch, which cannot consume a workflow artifact. | Same setting: the Source must be **GitHub Actions**, not "Deploy from a branch". |
 | `GET /repos/{owner}/{repo}/pages` returns 404 | **Misleading on its own**: the endpoint requires authentication, so anonymous calls 404 whether or not Pages is enabled. | Trust the workflow step that fails, or query it with a token. |
 | `hosting` job succeeds but nothing is published | The service-account secret is missing; the job skips the deploy steps on purpose and prints a notice. | Add `FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E`, or deploy locally with `npm run deploy:hosting`. |
+| Sign-in works, then **every** Firestore call fails with a generic `permission-denied` | App Check is enforced on Firestore and the build has no site key, so requests carry no token. A missing GitHub secret is substituted with an empty string, so the workflow stays green. | Create the `VITE_FIREBASE_APPCHECK_SITE_KEY` secret, redeploy, grep the published `index-*.js` for the key, and only then re-enable enforcement. |
 | Hosting deploy fails with a permissions error | The service account is missing `roles/firebasehosting.admin`, or `roles/serviceusage.apiKeysViewer` for CLI deploys. | Grant them on the project. |
 | `firebase deploy` dies with "Found another Vite build process for this project (PID …)" | A dev server or `vite preview` holds the project lock; `predeploy` inherits it. | Use `npm run build:deploy` (`--bypass-lock`); `predeploy` already does. |
 | Sign-in fails with `auth/unauthorized-domain` on one host but not the other | Authorized domains are per origin. | Add that host under *Authentication → Settings → Authorized domains*. |
@@ -255,7 +274,15 @@ were no users to lock out yet and the switch is reversible. What that means in p
 | App Check logs "skipped: … still a placeholder" | `VITE_FIREBASE_APPCHECK_SITE_KEY` is empty. | App Check is optional; fill the key when you are ready. Local development uses `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN` instead, because production keys must not list `localhost`. |
 | A change is not visible after a deploy | A service worker cache outlives reloads. | Unregister the SW and delete caches from the page, then reload; on Pages also expect a short `Cache-Control` delay, which Hosting does not have. |
 
-## 7. Cost and quota notes
+## 7. Tests worth running before a release
+
+| Command | What it proves |
+|---|---|
+| `npm test` | Pure domain logic: money in cents, draw with exclusions, config shape checks, auth error mapping, wish permissions and recipient redaction. Fast, no network. |
+| `npm run build` | Types plus the production bundle. |
+| `npm run verify:rules` | **Against the live project**: creates two throwaway accounts and asserts both directions of the security rules — what a member may read and write, and what the recipient must be denied. Needs the Email/Password provider enabled (turn it off again if the app does not use it) and App Check enforcement off, or a registered debug token. |
+
+## 8. Cost and quota notes
 
 - **Hosting (Spark)**: no-cost up to 10 GB/month of data transfer; past it, Spark **disables** the
   site until the next month, while Blaze bills overage (~$0.15/GiB). Adding a budget alert, and a

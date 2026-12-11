@@ -4,7 +4,7 @@ import { getAuth } from 'firebase/auth';
 import type { Auth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
-import { appCheckKeyIsUsable, checkFirebaseConfig, looksLikePlaceholder } from './lib/config';
+import { checkFirebaseConfig, looksLikePlaceholder } from './lib/config';
 
 /**
  * Firebase web identifiers are public by design: they ship in every client bundle.
@@ -60,10 +60,17 @@ export const db: Firestore | null = firebaseApp ? getFirestore(firebaseApp) : nu
  */
 export async function initAppCheck(): Promise<boolean> {
   const siteKey = env.VITE_FIREBASE_APPCHECK_SITE_KEY as string | undefined;
-  if (!firebaseApp || !appCheckKeyIsUsable(siteKey)) {
-    if (siteKey && looksLikePlaceholder(siteKey)) {
-      console.info('[app-check] skipped: VITE_FIREBASE_APPCHECK_SITE_KEY is still a placeholder.');
-    }
+  if (!firebaseApp) return false;
+
+  if (!siteKey || looksLikePlaceholder(siteKey)) {
+    // Loud on purpose: if the project enforces App Check, a build without a site key gets
+    // every Firestore request rejected, and the failure surfaces as a generic
+    // permission-denied far from its cause. The CI secret is VITE_FIREBASE_APPCHECK_SITE_KEY.
+    const message = siteKey
+      ? '[app-check] skipped: VITE_FIREBASE_APPCHECK_SITE_KEY is still a placeholder.'
+      : '[app-check] MISSING VITE_FIREBASE_APPCHECK_SITE_KEY: requests will be rejected wherever App Check is enforced.';
+    if (import.meta.env.PROD && !siteKey) console.error(message);
+    else console.info(message);
     return false;
   }
 

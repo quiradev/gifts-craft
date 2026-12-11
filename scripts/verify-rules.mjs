@@ -1,0 +1,390 @@
+/**
+ * Live integration check of the Firestore rules against the real project.
+ *
+ * It mirrors the payloads of `src/data/*.ts` (field names are the contract, so if one
+ * drifts the rules fail here) and asserts both directions: what must be allowed and what
+ * must be denied. Nothing is mocked.
+ *
+ * Requirements:
+ *   - `.env` with the project config (already true for local development).
+ *   - The Email/Password provider ENABLED in the Firebase console, because the script
+ *     creates two throwaway accounts to compare "sender" and "recipient" views. Google
+ *     sign-in cannot be automated (it needs a human at the Google account chooser).
+ *     Turn it off again afterwards if the app is not going to use it.
+ *
+ * Usage: npm run verify:rules
+ */
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { initializeApp } from 'firebase/app';
+import { createUserWithEmailAndPassword, deleteUser, getAuth, signInWithEmailAndPassword } from 'firebase/auth';
+import {
+  arrayUnion,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  increment,
+  runTransaction,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import { getFirestore } from 'firebase/firestore';
+
+const env = Object.fromEntries(
+  readFileSync(new URL('../.env', import.meta.url), 'utf8')
+    .split(/\r?\n/)
+    .filter((line) => line.trim() && !line.startsWith('#') && line.includes('='))
+    .map((line) => {
+      const index = line.indexOf('=');
+      return [line.slice(0, index).trim(), line.slice(index + 1).trim()];
+    }),
+);
+
+const app = initializeApp({
+  apiKey: env.VITE_FIREBASE_API_KEY,
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: env.VITE_FIREBASE_APP_ID,
+});
+
+const auth = getAuth(app);
+const db = getFirestore(app);
+const suffix = Date.now().toString(36);
+
+const owner = { email: `giftscraft-owner-${suffix}@example.com`, password: `Test-${suffix}-aA1!` };
+const member = { email: `giftscraft-member-${suffix}@example.com`, password: `Test-${suffix}-bB2!` };
+
+const results = [];
+let failures = 0;
+
+/** Runs `fn` and checks whether the rules allowed it, in either direction. */
+async function check(label, fn, { allow }) {
+  try {
+    await fn();
+    const ok = allow;
+    if (!ok) failures += 1;
+    results.push(`${ok ? 'ok  ' : 'FAIL'} | ${allow ? 'allowed' : 'DENIED '} | ${label}${ok ? '' : '  ← should have been ' + (allow ? 'allowed' : 'denied')}`);
+  } catch (error) {
+    const code = error?.code ?? String(error);
+    const ok = !allow;
+    if (!ok) failures += 1;
+    results.push(`${ok ? 'ok  ' : 'FAIL'} | denied  | ${label} (${code})${ok ? '' : '  ← should have been allowed'}`);
+  }
+}
+
+function makeUser(record, displayName) {
+  const credentials = { email: record.email, password: record.password };
+  return {
+    credentials,
+    displayName,
+    async ensure() {
+      try {
+        const created = await createUserWithEmailAndPassword(auth, credentials.email, credentials.password);
+        record.uid = created.user.uid;
+      } catch (error) {
+        if (error?.code !== 'auth/email-already-in-use') throw error;
+        const signed = await signInWithEmailAndPassword(auth, credentials.email, credentials.password);
+        record.uid = signed.user.uid;
+      }
+      return record.uid;
+    },
+  };
+}
+
+const ownerUser = makeUser(owner, 'Test Owner');
+const memberUser = makeUser(member, 'Test Member');
+
+async function signInAs(record) {
+  await signInWithEmailAndPassword(auth, record.email, record.password);
+  // Force a fresh ID token before the first write: Firestore attaches whatever token the
+  // Auth component holds, and right after a sign-in that can still be the previous (or no)
+  // token, which the rules correctly reject as unauthenticated.
+  await auth.currentUser?.getIdToken(true);
+}
+
+async function cleanup(groupId, wishId, code) {
+  const token = (() => {
+    try {
+      const store = JSON.parse(
+        readFileSync(join(homedir(), '.config', 'configstore', 'firebase-tools.json'), 'utf8'),
+      );
+      return store?.tokens?.access_token ?? null;
+    } catch {
+      return null;
+    }
+  })();
+  if (!token) return 'skipped (no admin token to bypass rules)';
+
+  const base = `https://firestore.googleapis.com/v1/projects/${env.VITE_FIREBASE_PROJECT_ID}/databases/(default)/documents`;
+  const paths = [
+    `groups/${groupId}/wishes/${wishId}/private/state`,
+    `groups/${groupId}/wishes/${wishId}`,
+    `groups/${groupId}/members/${owner.uid}`,
+    `groups/${groupId}/members/${member.uid}`,
+    `groups/${groupId}`,
+    `invites/${code}`,
+    `users/${owner.uid}`,
+    `users/${member.uid}`,
+  ];
+  let removed = 0;
+  for (const path of paths) {
+    const response = await fetch(`${base}/${path}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+    if (response.ok) removed += 1;
+  }
+  return `${removed}/${paths.length} documents deleted`;
+}
+
+async function main() {
+  await ownerUser.ensure();
+  await signInAs(owner);
+  const groupRef = doc(collection(db, 'groups'));
+  const code = `${suffix.slice(-6).toUpperCase()}`.padEnd(6, 'X');
+  const wishRef = doc(collection(db, 'groups', groupRef.id, 'wishes'));
+
+  // ── identity ────────────────────────────────────────────────────────────────
+  await check('user creates their own profile document', () =>
+    setDoc(doc(db, 'users', owner.uid), {
+      displayName: 'Test Owner',
+      email: owner.email,
+      photoURL: '',
+      groupIds: [],
+      createdAt: serverTimestamp(),
+      lastSeenAt: serverTimestamp(),
+    }), { allow: true });
+
+  // ── group creation (group + member + invite in one batch) ───────────────────
+  await check('owner creates group + member + invite in one batch', async () => {
+    const batch = writeBatch(db);
+    batch.set(groupRef, {
+      name: 'Rules check',
+      inviteCode: code,
+      ownerUid: owner.uid,
+      adminUids: [],
+      memberUids: [owner.uid],
+      memberCount: 1,
+      settings: {},
+      exclusions: [],
+      assignments: {},
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'groups', groupRef.id, 'members', owner.uid), {
+      uid: owner.uid,
+      displayName: 'Test Owner',
+      photoURL: '',
+      role: 'owner',
+      inviteCode: code,
+      joinedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'invites', code), {
+      groupId: groupRef.id,
+      groupName: 'Rules check',
+      createdByUid: owner.uid,
+      createdAt: serverTimestamp(),
+      revoked: false,
+      uses: 0,
+    });
+    await batch.commit();
+  }, { allow: true });
+
+  await check('stranger cannot read the group', async () => {
+    await memberUser.ensure();
+    await signInAs(member);
+    await getDoc(groupRef);
+  }, { allow: false });
+
+  await check('stranger cannot read the invite list', () => getDocs(collection(db, 'invites')), { allow: false });
+
+  await check('stranger cannot read another user profile', () => getDoc(doc(db, 'users', owner.uid)), { allow: false });
+
+  await check('stranger cannot overwrite another user profile', () =>
+    updateDoc(doc(db, 'users', owner.uid), { displayName: 'hacked' }), { allow: false });
+
+  // ── joining by code ─────────────────────────────────────────────────────────
+  await check('joiner with the live code joins the group (batch, no reads)', async () => {
+    const invite = await getDoc(doc(db, 'invites', code));
+    if (!invite.exists()) throw new Error('invite missing');
+    // Mirrors src/data/groups.ts joinGroupByCode: member document + group counters in ONE
+    // batch with no reads, because a non-member cannot read the group.
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'groups', groupRef.id, 'members', member.uid), {
+      uid: member.uid,
+      displayName: 'Test Member',
+      photoURL: '',
+      role: 'member',
+      inviteCode: code,
+      joinedAt: serverTimestamp(),
+    });
+    batch.update(groupRef, {
+      memberUids: arrayUnion(member.uid),
+      memberCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'invites', code), { uses: increment(1) });
+    await batch.commit();
+  }, { allow: true });
+
+  await check('joiner without a valid code cannot add themselves', async () => {
+    const otherRef = doc(collection(db, 'groups'));
+    await signInAs(owner);
+    await setDoc(otherRef, {
+      name: 'No invite',
+      inviteCode: 'ZZZZZZ',
+      ownerUid: owner.uid,
+      adminUids: [],
+      memberUids: [owner.uid],
+      memberCount: 1,
+      settings: {},
+      exclusions: [],
+      assignments: {},
+    });
+    await signInAs(member);
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'groups', otherRef.id, 'members', member.uid), {
+      uid: member.uid,
+      displayName: 'Test Member',
+      photoURL: '',
+      role: 'member',
+      inviteCode: 'AAAAAA',
+      joinedAt: serverTimestamp(),
+    });
+    batch.update(otherRef, {
+      memberUids: arrayUnion(member.uid),
+      memberCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit().catch(async () => {
+      await signInAs(owner);
+      await deleteDoc(otherRef);
+      throw new Error('permission-denied');
+    });
+    await signInAs(owner);
+    await deleteDoc(otherRef);
+  }, { allow: false });
+
+  await check('member cannot join twice by inflating memberUids', async () => {
+    await signInAs(owner);
+    await updateDoc(groupRef, { memberUids: arrayUnion('some-other-uid'), memberCount: increment(1) });
+  }, { allow: false });
+
+  // ── wishes: the public/secret split ─────────────────────────────────────────
+  await check('owner creates a wish for themselves + its private state', async () => {
+    const batch = writeBatch(db);
+    batch.set(wishRef, {
+      recipientUid: owner.uid,
+      createdByUid: owner.uid,
+      audience: 'group',
+      title: 'Cafetera',
+      description: null,
+      category: null,
+      url: null,
+      imageUrl: null,
+      storeName: null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'private', 'state'), {
+      recipientUid: owner.uid,
+      status: 'available',
+      isSurprise: false,
+      priceCents: 4000,
+      reservedByUid: null,
+      buyers: [],
+      openForMoreCollaborators: false,
+      maxCollaborators: null,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: true });
+
+  await check('recipient CANNOT read the state of their own wish', () =>
+    getDoc(doc(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'private', 'state')), { allow: false });
+
+  await check('recipient CAN still read the public list item', () => getDoc(wishRef), { allow: true });
+
+  await signInAs(member);
+  await check('another member CAN read the wish state', () =>
+    getDoc(doc(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'private', 'state')), { allow: true });
+
+  await check('another member reserves the wish', () =>
+    updateDoc(doc(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'private', 'state'), {
+      status: 'reserved',
+      reservedByUid: member.uid,
+      buyers: [{ uid: member.uid, alias: '#1', amountCents: 2000, paid: false }],
+      openForMoreCollaborators: true,
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  await signInAs(owner);
+  await check('recipient CANNOT touch the state of their own wish', () =>
+    updateDoc(doc(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'private', 'state'), {
+      status: 'bought',
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+
+  await check('recipient CANNOT change who a wish is for (field whitelist)', async () => {
+    await signInAs(member);
+    await updateDoc(wishRef, { recipientUid: member.uid });
+  }, { allow: false });
+
+  // ── rules editing: preset is only a starting point ──────────────────────────
+  await signInAs(member);
+  await check('plain member CANNOT edit the group rules', () =>
+    updateDoc(groupRef, { settings: { mode: 'all_to_all', maxGifts: 99 }, updatedAt: serverTimestamp() }), {
+    allow: false,
+  });
+
+  await signInAs(owner);
+  await check('owner promotes a member to admin', async () => {
+    await updateDoc(groupRef, { adminUids: arrayUnion(member.uid), updatedAt: serverTimestamp() });
+    await updateDoc(doc(db, 'groups', groupRef.id, 'members', member.uid), { role: 'admin' });
+  }, { allow: true });
+
+  await signInAs(member);
+  await check('admin CAN edit the group rules afterwards', () =>
+    updateDoc(groupRef, {
+      settings: {
+        mode: 'custom',
+        maxGifts: null,
+        minGifts: null,
+        maxBudgetCents: 8000,
+        minBudgetCents: null,
+        budgetScope: 'person',
+        enableMoneyTracking: true,
+        allowCollaborations: true,
+        maxCollaboratorsPerGift: 3,
+        visibilityMode: 'hidden',
+        wishlistMode: 'flexible',
+      },
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  await check('admin CANNOT delete the group (owner only)', () => deleteDoc(groupRef), { allow: false });
+
+  await signInAs(owner);
+  await check('owner deletes the group', () => deleteDoc(groupRef), { allow: true });
+
+  const cleanupReport = await cleanup(groupRef.id, wishRef.id, code);
+
+  for (const record of [owner, member]) {
+    await signInAs(record);
+    await deleteUser(auth.currentUser);
+  }
+
+  console.log(results.join('\n'));
+  console.log(`\n${results.length - failures}/${results.length} checks passed`);
+  console.log(`cleanup: ${cleanupReport}`);
+  if (failures > 0) process.exitCode = 1;
+}
+
+main().catch((error) => {
+  console.error('verification could not run:', error?.code ?? error?.message ?? error);
+  process.exitCode = 2;
+});
