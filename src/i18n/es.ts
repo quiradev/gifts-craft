@@ -15,6 +15,7 @@ export const es: Record<keyof typeof en, string> = {
   'login.subtitle':
     'Listas, reservas y pagos compartidos para regalos en grupo. Nadie ve su propio regalo.',
   'login.legal': 'Solo guardamos el nombre, el email y la foto que comparte tu cuenta de Google.',
+  'login.missingConfig': 'Config de Firebase incompleta. Rellena en .env: {vars}',
 
   'home.title': 'Tus grupos',
   'home.empty.title': 'Aún no tienes grupos',
@@ -57,4 +58,13 @@ export const es: Record<keyof typeof en, string> = {
   'error.alreadyMember': 'Ya estás en este grupo.',
   'error.nameRequired': 'Ponle un nombre al grupo.',
   'error.generic': 'No hemos podido completarlo. Inténtalo otra vez.',
+  'error.authNotEnabled':
+    'Este proyecto de Firebase todavía no tiene habilitado el acceso con Google. Actívalo en Authentication → Sign-in method → Google.',
+  'error.authDomain':
+    'Este dominio no está autorizado para iniciar sesión. Añádelo en Authentication → Settings → Authorized domains.',
+  'error.authInvalidKey': 'La API key de Firebase de esta build no es válida para el proyecto.',
+  'error.authNotConfigured': 'Firebase no está configurado en esta build.',
+  'error.authTimeout': 'Firebase no ha respondido. Revisa la conexión y que Authentication esté configurado.',
+  'error.network': 'Sin conexión con Firebase.',
+  'error.popupBlocked': 'El navegador ha bloqueado la ventana de acceso. Permite ventanas emergentes.',
 };

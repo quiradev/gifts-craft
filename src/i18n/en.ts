@@ -13,6 +13,7 @@ export const en = {
   'login.subtitle':
     'Lists, reservations and split payments for group gifts. Nobody sees their own present.',
   'login.legal': 'We only store the name, email and photo your Google account shares.',
+  'login.missingConfig': 'Firebase config incomplete. Fill these in .env: {vars}',
 
   'home.title': 'Your groups',
   'home.empty.title': 'No groups yet',
@@ -54,4 +55,13 @@ export const en = {
   'error.alreadyMember': 'You are already in this group.',
   'error.nameRequired': 'Give the group a name.',
   'error.generic': 'We could not complete that. Try again.',
+  'error.authNotEnabled':
+    'This Firebase project does not have Google sign-in enabled yet. Turn it on in Authentication → Sign-in method → Google.',
+  'error.authDomain':
+    'This domain is not authorised for sign-in. Add it in Authentication → Settings → Authorized domains.',
+  'error.authInvalidKey': 'The Firebase API key in this build is not valid for the project.',
+  'error.authNotConfigured': 'Firebase is not configured in this build.',
+  'error.authTimeout': 'Firebase did not answer. Check your connection and that Authentication is set up.',
+  'error.network': 'No connection to Firebase.',
+  'error.popupBlocked': 'The browser blocked the sign-in window. Allow pop-ups for this site.',
 } as const;

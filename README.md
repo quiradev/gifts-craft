@@ -95,6 +95,26 @@ Do these once; they take about ten minutes.
 4. Site URL: `https://<user>.github.io/<repo>/`. The build uses a relative `base`, so the
    subpath works without extra configuration; hash routing means no 404 on refresh.
 
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Button disabled, "Firebase config incomplete…" names variables | Those variables are still empty or still hold the console templates (`TU_API_KEY_AQUÍ`). Values are shape-checked, so a placeholder never enables a button that can only fail. | Paste the real values from *Project settings → Your apps → Web app → SDK setup and configuration*. |
+| `auth/configuration-not-found` (also `CONFIGURATION_NOT_FOUND` on `accounts:createAuthUri`) | Google sign-in is not enabled for the project. | *Authentication → Sign-in method → Google → Enable*, then Save. |
+| `auth/unauthorized-domain` | The origin (e.g. `quiradev.github.io`) is missing from the allow-list. | *Authentication → Settings → Authorized domains → Add domain*. |
+| App stuck on the loading state | Auth never reported back (network, project misconfigured). The app gives up after 10s and explains instead of hanging. | Check the connection, then the Authentication tab of the project. |
+| App Check logs "skipped: … still a placeholder" | `VITE_FIREBASE_APPCHECK_SITE_KEY` is not filled. App Check is optional and off by design. | Register the app in *App Check → reCAPTCHA v3* and paste the site key. |
+
+Cheap server-side probe of a project (no console needed, uses only the public web key):
+
+```bash
+curl -s "https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=$VITE_FIREBASE_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"providerId":"google.com","continueUri":"http://localhost:5173/"}'
+# {"error":{"message":"CONFIGURATION_NOT_FOUND"…}} → Google provider disabled
+# {"authUri":"https://accounts.google.com/o/oauth2/auth?…"}     → provider enabled
+```
+
 ## Layout
 
 ```

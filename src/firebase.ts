@@ -4,24 +4,41 @@ import { getAuth } from 'firebase/auth';
 import type { Auth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
+import { appCheckKeyIsUsable, checkFirebaseConfig, looksLikePlaceholder } from './lib/config';
 
 /**
  * Firebase web identifiers are public by design: they ship in every client bundle.
  * Security lives in Firestore rules, App Check and the authorized-domains list.
  * Nothing secret belongs in this file or in any other file under src/.
  */
+const env = import.meta.env;
+
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY as string | undefined,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as string | undefined,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as string | undefined,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID as string | undefined,
+  apiKey: env.VITE_FIREBASE_API_KEY as string | undefined,
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined,
+  projectId: env.VITE_FIREBASE_PROJECT_ID as string | undefined,
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET as string | undefined,
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID as string | undefined,
+  appId: env.VITE_FIREBASE_APP_ID as string | undefined,
 };
 
-export const isFirebaseConfigured = Boolean(
-  firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId,
-);
+/**
+ * Shape-checked, not just "non-empty": a `.env` still holding the console templates
+ * (`TU_API_KEY_AQUÍ`) must not enable a sign-in button that can only fail.
+ */
+export const configCheck = checkFirebaseConfig({
+  VITE_FIREBASE_API_KEY: firebaseConfig.apiKey,
+  VITE_FIREBASE_AUTH_DOMAIN: firebaseConfig.authDomain,
+  VITE_FIREBASE_PROJECT_ID: firebaseConfig.projectId,
+  VITE_FIREBASE_STORAGE_BUCKET: firebaseConfig.storageBucket,
+  VITE_FIREBASE_MESSAGING_SENDER_ID: firebaseConfig.messagingSenderId,
+  VITE_FIREBASE_APP_ID: firebaseConfig.appId,
+});
+
+export const isFirebaseConfigured = configCheck.ok;
+
+/** Variable names the developer still has to paste, shown on the login screen. */
+export const missingConfigVars = [...configCheck.missing, ...configCheck.malformed];
 
 export const firebaseApp: FirebaseApp | null = isFirebaseConfigured
   ? initializeApp({
@@ -42,17 +59,22 @@ export const db: Firestore | null = firebaseApp ? getFirestore(firebaseApp) : nu
  * In production the key is injected by the CI build from repository secrets.
  */
 export async function initAppCheck(): Promise<boolean> {
-  const siteKey = import.meta.env.VITE_FIREBASE_APPCHECK_SITE_KEY as string | undefined;
-  if (!firebaseApp || !siteKey) return false;
+  const siteKey = env.VITE_FIREBASE_APPCHECK_SITE_KEY as string | undefined;
+  if (!firebaseApp || !appCheckKeyIsUsable(siteKey)) {
+    if (siteKey && looksLikePlaceholder(siteKey)) {
+      console.info('[app-check] skipped: VITE_FIREBASE_APPCHECK_SITE_KEY is still a placeholder.');
+    }
+    return false;
+  }
 
-  const debugToken = import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN as string | undefined;
-  if (import.meta.env.DEV && debugToken) {
+  const debugToken = env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN as string | undefined;
+  if (import.meta.env.DEV && debugToken && !looksLikePlaceholder(debugToken)) {
     (self as unknown as Record<string, unknown>).FIREBASE_APPCHECK_DEBUG_TOKEN = debugToken;
   }
 
   const { initializeAppCheck, ReCaptchaV3Provider } = await import('firebase/app-check');
   initializeAppCheck(firebaseApp, {
-    provider: new ReCaptchaV3Provider(siteKey),
+    provider: new ReCaptchaV3Provider(siteKey as string),
     isTokenAutoRefreshEnabled: true,
   });
   return true;

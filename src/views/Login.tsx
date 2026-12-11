@@ -1,5 +1,8 @@
 import { useI18n } from '../i18n';
+import type { TranslationKey } from '../i18n';
 import { useAuth } from '../auth/AuthProvider';
+import { authErrorKey } from '../auth/errors';
+import { missingConfigVars } from '../firebase';
 
 export function Login() {
   const { t } = useI18n();
@@ -28,15 +31,15 @@ export function Login() {
       </button>
 
       {!configured ? (
-        <p className="rounded-xl border border-border bg-surface px-4 py-3 text-left text-sm text-muted">
-          Firebase is not configured. Copy <code className="numeric">.env.example</code> to{' '}
-          <code className="numeric">.env</code> and fill the project values.
+        <p className="w-full rounded-xl border border-border bg-surface px-4 py-3 text-left text-sm text-muted">
+          {t('login.missingConfig', { vars: missingConfigVars.join(', ') })}
         </p>
       ) : null}
 
       {error ? (
-        <p role="alert" className="text-sm text-danger">
-          {t('state.error')} <span className="numeric">({error})</span>
+        <p role="alert" className="w-full rounded-xl border border-danger/30 bg-primary-soft px-4 py-3 text-left text-sm text-danger">
+          {authErrorKey(error) ? t(authErrorKey(error) as TranslationKey) : t('state.error')}{' '}
+          <span className="numeric opacity-70">({error})</span>
         </p>
       ) : null}
 

@@ -48,9 +48,9 @@ a chat instruction alone — chat produces rows, rows produce kanban tasks.
 | T01 | Bootstrap the PWA shell: Vite + TS + Tailwind + installable manifest | `fullstack-dev` | — | `t_fb4ee557` | done |
 | T02 | Spec the group screen and the reserve sheet (mobile, en/es copy) | `designer` | T01 | `t_b277d27c` | blocked |
 | T03 | Firestore rules v1: public/secret split + negative tests | `architect` | T01 | `t_2b82fb82` | blocked |
-| T04 | Wire Google OAuth, App Check and session bootstrap | `fullstack-dev` | T01 | `t_fd741635` | blocked |
-| T05 | i18n layer: en/es catalogues, persistence, switcher | `fullstack-dev` | T01 | `t_763ec58b` | blocked |
-| T06 | Draw engine with exclusions, validation and unit tests | `architect` | T01 | `t_1c100666` | blocked |
+| T04 | Wire Google OAuth, App Check and session bootstrap | `fullstack-dev` | T01 | `t_fd741635` | code done · blocked on console |
+| T05 | i18n layer: en/es catalogues, persistence, switcher | `fullstack-dev` | T01 | `t_763ec58b` | done |
+| T06 | Draw engine with exclusions, validation and unit tests | `architect` | T01 | `t_1c100666` | done |
 | T07 | Security review: recipient blindness and hidden-mode anonymity | `critique` | T03, T04 | `t_c8ef588a` | blocked |
 | T08 | Verify App Check, PWA install criteria and GitHub Pages limits | `researcher` | — | `t_ec977789` | blocked |
 | T09 | Translate the Phase 0 docs to English and align them with the new stack | `architect` | T01 | `t_4aa637d7` | blocked |
@@ -110,3 +110,6 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-11 | Phase 0 docs created (`DESIGN.md`, `docs/*`). Task register introduced; board `giftscraft` created with T01–T08. |
 | 2026-12-11 | Kanban dispatch auto-claims tasks the moment they are `ready`. First batch was spawned into ephemeral scratch workspaces and had to be reclaimed and archived. From now on every task is created `blocked`. |
 | 2026-12-11 | T01 done (orchestrator, `default`): Vite 8 + TS 7 + React 19 + Tailwind 4 + vite-plugin-pwa shell, hash router, typed en/es i18n, App Check hook, `firestore.rules` v1, Actions deploy workflow. Verified: `npm test` 10/10, `npm run build` green, browser run on the production build (es→en switch, SW registered, 448px column). Found and fixed a real token collision: `spacing.md` in DESIGN.md exported as `--spacing-md`, which Tailwind picked up for `max-w-md` (28rem → 16px); tokens renamed `spacing.gutter-*`. |
+| 2026-12-11 | T05 and T06 closed as delivered by the shell (i18n catalogues + switcher; draw engine with 6 passing cases). T04 code wrapped up with a watchdog so a silent Auth leaves the app on a spinner never again, plus code→sentence error mapping. |
+| 2026-12-11 | Firebase project `giftscraft-c7c9e` wired into `.env` (apiKey, appId, authDomain, projectId, bucket, sender id all valid). Server-side probe of `accounts:createAuthUri` returns `CONFIGURATION_NOT_FOUND` and the browser returns `auth/configuration-not-found`: **Google sign-in is not enabled yet**. App Check site key and debug token are still placeholders, so App Check stays off (by design). |
+| 2026-12-11 | `.env` values are now shape-checked (`src/lib/config.ts`): a config still holding console templates disables the sign-in button and names the exact variables to paste, instead of enabling a button that can only fail. |
