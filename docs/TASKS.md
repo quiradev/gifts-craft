@@ -118,27 +118,32 @@ is the common case and must stay easy.
 **Why:** the developer needs to see every group and its state to debug, without that panel being
 reachable by accident and without exposing gift details to whoever is looking over their shoulder.
 **Acceptance:**
-1. The panel is invisible in the normal UI and is reachable only through a deliberate *technical mode*
-   action available to the developer account alone: a button rendered only for that uid, or a route
-   that shows nothing to anyone else, including when typed by URL.
-2. Access control is **server-side**: Firestore rules let only that account read across groups. The
-   blur is a shoulder-surfing measure, **not** a security boundary — anything the browser receives is
-   readable in DevTools, so nothing sensitive may rely on being blurred.
-3. **Blurred by default**: gift name, image, price/amounts and payment state render blurred until the
-   developer unblurs, globally from a control at the top right or per item. Non-sensitive context
-   (author, dates, group name, member count, status transitions) may stay readable.
-4. Unblurring is deliberate and not accidentally sticky: per-session state, plus a visible indication
-   that technical mode is on.
+1. **Who is a technician is data, not code.** A Firestore registry decides it — `technicians/{uid}`, or
+   a `role: 'technician'` field on `users/{uid}` — so the answer comes from the database in the same
+   session. The client reads its own record and only then renders the technical-mode entry point; no
+   other account sees the button, and the route shows nothing to a non-technician even when typed by
+   URL.
+2. **The registry must not be client-writable.** The rules deny every client write to it, on create as
+   well as on update: a self-service promotion path — even one hidden behind a UI gate — turns a
+   debugging panel into a public one. Registering a technician is done from the console, the CLI or a
+   privileged script.
+3. Across-group reads are granted by the rules to whatever uid the registry lists
+   (`exists(/databases/$(database)/documents/technicians/$(uid()))`), never to a uid hardcoded in the
+   rules. Mind the cost: `get`/`exists` are limited per rule evaluation, so the check lives in one
+   helper used once per match block rather than repeated per branch.
+4. **Blurred by default**: gift name, image, price/amounts and payment state render blurred until the
+   technician unblurs, globally from a control at the top right or per item. Non-sensitive context
+   (author, dates, group name, member count, status transitions) may stay readable; state is per
+   session, with a visible indication that technical mode is on.
 5. The panel reports rule-denied documents as "denied", never as "missing" — that distinction is what
    makes it useful for debugging rules.
 6. The member-facing recipient-blindness invariants must not be weakened to make it work, and
-   `npm run verify:rules` must stay green. The developer role and the account's uid are recorded in
-   `docs/DATA-MODEL.md`.
-7. Decide where the panel lives, and write the choice down: inside the published bundle (the entry
-   point is invisible but the code is public — the rules still deny everyone else, which is the real
-   control) or in a **separate build that is never published** (the code never reaches users). The
-   first is simpler and safe; the second is the only way the feature is invisible to someone reading
-   the deployed JavaScript.
+   `npm run verify:rules` must stay green, including a case proving a non-technician gets nothing.
+7. The blur is a shoulder-surfing measure, **not** a security boundary: whatever the browser receives
+   is readable in DevTools, so no access decision may rest on it. Access control lives in the rules.
+8. **Decision taken** (owner, 2026-12-11): the panel ships in the same published bundle. The code
+   being readable is accepted, because the entry point is invisible and the rules deny everyone the
+   registry does not list — so no separate build is needed unless that changes.
 **Output:** `docs/DATA-MODEL.md`, `firestore.rules`, the technical-mode route, panel UI.
 
 ### T10 — Group pages (done)
