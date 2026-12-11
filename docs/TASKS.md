@@ -61,6 +61,8 @@ a chat instruction alone — chat produces rows, rows produce kanban tasks.
 | T14 | Live rules verification script with two throwaway accounts | `default` | T03 | — | done |
 | T15 | Firestore data durability: backup and restore plan before opening to the public | `architect` | T03, T14 | `t_942ba715` | backlog |
 | T16 | Per-user rate limiting for writes (rules-validated counter) | `architect` | T03 | `t_39a67f78` | backlog |
+| T17 | Group deletion: deliberate confirmation plus approval by every owner | `architect` | T03, T14 | `t_fe3029eb` | backlog |
+| T18 | Technical mode: private developer panel, blurred by default | `fullstack-dev` | T03, T14 | `t_ca28a39d` | backlog |
 
 ### T14 — Live rules verification (done)
 `npm run verify:rules` creates two accounts on the real project and asserts both directions of
@@ -89,6 +91,50 @@ cap, replayed window, tampered count). Reads are out of scope by design: Firesto
 on a client-maintained counter without a write per read, so reads stay controlled by listener scope,
 `limit()` and the project quota.
 **Output:** `firestore.rules`, the client path that maintains the counter, tests, log entry.
+
+### T17 — Group deletion
+**Why:** today an owner can delete a group in one click, Firestore does not cascade, and the
+subcollections are left orphaned — the same path a mistake or a client bug would take. Leaving a group
+is the common case and must stay easy.
+**Acceptance:**
+1. Deleting is never one action: an explicit confirm step states what disappears (group, members,
+   wishes and their history) and requires a deliberate act — typing the group name, or a held press —
+   before the request is recorded.
+2. With a single owner that request is enough. With **more than one owner** it is a *request* that
+   every owner must approve; until then the group is intact and a banner names who is still to
+   approve. The requester may withdraw and an approval may be revoked.
+3. A member — and an owner — can always **leave** the group instead, with its own confirmation.
+   Leaving as the last owner is refused unless it goes through the deletion path.
+4. Model decision first: today there is a single `ownerUid` plus `adminUids`, so "every owner" needs
+   either multiple owners or an approver set of owner + admins. Record the choice in
+   `docs/DATA-MODEL.md`.
+5. Rules enforce every transition server-side: a partial approval deletes nothing and nobody can forge
+   the state. Negative cases belong in `npm run verify:rules`.
+6. Decide the cascade: the approved flow deletes the subcollections deliberately, or marks the group
+   `deletedAt` for a later sweep. Orphans are not an acceptable end state.
+**Output:** `firestore.rules`, `docs/DATA-MODEL.md`, the group admin UI, verification-script cases.
+
+### T18 — Technical mode
+**Why:** the developer needs to see every group and its state to debug, without that panel being
+reachable by accident and without exposing gift details to whoever is looking over their shoulder.
+**Acceptance:**
+1. The panel is invisible in the normal UI and is reachable only through a deliberate *technical mode*
+   action available to the developer account alone: a button rendered only for that uid, or a route
+   that shows nothing to anyone else, including when typed by URL.
+2. Access control is **server-side**: Firestore rules let only that account read across groups. The
+   blur is a shoulder-surfing measure, **not** a security boundary — anything the browser receives is
+   readable in DevTools, so nothing sensitive may rely on being blurred.
+3. **Blurred by default**: gift name, image, price/amounts and payment state render blurred until the
+   developer unblurs, globally from a control at the top right or per item. Non-sensitive context
+   (author, dates, group name, member count, status transitions) may stay readable.
+4. Unblurring is deliberate and not accidentally sticky: per-session state, plus a visible indication
+   that technical mode is on.
+5. The panel reports rule-denied documents as "denied", never as "missing" — that distinction is what
+   makes it useful for debugging rules.
+6. The member-facing recipient-blindness invariants must not be weakened to make it work, and
+   `npm run verify:rules` must stay green. The developer role and the account's uid are recorded in
+   `docs/DATA-MODEL.md`.
+**Output:** `docs/DATA-MODEL.md`, `firestore.rules`, the technical-mode route, panel UI.
 
 ### T10 — Group pages (done)
 Four tabs behind `#/g/:id/<tab>`: wishes (per-member sections, add sheet, reserve sheet),
