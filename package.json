@@ -7,7 +7,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:deploy": "tsc --noEmit && vite build --bypass-lock",
     "preview": "vite preview",
+    "deploy:hosting": "firebase deploy --only hosting",
+    "deploy": "git push && npm run deploy:hosting",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "tsc --noEmit",

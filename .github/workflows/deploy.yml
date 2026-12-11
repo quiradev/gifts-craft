@@ -1,21 +1,44 @@
-name: Deploy to GitHub Pages
+name: Deploy
 
+# One build, two hosts. The artifact is host-agnostic on purpose: Vite emits relative
+# asset URLs (`base: './'`) and the app uses hash routing, so the same `dist/` is valid at
+# the root of a Firebase Hosting site and under a GitHub Pages project subpath.
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
-# Least privilege: the deploy job needs to write Pages, the build job needs nothing.
 permissions:
   contents: read
 
 concurrency:
-  group: pages
+  group: deploy-${{ github.ref }}
   cancel-in-progress: true
 
+# Firebase web identifiers are public by design (they ship inside the bundle); they are
+# injected from repository secrets anyway so a fork cannot point the app at this project.
+env:
+  VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+  VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+  VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+  VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+  VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+  VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+  VITE_FIREBASE_APPCHECK_SITE_KEY: ${{ secrets.VITE_FIREBASE_APPCHECK_SITE_KEY }}
+
 jobs:
-  build:
+  # ── GitHub Pages ─────────────────────────────────────────────────────────────
+  # Requires Settings → Pages → Source: "GitHub Actions" (not "Deploy from a branch").
+  # Without it, `configure-pages` fails with "Get Pages site failed … Not Found".
+  pages:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
 
@@ -31,16 +54,6 @@ jobs:
         run: npm test
 
       - name: Build
-        # Firebase web identifiers are public by design; they are still injected from
-        # repository secrets so a fork cannot point the app at someone else's project.
-        env:
-          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
-          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
-          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
-          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
-          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
-          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
-          VITE_FIREBASE_APPCHECK_SITE_KEY: ${{ secrets.VITE_FIREBASE_APPCHECK_SITE_KEY }}
         run: npm run build
 
       - uses: actions/configure-pages@v6
@@ -49,15 +62,49 @@ jobs:
         with:
           path: dist
 
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  # ── Firebase Hosting ─────────────────────────────────────────────────────────
+  # Inert until the FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E secret exists, so a fork or a
+  # fresh clone never fails this workflow for lack of credentials. Create it with
+  # `firebase init hosting:github`, or by hand: a service account with roles/firebasehosting.admin
+  # (+ roles/firebase.viewer) and its JSON key pasted as the secret.
+  hosting:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check for the deploy credential
+        id: sa
+        env:
+          SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E }}
+        run: |
+          if [ -n "$SERVICE_ACCOUNT" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Firebase Hosting skipped::Add the FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E repository secret to deploy here too."
+          fi
+
+      - name: Write service account credentials
+        if: steps.sa.outputs.ready == 'true'
+        env:
+          SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E }}
+        run: printf '%s' "$SERVICE_ACCOUNT" > "$RUNNER_TEMP/service-account.json"
+
+      - name: Deploy to Firebase Hosting
+        # `predeploy` in firebase.json runs `npm run build:deploy`, so this step builds
+        # `dist/` with the environment above and then releases it.
+        if: steps.sa.outputs.ready == 'true'
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/service-account.json
+        run: npx -y firebase-tools@15 deploy --only hosting --project giftscraft-c7c9e
