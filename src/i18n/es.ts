@@ -191,4 +191,25 @@ export const es: Record<keyof typeof en, string> = {
   'preset.secret_santa': 'Amigo invisible',
   'preset.all_to_all': 'Regalo de Reyes',
   'preset.custom': 'Personalizado',
+
+  'settings.dangerZone': 'Zona peligrosa',
+  'settings.deleteGroup': 'Eliminar grupo',
+  'settings.deleteGroupHint': 'Borra el grupo, sus miembros, sus listas y su sorteo. No se puede deshacer.',
+  'settings.deleteGroupConfirm': '¿Eliminar este grupo y todo lo que hay dentro?',
+  'settings.deleting': 'Eliminando…',
+  'settings.deleteNo': 'Dejarlo',
+
+  'draw.ownerOnly': 'Solo el creador del grupo puede hacer el sorteo.',
+  'draw.rerunWarning': 'Si lo repites, cambia para todos, incluida la gente que ya ha visto su tarjeta.',
+  'draw.rerunConfirm': '¿Volver a sortear?',
+  'draw.drawnAt': 'Sorteado {when}',
+  'draw.revealed': 'Alguien ya ha abierto su tarjeta.',
+
+  'reveal.title': 'Repartiendo las tarjetas…',
+  'reveal.yours': 'Le regalas a {name}',
+  'reveal.theirList': 'Lo que ha pedido',
+  'reveal.noList': 'Todavía no ha añadido nada.',
+  'reveal.seeList': 'Abrir su lista',
+  'reveal.done': 'Entendido',
+  'reveal.onlyYou': 'Esta tarjeta es solo tuya.',
 };

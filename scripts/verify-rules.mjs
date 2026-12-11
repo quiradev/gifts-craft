@@ -392,6 +392,13 @@ async function main() {
   await check('admin CANNOT delete the group (owner only)', () => deleteDoc(groupRef), { allow: false });
 
   await signInAs(owner);
+  await check('owner CAN delete a wish together with its private state', async () => {
+    await deleteDoc(doc(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'private', 'state'));
+    await deleteDoc(wishRef);
+  }, { allow: true });
+
+  await check('owner CAN retire the invite code', () => deleteDoc(doc(db, 'invites', code)), { allow: true });
+
   await check('owner deletes the group', () => deleteDoc(groupRef), { allow: true });
 
   const cleanupReport = await cleanup(groupRef.id, wishRef.id, code);

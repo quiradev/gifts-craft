@@ -1,9 +1,19 @@
-import { doc, runTransaction, serverTimestamp, updateDoc } from 'firebase/firestore';
+import {
+  arrayRemove,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  runTransaction,
+  serverTimestamp,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
 import { db } from '../firebase';
 import { normalizeSettings } from '../lib/settings';
-import type { GameMode, GroupSettings } from '../lib/settings';
+import type { GroupSettings } from '../lib/settings';
 import { validateAssignments } from '../lib/draw';
-import type { Exclusion } from './groups';
+import type { Exclusion, Group } from './groups';
 import { AppError } from './groups';
 
 /**
@@ -98,18 +108,51 @@ export async function setMemberRole(
   });
 }
 
-export async function changeModeKeepingCustomisations(groupId: string, mode: GameMode): Promise<void> {
+/**
+ * Deletes a group and everything hanging off it.
+ *
+ * Subcollections are not removed with their parent, and the private wish state is only
+ * deletable by an admin, so a "just delete the group document" button would leave orphan
+ * documents nobody can read or clean up. This walks the tree bottom-up in batches, then
+ * removes the group itself.
+ *
+ * What it cannot do: strip the group id from *other* members' `users/{uid}` documents,
+ * because a profile document is writable only by its owner. That leaves a stale id in their
+ * list, which is harmless — the app lists groups from `memberUids` on the group, never from
+ * the profile.
+ */
+export async function deleteGroupCascade(groupId: string, requesterUid: string): Promise<void> {
   const firestore = requireDb();
-  const snapshot = await runTransaction(firestore, async (tx) => {
-    const ref = doc(firestore, 'groups', groupId);
-    const current = await tx.get(ref);
-    if (!current.exists()) throw new AppError('unavailable');
-    const settings = current.data().settings as GroupSettings;
-    // Switching preset rewrites the preset-owned fields but keeps the money module off/on
-    // exactly as the owner set it: presets are a starting point, not a straitjacket.
-    const next = normalizeSettings({ ...settings, mode });
-    tx.update(ref, { settings: next, updatedAt: serverTimestamp() });
-    return next;
-  });
-  void snapshot;
+
+  const groupSnap = await getDoc(doc(firestore, 'groups', groupId));
+  if (!groupSnap.exists()) throw new AppError('unavailable');
+  const group = groupSnap.data() as Group;
+  if (group.ownerUid !== requesterUid) throw new AppError('unavailable');
+
+  const [members, wishes] = await Promise.all([
+    getDocs(collection(firestore, 'groups', groupId, 'members')),
+    getDocs(collection(firestore, 'groups', groupId, 'wishes')),
+  ]);
+
+  const refs = [
+    ...wishes.docs.flatMap((wish) => [
+      doc(firestore, 'groups', groupId, 'wishes', wish.id, 'private', 'state'),
+      wish.ref,
+    ]),
+    ...members.docs.map((member) => member.ref),
+    doc(firestore, 'groups', groupId),
+    ...(group.inviteCode ? [doc(firestore, 'invites', group.inviteCode)] : []),
+  ];
+
+  // Firestore caps a batch at 500 writes; 200 keeps the batches comfortably small.
+  for (let index = 0; index < refs.length; index += 200) {
+    const batch = writeBatch(firestore);
+    for (const ref of refs.slice(index, index + 200)) batch.delete(ref);
+    await batch.commit();
+  }
+
+  // Only the owner can tidy their own profile; other members keep a stale id (see above).
+  await updateDoc(doc(firestore, 'users', requesterUid), { groupIds: arrayRemove(groupId) }).catch(
+    () => undefined,
+  );
 }

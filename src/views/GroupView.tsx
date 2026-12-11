@@ -13,6 +13,11 @@ import { WishesTab } from './group/WishesTab';
 import { DrawTab } from './group/DrawTab';
 import { MembersTab } from './group/MembersTab';
 import { SettingsTab } from './group/SettingsTab';
+import { RevealOverlay } from '../components/RevealOverlay';
+
+function revealStorageKey(groupId: string, drawnAtMillis: number): string {
+  return `giftscraft.revealed.${groupId}.${drawnAtMillis}`;
+}
 
 const TABS: { id: GroupTab; label: TranslationKey }[] = [
   { id: 'wishes', label: 'tab.wishes' },
@@ -42,6 +47,7 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
   const [wishes, setWishes] = useState<Wish[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [showReveal, setShowReveal] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'error' | 'info' } | null>(null);
 
   useEffect(
@@ -83,6 +89,33 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
     () => wishes.map((wish) => redactFor(wish, viewerUid)),
     [wishes, viewerUid],
   );
+
+  const drawnAtMillis = group?.assignmentsDrawnAt?.toMillis() ?? 0;
+  const recipientUid = group?.assignments?.[viewerUid]?.[0] ?? null;
+  const recipient = recipientUid ? (members.find((member) => member.uid === recipientUid) ?? null) : null;
+
+  /**
+   * The card is dealt once per member per draw. The key includes the draw timestamp, so
+   * re-drawing brings the animation back for everybody — which is exactly when it should.
+   */
+  useEffect(() => {
+    if (!recipientUid || drawnAtMillis === 0) return;
+    try {
+      if (window.localStorage.getItem(revealStorageKey(groupId, drawnAtMillis))) return;
+    } catch {
+      /* private mode: show it anyway */
+    }
+    setShowReveal(true);
+  }, [recipientUid, drawnAtMillis, groupId]);
+
+  const closeReveal = () => {
+    try {
+      window.localStorage.setItem(revealStorageKey(groupId, drawnAtMillis), '1');
+    } catch {
+      /* ignore */
+    }
+    setShowReveal(false);
+  };
 
   if (!loaded) return <p className="text-muted">{t('state.loading')}</p>;
   if (!group) return <p className="text-muted">{t('error.generic')}</p>;
@@ -150,6 +183,7 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
           members={members}
           viewerUid={viewerUid}
           isAdmin={isAdmin}
+          isOwner={role === 'owner'}
           onError={(message) => setToast({ message, tone: 'error' })}
           onInfo={(message) => setToast({ message, tone: 'info' })}
         />
@@ -169,10 +203,24 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
         <SettingsTab
           group={group}
           isAdmin={isAdmin}
+          isOwner={role === 'owner'}
           onError={(message) => setToast({ message, tone: 'error' })}
           onSaved={() => setToast({ message: t('common.saved'), tone: 'info' })}
+          onDeleted={() => navigate('/')}
         />
       ) : null}
+
+      <RevealOverlay
+        open={showReveal}
+        members={members}
+        recipient={recipient}
+        wishes={visibleWishes.filter((wish) => wish.recipientUid === recipientUid)}
+        onClose={closeReveal}
+        onOpenList={() => {
+          closeReveal();
+          navigate(`/g/${groupId}/wishes`);
+        }}
+      />
     </div>
   );
 }

@@ -3,7 +3,7 @@ import { useI18n } from '../../i18n';
 import type { TranslationKey } from '../../i18n';
 import { DEFAULT_PRESETS, normalizeSettings, validateSettings } from '../../lib/settings';
 import type { GroupSettings, GameMode } from '../../lib/settings';
-import { updateGroupName, updateGroupSettings } from '../../data/groupAdmin';
+import { updateGroupName, updateGroupSettings, deleteGroupCascade } from '../../data/groupAdmin';
 import type { Group } from '../../data/groups';
 import { inputClass } from '../../components/Sheet';
 
@@ -72,18 +72,24 @@ function Toggle({
 export function SettingsTab({
   group,
   isAdmin,
+  isOwner,
   onError,
   onSaved,
+  onDeleted,
 }: {
   group: Group;
   isAdmin: boolean;
+  isOwner: boolean;
   onError: (message: string) => void;
   onSaved: () => void;
+  onDeleted: () => void;
 }) {
   const { t } = useI18n();
   const [name, setName] = useState(group.name);
   const [settings, setSettings] = useState<GroupSettings>(group.settings);
   const [busy, setBusy] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     setSettings(group.settings);
@@ -256,6 +262,56 @@ export function SettingsTab({
           <p className="numeric mt-1 text-2xl tracking-[0.25em]">{group.inviteCode}</p>
         </div>
       </fieldset>
+
+      {isOwner ? (
+        <section className="space-y-3 rounded-2xl border border-danger/40 bg-surface p-4">
+          <div>
+            <p className="text-sm font-semibold text-danger">{t('settings.dangerZone')}</p>
+            <p className="mt-1 text-xs text-muted">{t('settings.deleteGroupHint')}</p>
+          </div>
+
+          {confirmingDelete ? (
+            <div className="space-y-2">
+              <p className="text-sm font-semibold">{t('settings.deleteGroupConfirm')}</p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => {
+                    setDeleting(true);
+                    void deleteGroupCascade(group.id, group.ownerUid)
+                      .then(() => onDeleted())
+                      .catch(() => {
+                        onError(t('error.generic'));
+                        setDeleting(false);
+                        setConfirmingDelete(false);
+                      });
+                  }}
+                  className="touch-target flex-1 rounded-xl bg-danger px-4 text-sm font-semibold text-surface disabled:opacity-50"
+                >
+                  {deleting ? t('settings.deleting') : t('settings.deleteGroup')}
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => setConfirmingDelete(false)}
+                  className="touch-target rounded-xl border border-border px-4 text-sm text-muted"
+                >
+                  {t('settings.deleteNo')}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmingDelete(true)}
+              className="touch-target rounded-xl border border-danger px-4 text-sm font-semibold text-danger"
+            >
+              {t('settings.deleteGroup')}
+            </button>
+          )}
+        </section>
+      ) : null}
     </div>
   );
 }

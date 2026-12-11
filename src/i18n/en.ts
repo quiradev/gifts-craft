@@ -188,4 +188,25 @@ export const en = {
   'preset.secret_santa': 'Secret Santa',
   'preset.all_to_all': 'Three Kings gift',
   'preset.custom': 'Custom',
+
+  'settings.dangerZone': 'Danger zone',
+  'settings.deleteGroup': 'Delete group',
+  'settings.deleteGroupHint': 'Removes the group, its members, its lists and its draw. There is no undo.',
+  'settings.deleteGroupConfirm': 'Delete this group and everything in it?',
+  'settings.deleting': 'Deleting…',
+  'settings.deleteNo': 'Keep it',
+
+  'draw.ownerOnly': 'Only the group owner can run the draw.',
+  'draw.rerunWarning': 'Running it again reshuffles everybody, including anyone who has already seen their card.',
+  'draw.rerunConfirm': 'Run the draw again?',
+  'draw.drawnAt': 'Drawn {when}',
+  'draw.revealed': 'Someone has already opened their card.',
+
+  'reveal.title': 'Dealing the cards…',
+  'reveal.yours': 'You give to {name}',
+  'reveal.theirList': 'What they asked for',
+  'reveal.noList': 'They have not added anything yet.',
+  'reveal.seeList': 'Open their list',
+  'reveal.done': 'Got it',
+  'reveal.onlyYou': 'This card is yours alone.',
 } as const;

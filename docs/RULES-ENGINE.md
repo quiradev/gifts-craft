@@ -245,13 +245,18 @@ quitar una exclusión del conjunto mínimo que restaura la solución).
 
 ### 5.5 Escritura y deshacer
 
-1. `assignments` se escribe con `runTransaction` sobre `groups/{gid}`.
-2. `assignmentsDrawnAt = now`, `assignmentsRevealedAt = null`.
-3. Mientras `assignmentsRevealedAt === null`, el admin puede volver a sortear.
-4. La primera vez que un miembro abre "Mi sorteo" se escribe `assignmentsRevealedAt`.
-   A partir de ahí, volver a sortear exige confirmación explícita y queda en `audit/`.
-5. **Nadie puede leer la asignación de otro**: la tabla completa solo se devuelve al
-   admin; para el resto, la vista filtra `assignments[viewerUid]`.
+1. **Solo el `owner` ejecuta el sorteo** (`saveAssignments` escribe `assignments` y
+   `assignmentsDrawnAt` en un `updateDoc`). Un `admin` no puede escribir esa ruta: la UI oculta el
+   botón y el aviso dice por qué.
+2. Re-sortear **siempre** es posible — es como un grupo corrige un error — pero pide confirmación
+   explícita y avisa de que cambia la asignación de todos.
+3. La animación de revelación es **una por miembro y por sorteo**. La marca "ya visto" es local
+   (`localStorage`, clave `giftscraft.revealed.<groupId>.<assignmentsDrawnAt>`), no una escritura:
+   un miembro no puede escribir en el documento del grupo, y no merece la pena una regla nueva
+   para un detalle de presentación. Efecto secundario asumido: en un dispositivo nuevo la
+   animación se ve otra vez.
+4. La tabla completa de asignaciones solo se renderiza para el `owner`. El resto de miembros
+   recibe únicamente `assignments[uidPropio]` en su cliente.
 
 Con `maxGifts > 1` (solo `custom`): se ejecuta el sorteo `k` veces exigiendo que ninguna
 arista se repita, y se fusionan los resultados. Si una pasada falla, se devuelve el

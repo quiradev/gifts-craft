@@ -94,7 +94,8 @@ service cloud.firestore {
         && changedKeys().hasOnly(['uses'])
         && request.resource.data.uses == resource.data.uses + 1;
 
-      allow delete: if false;
+      // The owner may retire the code when the group goes away.
+      allow delete: if signedIn() && isOwner(resource.data.groupId);
     }
 
     // ── groups ─────────────────────────────────────────────────────────────────
@@ -220,7 +221,9 @@ service cloud.firestore {
                'updatedAt',
              ]);
 
-        allow delete: if false;
+        // Needed so an owner can actually remove a group: without it every deleted wish
+        // leaves an orphan state document nobody can read or clean up.
+        allow delete: if isAdmin(gid);
       }
     }
   }

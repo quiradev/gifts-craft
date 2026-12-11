@@ -59,6 +59,29 @@ a chat instruction alone — chat produces rows, rows produce kanban tasks.
 | T12 | Surprise gifts: per-recipient path so the recipient cannot even list them | `architect` | T03 | — | backlog |
 | T13 | Gift lifecycle chats: negotiation thread + per-recipient chat | `fullstack-dev` | T10, T12 | `t_983b496b` | backlog |
 | T14 | Live rules verification script with two throwaway accounts | `default` | T03 | — | done |
+| T18 | Delete a group from the UI, cascading to everything under it | `default` | T10 | — | done |
+| T19 | Card reveal: reel of member avatars, confetti and the recipient's list | `default` | T10 | — | done |
+
+### T18 — Deleting a group (done)
+Owner-only, in the rules tab, behind a two-step confirmation. It is a **cascade**: subcollections
+are not removed with their parent, so the button walks the tree bottom-up in batches — every
+wish, its `private/state`, the members, the invite code and finally the group — and tidies the
+owner's own profile. Two rules had to change for it to be possible at all: deleting a
+`private/state` (was `allow delete: if false`, which left orphans nobody could clean up) and
+retiring an invite. What it cannot do is strip the id from *other* members' profiles, since a
+`users/{uid}` document is writable only by its owner; harmless, because the app lists groups from
+`memberUids` on the group. Verified live: 27/27 checks.
+
+Covers the confirmation half of **T17** (a deliberate, two-step delete). T17's other half —
+approval by every owner — is not expressible in a client-only app and would need a trusted
+backend; leaving that task open for the decision rather than pretending it is done.
+
+### T19 — The card reveal (done)
+The first time a member opens the group after a draw, an overlay runs a reel of the group's
+avatars and lands on their card with confetti, who they give to, and that person's list inline
+with a shortcut to it. Pure CSS animations, no dependency. "Already seen" is stored per member
+per **draw**: the key carries the draw timestamp, so re-drawing replays the animation for
+everyone, which is exactly the intent.
 | T15 | Firestore data durability: backup and restore plan before opening to the public | `architect` | T03, T14 | `t_942ba715` | backlog |
 | T16 | Per-user rate limiting for writes (rules-validated counter) | `architect` | T03 | `t_39a67f78` | backlog |
 | T17 | Group deletion: deliberate confirmation plus approval by every owner | `architect` | T03, T14 | `t_fe3029eb` | backlog |
@@ -233,6 +256,7 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-11 | **Joining a group was broken.** `joinGroupByCode` read the group inside a transaction, and a non-member cannot read a group, so the whole join was denied; a rule fix that dropped the membership requirement then let anyone who knew a group id join without the code. Both were caught by the new verification script. Final shape: the join is one batch with **no reads**, and the group-update rule checks `getAfter()` on the caller's membership document, so the invite code is required and write order stops mattering. |
 | 2026-12-11 | T03 acceptance met: `npm run verify:rules` runs 21 live checks against `giftscraft-c7c9e` and passes 21/21 — membership, invite-code gating, the wish public/secret split in both directions, and rule editing by owner/admin vs plain member. |
 | 2026-12-11 | **The group list never loaded.** The dashboard query `where('memberUids','array-contains', uid)` was answered with `permission-denied` because the rule was `allow read: if isMember(gid)` — an `exists()` lookup cannot be evaluated for a *collection query*, only for a document read or a subcollection list (both of which worked, which is why it looked like "no data"). The client had no error callback, so it rendered the empty state for ever: indistinguishable from "you have no groups". Fixed by making the rule provable from the document (`uid() in resource.data.memberUids`), adding error callbacks to the three subscriptions so a denied read is visible, and adding list queries to `verify-rules.mjs` — the harness only tested document reads, which is exactly why it passed 21/21 while the app could not list anything. Now 25/25. |
+| 2026-12-11 | T18 + T19 built: owner-only group deletion with a full cascade (wishes, their private state, members, invite, group) behind a two-step confirmation, and the card reveal (avatar reel → confetti card with the recipient's list). Draw is now owner-only, re-draw always allowed but confirmed, and the full assignment table is rendered for the owner alone; `PRODUCT-SPEC` F3 and `RULES-ENGINE` §5.5 updated to match. Rules deployed; `npm run verify:rules` now 27/27 including the delete permissions the cascade needs. |
 | 2026-12-11 | Cleanup after verification: the throwaway accounts and every document the script created were deleted; the project now holds exactly the owner's real group (`Navidad 2026 QuiRa-Friends`, 1 member) and their profile. The Email/Password provider is still enabled because `npm run verify:rules` needs it — turn it off in *Authentication → Sign-in method* if you would rather not keep it. |
 | 2026-12-11 | App Check wiring verified on the **deployed** artifact this time: both hosts serve a bundle containing the site key, and the page loads `recaptcha/enterprise.js` and completes `exchangeRecaptchaEnterpriseToken` with no console errors. Enforcement stays `UNENFORCED` until the metrics show verified requests after a signed-in session — that is the last step of the three in `DEPLOYMENT.md §5`. |
 | 2026-12-11 | GitHub Actions secrets created; repository Pages source set to **GitHub Actions**. Run `f1ca1917` is green on both jobs with nothing skipped: CI published the Pages site **and** released Firestore-backed Hosting (release `1797000573979000`). Verified live: `https://quiradev.github.io/gifts-craft/` returns 200, the app boots configured (no missing-config banner), the service worker registers with scope `/gifts-craft/`, the manifest resolves under the subpath, and the Google popup opens carrying this project's `client_id` — so `quiradev.github.io` is authorized for sign-in. Hosting still serves `no-cache` on `/`, `index.html`, `sw.js` and the manifest, where Pages serves `max-age=600`: that difference is by design, not drift. Remaining: turn App Check *enforcement* on only after the console metrics show valid tokens on both hosts. |

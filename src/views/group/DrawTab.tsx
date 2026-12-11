@@ -13,6 +13,7 @@ export function DrawTab({
   members,
   viewerUid,
   isAdmin,
+  isOwner,
   onError,
   onInfo,
 }: {
@@ -20,6 +21,7 @@ export function DrawTab({
   members: Member[];
   viewerUid: string;
   isAdmin: boolean;
+  isOwner: boolean;
   onError: (message: string) => void;
   onInfo: (message: string) => void;
 }) {
@@ -51,6 +53,14 @@ export function DrawTab({
   };
 
   const run = async () => {
+    // Only the owner runs the draw. Re-running is allowed — it is how a group fixes a
+    // mistake — but it reshuffles everybody, so it asks first once a draw exists.
+    if (!isOwner) {
+      onError(t('draw.ownerOnly'));
+      return;
+    }
+    if (group.assignmentsDrawnAt && !window.confirm(t('draw.rerunConfirm'))) return;
+
     setBusy(true);
     setBlocked([]);
     try {
@@ -85,15 +95,19 @@ export function DrawTab({
       <section className="rounded-2xl border border-border bg-surface p-4">
         <p className="text-sm font-semibold">{t('draw.mine')}</p>
         {assigned.length > 0 && assigned[0] ? (
-          <p className="mt-1 text-lg">
-            {t('draw.yours', { name: namesByUid.get(assigned[0]) ?? assigned[0] })}
-          </p>
+          <p className="mt-1 text-lg">{t('draw.yours', { name: namesByUid.get(assigned[0]) ?? assigned[0] })}</p>
         ) : (
           <p className="mt-1 text-sm text-muted">{t('draw.notDrawn')}</p>
         )}
-        {isAdmin && group.assignmentsDrawnAt ? (
-          <p className="mt-2 text-xs text-muted">{t('draw.randomize')}</p>
+        {group.assignmentsDrawnAt ? (
+          <p className="mt-2 text-xs text-muted">
+            {t('draw.drawnAt', { when: new Date(group.assignmentsDrawnAt.toMillis()).toLocaleString() })}
+          </p>
         ) : null}
+        {isAdmin && group.assignmentsDrawnAt ? (
+          <p className="mt-1 text-xs text-warning">{t('draw.rerunWarning')}</p>
+        ) : null}
+        {!isOwner ? <p className="mt-2 text-xs text-muted">{t('draw.ownerOnly')}</p> : null}
       </section>
 
       <section className="space-y-3 rounded-2xl border border-border bg-surface p-4">
@@ -143,7 +157,7 @@ export function DrawTab({
         )}
       </section>
 
-      {isAdmin ? (
+      {isOwner ? (
         <div className="space-y-3">
           <button
             type="button"
@@ -153,6 +167,9 @@ export function DrawTab({
           >
             {busy ? t('common.saving') : group.assignmentsDrawnAt ? t('draw.rerun') : t('draw.run')}
           </button>
+          {group.assignmentsDrawnAt ? (
+            <p className="text-xs text-warning">{t('draw.rerunWarning')}</p>
+          ) : null}
           {blocked.length > 0 ? (
             <p className="rounded-xl bg-primary-soft px-4 py-3 text-sm text-warning">
               {t('draw.impossible', { names: blocked.map((uid) => namesByUid.get(uid) ?? uid).join(', ') })}
@@ -161,7 +178,7 @@ export function DrawTab({
         </div>
       ) : null}
 
-      {isAdmin && Object.keys(group.assignments ?? {}).length > 0 ? (
+      {isOwner && Object.keys(group.assignments ?? {}).length > 0 ? (
         <section className="rounded-2xl border border-border bg-surface p-4">
           <p className="text-sm font-semibold">{t('draw.fullTable')}</p>
           <ul className="mt-2 space-y-1 text-sm">

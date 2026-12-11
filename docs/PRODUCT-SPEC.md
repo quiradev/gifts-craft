@@ -207,12 +207,23 @@ no por ocultación en UI. Ver `docs/DATA-MODEL.md §4`.
 ✅ El grupo nace con `settings` completo, sin campos indefinidos.
 
 **F3 · Sorteo de amigo invisible**
-1. Admin abre panel → matriz de exclusiones → "Sortear".
-2. Previsualización: número de soluciones comprobadas, quién queda excluido de quién.
-3. Confirmar → `assignments` escrito en un batch; se avisa de que **no se puede
-   deshacer** una vez que los miembros miran su asignación.
-4. Cada miembro ve solo su asignado en "Mi sorteo". El admin ve la tabla completa.
-✅ Ninguna asignación viola una exclusión ni asigna a sí mismo.
+1. **Solo el `owner`** abre el panel de sorteo y lo ejecuta; los `admin` ven su asignación, la
+   matriz de exclusiones y (si el grupo lo permite) lo que les corresponde, pero no el botón.
+2. Matriz de exclusiones → "Sortear".
+3. Confirmar → `assignments` escrito en un batch; se avisa de que **repetir el sorteo cambia la
+   asignación de todo el mundo**, incluida la gente que ya ha visto su tarjeta, y se pide
+   confirmación explícita antes de re-sortear.
+4. Primer acceso de cada miembro tras el sorteo: **animación de reparto** (tira de avatares de los
+   miembros girando), tarjeta con confeti, "le regalas a X" y la lista de esa persona en la propia
+   tarjeta, con acceso directo a su lista completa. Se muestra **una vez por miembro y por
+   sorteo**: como la clave lleva el instante del sorteo, re-sortear la reproduce para todos.
+5. La tabla completa de asignaciones **solo la ve el owner**. Nadie más puede ver a quién regala
+   otro: la ceguera no depende de la configuración del grupo, la asignación nunca viaja a otro
+   cliente. Lo que sí depende de la configuración es lo demás: `visibilityMode` decide si se ve
+   quién ha reservado o comprado cada regalo, `allowCollaborations` si se puede colaborar, y
+   `enableMoneyTracking` si se ven precios y cuotas.
+✅ Ninguna asignación viola una exclusión ni asigna a sí mismo; ningún miembro recibe la
+asignación de otro.
 
 **F4 · Reservar con colaboración**
 1. Tarjeta `available` → "Lo compro" → elige solo / con alguien.
