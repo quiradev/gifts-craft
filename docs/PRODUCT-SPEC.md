@@ -1,0 +1,254 @@
+# GiftsCraft — Especificación de producto
+
+Versión 0.1 · Fase 0 (documentación) · Idioma de UI: español
+
+## 1. Problema y propuesta
+
+Organizar un regalo en grupo se hace hoy en un chat de WhatsApp: se pierde el hilo,
+dos personas compran lo mismo, nadie sabe quién ha pagado y el destinatario acaba
+leyendo su propia sorpresa. **GiftsCraft** da estructura a ese desorden: listas de
+deseos, reserva de regalos sin duplicados, colaboración con reparto de gastos y
+mensajería anónima para coordinarse sin romper la sorpresa.
+
+**Restricción de partida:** cero backend propio. Todo estático y desplegable en
+GitHub Pages; el estado y la autorización viven en Firebase.
+
+## 2. Alcance
+
+### Dentro
+
+- Login con Google, identidad por `uid`.
+- Grupos con código/enlace de invitación y tres roles.
+- Configuración de reglas por grupo (presets + granular).
+- Listas de deseos por persona, con extracción de metadatos por URL.
+- Buscador multi-tienda que genera enlaces de búsqueda directa.
+- Ciclo de vida del regalo `available` / `reserved` / `bought`.
+- Colaboración en un regalo con límite de participantes y reparto de cuotas.
+- Chat de negociación por regalo + chat por destinatario.
+- Sorteo de amigo invisible con exclusiones.
+
+### Fuera (v1)
+
+- Pagos reales (solo se registra "pagado" manualmente).
+- Notificaciones push o email transaccional (sin backend).
+- Scraping propio de tiendas; solo OpenGraph vía Microlink + fallback manual.
+- App nativa, PWA offline-first, i18n más allá del español.
+- Subida de imágenes de producto (solo URL).
+
+## 3. Roles
+
+| Rol | Poderes |
+|---|---|
+| `owner` | Todo. Único que puede borrar el grupo, transferir propiedad y nombrar/revocar admins. |
+| `admin` | Editar reglas, gestionar miembros, moderar listas, lanzar sorteos. No puede borrar el grupo ni cambiar de owner. |
+| `member` | Crear/editar sus propios deseos, reservar y colaborar en regalos ajenos, usar chats. |
+
+Reglas de rol:
+- Un grupo tiene **exactamente un** `owner`. Transferirlo es atómico (batch).
+- `owner` es siempre `admin` por definición; `adminUids` no lo incluye.
+- El último admin no puede degradarse a sí mismo si es el owner en funciones
+  (no aplica: el owner no puede degradarse, solo transferir).
+
+## 4. Modos de juego
+
+### 4.1 Presets (selección al crear el grupo, editable después)
+
+| Preset | `mode` | Efecto |
+|---|---|---|
+| Amigo Invisible | `secret_santa` | Cada miembro regala a **una** persona, asignada por sorteo. `maxGifts = 1`. |
+| Reyes Conjuntos | `all_to_all` | Cualquiera regala o colabora en regalos para cualquiera. Sin asignaciones. `assignments = {}`. |
+| Personalizado | `custom` | Todas las reglas granulares libres; `assignments` solo si el admin lanza sorteo. |
+
+Cambiar de preset **no borra** datos: `assignments` se conserva pero deja de
+aplicarse si el modo nuevo no lo usa. Se avisa antes de cambiar.
+
+### 4.2 Matriz de reglas granulares
+
+```js
+settings: {
+  mode: 'secret_santa' | 'all_to_all' | 'custom',
+  maxGifts: null,                  // número o null = sin límite
+  minGifts: null,
+  maxBudgetCents: null,            // por regalo, o por persona si budgetScope='person'
+  minBudgetCents: null,
+  budgetScope: 'gift' | 'person',
+  enableMoneyTracking: false,      // activa precios, cuotas y "pagado"
+  allowCollaborations: true,
+  maxCollaboratorsPerGift: 1,      // 1 = individual estricto; null = ilimitado
+  visibilityMode: 'visual' | 'hidden',
+  wishlistMode: 'strict_list' | 'flexible' | 'free_ideas'
+}
+```
+
+**Interacciones obligatorias entre reglas** (validar al guardar, no al usar):
+
+| Si… | entonces |
+|---|---|
+| `enableMoneyTracking === false` | `maxBudgetCents`, `minBudgetCents` y las cuotas se ocultan y se ignoran; `priceCents` de los deseos se guarda pero no se muestra. |
+| `allowCollaborations === false` | `maxCollaboratorsPerGift` se fuerza a `1`; el botón de colaborar no se renderiza. |
+| `maxCollaboratorsPerGift === 1` | El flujo de reserva no ofrece reparto: solo "Comprar yo solo". |
+| `wishlistMode === 'strict_list'` | No se puede añadir un deseo a otra persona; solo el dueño de la lista crea items. |
+| `wishlistMode === 'free_ideas'` | El destinatario puede no tener lista; los demás crean regalos "sorpresa" directamente. |
+| `mode === 'secret_santa'` | `maxGifts` se limita a 1; si el admin lo sube, se avisa de que el sorteo ya no es 1:1. |
+| `visibilityMode === 'hidden'` | El canal de negociación usa alias; el nombre real nunca se serializa al cliente de terceros. |
+
+### 4.3 Exclusiones ("vetos")
+
+- Matriz simétrica `exclusions: [{ uidA, uidB }]`. Se guarda siempre con
+  `uidA < uidB` (orden lexicográfico) para evitar duplicados `(A,B)` y `(B,A)`.
+- Puede proponerlas el `owner`/`admin` (obligatorias) o cada usuario sobre sí mismo
+  (`proposedBy`, requiere aprobación de admin si `exclusionApproval = 'admin'`).
+- Caso de uso típico: parejas, hermanos, convivientes.
+- Validación previa al sorteo: si el grafo permitido no admite solución, se dice
+  **qué** exclusiones la bloquean, no solo "imposible".
+
+## 5. Deseos y regalos
+
+### 5.1 Anatomía de un deseo
+
+Obligatorio: destinatario, título. Opcional: descripción, categoría, URL, imagen,
+tienda, precio.
+
+- `isSurprise: true` → creado por alguien **distinto** del destinatario (solo
+  permitido en `flexible` o `free_ideas`). El destinatario no puede ver el documento.
+- `createdByUid` distinto de `recipientUid` implica sorpresa; no se permiten deseos
+  "normales" en nombre de otro.
+
+### 5.2 Extracción de metadatos
+
+1. El usuario pega URL → se llama a `https://api.microlink.io/?url=<enc>&meta=true`.
+2. Se mapean `title`, `image.url`, `logo.url`, `publisher`, `price` (si existe).
+3. Si falla (403/429/timeout/bloqueo), se abre el formulario manual con la URL ya
+   rellenada y un aviso discreto: "No hemos podido leer esta tienda, rellena el
+   título a mano".
+4. Timeout duro de 8s. Nunca bloquear el guardado del deseo por el scraping.
+5. La URL se normaliza (quitar tracking `utm_*`, `tag`, `ref`) antes de guardar.
+
+### 5.3 Buscador multi-tienda
+
+Al teclear ≥ 3 caracteres, se generan tarjetas de búsqueda directa para:
+Amazon.es, AliExpress, El Corte Inglés, PcComponentes, MediaMarkt, Google Shopping.
+Plantillas de URL en `docs/ARCHITECTURE.md §7`. Cada tarjeta abre en pestaña nueva
+con `rel="noopener"` y ofrece "Usar este enlace" para guardarlo como deseo.
+
+## 6. Ciclo de vida del regalo
+
+```
+available ──reserve──▶ reserved ──confirm──▶ bought
+    ▲                     │
+    └──────release────────┘
+```
+
+| Transición | Quién | Efectos |
+|---|---|---|
+| `available → reserved` | Cualquier miembro ≠ destinatario | Crea `reservedBy`, `buyers[]` con el actor, abre hueco si colabora, `openForMoreCollaborators`. |
+| `reserved → bought` | Cualquier comprador del regalo | `boughtAt`, `boughtBy`; cierra colaboraciones pendientes. |
+| `reserved → available` | Quien reservó, o admin | Borra `buyers`, cierra hilos de negociación activos (quedan en histórico). |
+| `bought → reserved` | Solo `owner`/`admin` | Solo para corregir errores; queda en auditoría. |
+
+Reglas duras:
+- Un miembro no puede reservar un regalo cuyo `recipientUid` sea el suyo.
+- Un miembro no puede ser comprador de dos regalos que superen `maxGifts` si está
+  activo, ni superar `maxBudgetCents` con la suma de sus aportes.
+- `bought` es terminal para el miembro; solo admin revierte.
+
+### 6.1 Colaboración y cuotas (solo con `enableMoneyTracking`)
+
+- Reparto **equitativo**: `base = floor(total / n)`, el resto en céntimos se reparte
+  uno a uno entre los primeros participantes hasta agotarlo. Nunca se pierde un céntimo.
+- Reparto **personalizado**: cada participante fija su importe; la suma debe igualar
+  el total (tolerancia 0) o se marca "reparto incompleto" sin bloquear la reserva.
+- Estado `paid` por participante, editable solo por el propio participante o el admin.
+- Si el precio cambia después de reservar, se recalcula la propuesta equitativa pero
+  **no** se sobrescriben importes personalizados ya confirmados.
+
+## 7. Ceguera y mensajería
+
+### 7.1 Regla de oro
+
+Para todo deseo con `recipientUid === currentUser.uid`, el destinatario **no recibe**:
+`status`, `buyers`, importes, `isSurprise`, `openForMoreCollaborators`, hilos de
+negociación ni mensajes del chat de destinatario. Se cumple por reglas de Firestore,
+no por ocultación en UI. Ver `docs/DATA-MODEL.md §4`.
+
+### 7.2 Canal de negociación (`reserved`)
+
+- Disponible mientras el regalo está `reserved` y para miembros ≠ destinatario.
+- Acción: "Contactar con quien lo tiene reservado". Casos: precio mejor en otra
+  tienda, pedir unirse, coordinar modelo/color.
+- Un hilo por `wishId` (no por par de usuarios): todos los interesados comparten sala.
+- `visibilityMode: 'hidden'` → alias deterministas por hilo: `Comprador #1` (quien
+  reservó), `Interesado #2`, `Interesado #3`… El alias se asigna al entrar y no
+  cambia. El cliente nunca recibe el `displayName` real.
+- `visibilityMode: 'visual'` → nombres reales y avatares en el hilo.
+- Al pasar a `bought`, el hilo pasa a solo lectura.
+
+### 7.3 Chat por destinatario
+
+- Un canal por destinatario dentro del grupo: "¿qué le regalamos a Marta?".
+- Bloqueado para Marta, siempre, en cualquier modo.
+- Permitido en todos los modos; en `secret_santa` es el único lugar donde hablar de
+  la persona que te ha tocado sin delatarte (por eso no muestra "quién es tu
+  asignado").
+
+## 8. Flujos principales (criterios de aceptación)
+
+**F1 · Entrar en un grupo**
+1. Login Google → dashboard con grupos del usuario.
+2. "Unirse" acepta código de 6 caracteres o enlace `?invite=CODE`.
+3. Se crea `members/{uid}` con rol `member` y se añade `groupId` a `users/{uid}`.
+4. Código inválido o caducado → error visible, sin crear nada.
+✅ Un usuario nunca ve grupos a los que no pertenece (regla + query filtrada).
+
+**F2 · Crear grupo con asistente**
+1. Nombre + preset → pantalla de reglas con valores por defecto del preset.
+2. Reglas inválidas bloquean "Crear" con el motivo concreto.
+3. Al crear: `ownerUid`, `members` con owner, `inviteCode` único de 6 caracteres.
+✅ El grupo nace con `settings` completo, sin campos indefinidos.
+
+**F3 · Sorteo de amigo invisible**
+1. Admin abre panel → matriz de exclusiones → "Sortear".
+2. Previsualización: número de soluciones comprobadas, quién queda excluido de quién.
+3. Confirmar → `assignments` escrito en un batch; se avisa de que **no se puede
+   deshacer** una vez que los miembros miran su asignación.
+4. Cada miembro ve solo su asignado en "Mi sorteo". El admin ve la tabla completa.
+✅ Ninguna asignación viola una exclusión ni asigna a sí mismo.
+
+**F4 · Reservar con colaboración**
+1. Tarjeta `available` → "Lo compro" → elige solo / con alguien.
+2. Con alguien: invita por uid o abre hueco; se respeta `maxCollaboratorsPerGift`.
+3. Con dinero activo: calculadora de reparto con equitativo por defecto.
+4. "Guardar" → `reserved` en tiempo real para el resto del grupo.
+✅ El destinatario no ve ningún cambio en su vista.
+
+**F5 · Coordinar en modo oculto**
+1. Miembro ve tarjeta `reserved` sin identidad → "Tengo una oferta mejor".
+2. Escribe con alias; recibe respuesta. Nadie ve nombres.
+3. Si el reservador libera el regalo, el hilo se cierra y avisa a los interesados.
+✅ En ningún payload del cliente del interesado aparece el uid real del reservador.
+
+**F6 · Añadir deseo desde URL**
+1. Pegar URL → metadatos en ≤ 8s o fallback manual.
+2. Guardar → tarjeta en la lista del destinatario con imagen o fallback de tienda.
+✅ Nunca se guarda un deseo sin título; el precio es opcional salvo que el grupo
+exija presupuesto.
+
+## 9. Casos límite que deben funcionar
+
+- Grupo de 2 personas en `secret_santa` → sorteo imposible, mensaje claro.
+- Grupo de 3 con una exclusión `(A,B)` → solución existe solo si C puede cerrar el
+  ciclo; el validador debe encontrarla.
+- Regalo reservado por alguien que abandona el grupo → pasa a `available` y se avisa
+  a los que habían pedido unirse.
+- Admin degradado mientras tiene una hoja de configuración abierta → el guardado
+  falla con "ya no eres admin", no con un error genérico.
+- Presupuesto excedido al añadir un colaborador → se bloquea el guardado con el
+  importe que sobra.
+- Usuario en dos grupos con reglas distintas → los componentes leen siempre del
+  grupo activo, nunca de un estado global.
+
+## 10. Fuera de alcance pero anotado
+
+- Historial de precios por producto.
+- Sugerencias automáticas de regalo (requiere backend).
+- Wishlist pública compartible fuera del grupo.

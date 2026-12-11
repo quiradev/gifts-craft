@@ -1,0 +1,112 @@
+# Task Register — GiftsCraft
+
+Single place where work is declared before it is executed. A task is written here first
+(intent, scope, acceptance), then mirrored onto the Hermes kanban board **`giftscraft`**,
+where the orchestrator (the `default` profile) decides which agent owns it.
+
+- **Board:** `hermes kanban --board giftscraft`
+- **Project:** `hermes project show giftscraft` → `D:\workspace\gifts-craft`
+- **Task workspace:** the repo itself (`--workspace dir:D:/workspace/gifts-craft`).
+  Scratch workspaces are ephemeral and their output is deleted — never use them here.
+
+## Status vocabulary
+
+| Status | Meaning |
+|---|---|
+| `backlog` | Written here, not yet on the board. |
+| `blocked` | On the board, deliberately parked. The dispatcher will not pick it up. |
+| `ready` / `running` | Dispatcher may claim it / an agent is working on it right now. |
+| `review` | Delivered, waiting for `critique` or a human read. |
+| `done` | Acceptance verified. Kanban task completed with a summary. |
+
+## Workflow (orchestrator)
+
+1. **Write the row** in the table below: ID, title, owner role, acceptance criteria.
+2. **Mirror to kanban** as `blocked`, so the dispatcher does not grab it while it is still
+   being scoped:
+   ```bash
+   hermes kanban --board giftscraft create "<title>" \
+     --assignee <profile> \
+     --body "Acceptance: ..." \
+     --workspace dir:D:/workspace/gifts-craft \
+     --initial-status blocked --json
+   ```
+   Record the returned `t_xxxxxxxx` id in the table's **Kanban** column.
+3. **Unblock when the work should start** (`hermes kanban --board giftscraft unblock <id>`).
+   From that moment the dispatcher can claim it; one task, one agent.
+4. **Close the loop:** when the agent reports, verify the acceptance criteria yourself,
+   `hermes kanban --board giftscraft complete <id>`, and flip the row to `done` here with a
+   one-line result. The kanban task is the execution record; this file is the narrative one.
+
+Rule of thumb: **if it is not in this table, it does not exist.** No agent starts work from
+a chat instruction alone — chat produces rows, rows produce kanban tasks.
+
+## Tasks
+
+| ID | Title | Owner | Depends on | Kanban | Status |
+|---|---|---|---|---|---|
+| T01 | Bootstrap the PWA shell: Vite + TS + Tailwind + installable manifest | `fullstack-dev` | — | `t_fb4ee557` | done |
+| T02 | Spec the group screen and the reserve sheet (mobile, en/es copy) | `designer` | T01 | `t_b277d27c` | blocked |
+| T03 | Firestore rules v1: public/secret split + negative tests | `architect` | T01 | `t_2b82fb82` | blocked |
+| T04 | Wire Google OAuth, App Check and session bootstrap | `fullstack-dev` | T01 | `t_fd741635` | blocked |
+| T05 | i18n layer: en/es catalogues, persistence, switcher | `fullstack-dev` | T01 | `t_763ec58b` | blocked |
+| T06 | Draw engine with exclusions, validation and unit tests | `architect` | T01 | `t_1c100666` | blocked |
+| T07 | Security review: recipient blindness and hidden-mode anonymity | `critique` | T03, T04 | `t_c8ef588a` | blocked |
+| T08 | Verify App Check, PWA install criteria and GitHub Pages limits | `researcher` | — | `t_ec977789` | blocked |
+| T09 | Translate the Phase 0 docs to English and align them with the new stack | `architect` | T01 | `t_4aa637d7` | blocked |
+
+### T01 — Bootstrap the PWA shell
+**Why:** nothing else can be parallelised until the repo has a build, a router and a
+design-token pipeline.
+**Scope:** `package.json`, `vite.config.ts`, `tsconfig*.json`, `index.html`, `src/main.tsx`,
+`src/app/*`, `src/styles/*`, `public/icons/*`, `.github/workflows/deploy.yml`.
+**Acceptance:** `npm run build` passes; manifest + service worker registered; app shell
+renders Login and Dashboard with hash routing; no secret in the bundle; `dist/` deployable
+to a project subpath (`base` correct).
+
+### T02 — Group screen and reserve sheet
+**Acceptance:** anatomy top-to-bottom, state matrix (empty / loading / error / offline /
+no-permission), exact `en` and `es` strings, tokens from `DESIGN.md`, no new colour.
+**Output:** `docs/specs/group-screen.md`.
+
+### T03 — Firestore rules v1
+**Acceptance:** the recipient cannot read `wishes/{id}/private/state`, negotiation thread
+messages, or `recipientChats/{recipientUid}` about themselves; buyer anonymity holds in
+`visibility_mode = 'hidden'`; negative cases documented and exercised.
+**Output:** `firestore.rules`, `docs/DATA-MODEL.md` (English), rules test notes.
+
+### T04 — Auth + App Check
+**Acceptance:** `signInWithPopup` with redirect fallback, App Check attached when
+`VITE_FIREBASE_APPCHECK_SITE_KEY` is set, session restored on reload, sign-out clears
+listeners and cache.
+**Output:** `src/firebase.ts`, `src/auth/*`, `.env.example`.
+
+### T05 — i18n layer
+**Acceptance:** typed `en`/`es` catalogues, no hard-coded UI string in components, locale
+from `navigator.languages` persisted in `localStorage`, switcher in the header, date and
+currency formatted per locale.
+**Output:** `src/i18n/*`.
+
+### T06 — Draw engine
+**Acceptance:** no self-assignment, exclusions honoured, deterministic with a seeded RNG,
+impossible graphs rejected with the blocking exclusion list, `vitest` green.
+**Output:** `src/lib/draw.ts`, `src/lib/draw.test.ts`.
+
+### T07 — Security review
+**Acceptance:** verdict plus findings with `file:line`, reproduction path and severity
+(`BLOCKER` / `MAJOR` / `MINOR` / `NIT`). No code changes.
+**Output:** `docs/reviews/<date>-security.md`.
+
+### T08 — Platform verification
+**Acceptance:** dated primary-source answers on App Check on `*.github.io`, Chrome
+installability criteria, service-worker scope under a project subpath, and the free-tier
+limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
+**Output:** `docs/RESEARCH.md`.
+
+## Log
+
+| Date | Entry |
+|---|---|
+| 2026-12-11 | Phase 0 docs created (`DESIGN.md`, `docs/*`). Task register introduced; board `giftscraft` created with T01–T08. |
+| 2026-12-11 | Kanban dispatch auto-claims tasks the moment they are `ready`. First batch was spawned into ephemeral scratch workspaces and had to be reclaimed and archived. From now on every task is created `blocked`. |
+| 2026-12-11 | T01 done (orchestrator, `default`): Vite 8 + TS 7 + React 19 + Tailwind 4 + vite-plugin-pwa shell, hash router, typed en/es i18n, App Check hook, `firestore.rules` v1, Actions deploy workflow. Verified: `npm test` 10/10, `npm run build` green, browser run on the production build (es→en switch, SW registered, 448px column). Found and fixed a real token collision: `spacing.md` in DESIGN.md exported as `--spacing-md`, which Tailwind picked up for `max-w-md` (28rem → 16px); tokens renamed `spacing.gutter-*`. |

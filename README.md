@@ -1,0 +1,125 @@
+# GiftsCraft
+
+Collaborative group-gift and Secret Santa web app. Static PWA on **GitHub Pages**, backend
+on **Firebase** (Google auth + Firestore real time + App Check), bilingual UI (**en / es**).
+
+The design system lives in [`DESIGN.md`](DESIGN.md); the architecture, data model, rules
+engine and task register live in [`docs/`](docs/).
+
+---
+
+## Stack
+
+| Layer | Choice |
+|---|---|
+| Build | Vite 8 + TypeScript 7, ES modules, hash routing |
+| UI | React 19 + Tailwind CSS 4 (tokens exported from `DESIGN.md`) |
+| Backend | Firebase Auth (Google), Cloud Firestore, App Check (reCAPTCHA v3) |
+| PWA | `vite-plugin-pwa` (Workbox): app shell precached, Firestore/Auth **NetworkOnly** |
+| i18n | Typed `en`/`es` catalogues, browser detection, `localStorage` override |
+| Tests | Vitest (pure domain logic: money, draw engine, rule normalisation) |
+| Deploy | GitHub Actions → GitHub Pages (`.github/workflows/deploy.yml`) |
+
+## Local development
+
+```bash
+npm install
+npm run dev          # http://localhost:5173
+npm test             # unit tests
+npm run build        # tsc --noEmit && vite build  → dist/
+npm run preview      # serve the production build
+npm run tokens       # regenerate src/styles/theme.css from DESIGN.md
+```
+
+Without a `.env`, the app builds and renders, but sign-in is disabled and it says so.
+
+## Firebase project — step by step
+
+Do these once; they take about ten minutes.
+
+1. **Create the project** — <https://console.firebase.google.com> → *Add project* →
+   name it `gifts-craft` (or anything) → Google Analytics is optional.
+2. **Register the web app** — project overview → the `</>` icon → nickname `gifts-craft`
+   web → *Register app*. Firebase shows a `firebaseConfig` object: **copy it**, it is
+   what step 7 needs. Skip the CLI snippets it offers.
+3. **Enable Google sign-in** — *Build → Authentication → Get started → Sign-in method →
+   Google → Enable*, pick a support email, *Save*.
+4. **Authorise your domains** — *Authentication → Settings → Authorized domains → Add
+   domain*:
+   - `localhost` (already there)
+   - `<your-github-user>.github.io`
+   - your custom domain, if you have one
+   Without this, `signInWithPopup` fails with `auth/unauthorized-domain`.
+5. **Create Firestore** — *Build → Firestore Database → Create database → Production
+   mode* → region `europe-west1` (or `europe-west3`). Production mode starts locked down;
+   the rules in this repo open exactly what the app needs.
+6. **Create the security rules deploy** — in the repo root:
+   ```bash
+   npx firebase-tools login
+   npx firebase-tools use --add          # pick your project, alias "default"
+   npx firebase-tools deploy --only firestore:rules
+   ```
+   (`.firebaserc` currently points at a project named `gifts-craft`; change it here or in
+   the console if your project id differs.)
+7. **Write `.env`** — copy `.env.example` and fill the values from step 2:
+
+   | Variable | Where it comes from |
+   |---|---|
+   | `VITE_FIREBASE_API_KEY` | `firebaseConfig.apiKey` |
+   | `VITE_FIREBASE_AUTH_DOMAIN` | `firebaseConfig.authDomain` |
+   | `VITE_FIREBASE_PROJECT_ID` | `firebaseConfig.projectId` |
+   | `VITE_FIREBASE_STORAGE_BUCKET` | `firebaseConfig.storageBucket` |
+   | `VITE_FIREBASE_MESSAGING_SENDER_ID` | `firebaseConfig.messagingSenderId` |
+   | `VITE_FIREBASE_APP_ID` | `firebaseConfig.appId` |
+   | `VITE_FIREBASE_APPCHECK_SITE_KEY` | *App Check* (step 8), optional locally |
+
+   These identifiers are **public by design** — they ship inside every client bundle.
+   Security comes from the rules, App Check and the domain allow-list, never from hiding
+   them. Never commit a service-account JSON; `.gitignore` already blocks those.
+8. **App Check (recommended before going public)** — *Build → App Check → Apps → your web
+   app → reCAPTCHA v3* → register the site → copy the **site key** into
+   `VITE_FIREBASE_APPCHECK_SITE_KEY`. Until you enforce it, leave the toggle off; the app
+   only initialises App Check when the key exists.
+9. **Emulators (optional)** — `npx firebase-tools emulators:start --only auth,firestore`.
+   Use this to prove the rules before touching production.
+
+## GitHub Pages
+
+1. Push to `main`; the workflow builds and deploys automatically.
+2. **Settings → Pages → Source: GitHub Actions** (not "Deploy from a branch" — the
+   workflow uploads an artifact).
+3. Add these **repository secrets** (*Settings → Secrets and variables → Actions*):
+   `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`,
+   `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`,
+   `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_APPCHECK_SITE_KEY`.
+4. Site URL: `https://<user>.github.io/<repo>/`. The build uses a relative `base`, so the
+   subpath works without extra configuration; hash routing means no 404 on refresh.
+
+## Layout
+
+```
+index.html              shell + manifest hooks
+src/
+  app/                  router (hash), App shell
+  auth/                 AuthProvider: popup → redirect fallback, session restore
+  data/                 Firestore access (users, groups, members, invites)
+  i18n/                 typed en/es catalogues + provider + switcher
+  lib/                  pure domain: money, draw engine, settings rules
+  styles/               app.css, generated theme.css (DESIGN.md tokens)
+  views/                Login, Dashboard, CreateGroup, GroupView
+public/icons/           PWA icons (192, 512, maskable)
+firestore.rules         security rules (deployable)
+docs/                   architecture, data model, rules engine, task register
+```
+
+## Conventions (non-negotiable)
+
+1. **English** in code, identifiers, comments, commits, docs and CI. The **UI** is
+   bilingual (`en`/`es`).
+2. **Money is integer cents** (`priceCents`, `amountCents`). Formatting happens in the UI.
+3. **Recipient blindness** is enforced by Firestore rules through separate documents —
+   never by hiding things in the client.
+4. **No new design tokens.** Colours, radii and typography come from `DESIGN.md`; a stray
+   hex in CSS is a bug.
+5. **Work is declared in [`docs/TASKS.md`](docs/TASKS.md)** and executed through the
+   Hermes kanban board `giftscraft`.

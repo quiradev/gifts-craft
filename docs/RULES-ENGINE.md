@@ -1,0 +1,341 @@
+# GiftsCraft — Motor de reglas, sorteo y dinero
+
+Versión 0.1 · Fase 0 · Todo lo de este documento es **lógica pura**, sin Firebase.
+
+## 1. Presets
+
+```js
+export const PRESETS = {
+  secret_santa: {
+    mode: 'secret_santa',
+    maxGifts: 1, minGifts: 1,
+    maxBudgetCents: null, minBudgetCents: null, budgetScope: 'gift',
+    enableMoneyTracking: true,
+    allowCollaborations: false, maxCollaboratorsPerGift: 1,
+    visibilityMode: 'hidden',
+    wishlistMode: 'flexible'
+  },
+  all_to_all: {
+    mode: 'all_to_all',
+    maxGifts: null, minGifts: null,
+    maxBudgetCents: null, minBudgetCents: null, budgetScope: 'gift',
+    enableMoneyTracking: true,
+    allowCollaborations: true, maxCollaboratorsPerGift: null,
+    visibilityMode: 'visual',
+    wishlistMode: 'flexible'
+  },
+  custom: {
+    mode: 'custom',
+    maxGifts: null, minGifts: null,
+    maxBudgetCents: null, minBudgetCents: null, budgetScope: 'gift',
+    enableMoneyTracking: false,
+    allowCollaborations: true, maxCollaboratorsPerGift: 2,
+    visibilityMode: 'visual',
+    wishlistMode: 'flexible'
+  }
+};
+```
+
+`maxCollaboratorsPerGift: null` = ilimitado. `enabled: false` en cualquier regla
+opcional = `null`.
+
+## 2. Normalización de settings
+
+Toda escritura pasa por `normalizeSettings()` antes de llegar a Firestore. Evita el
+estado imposible (dinero desactivado con presupuesto, colaboración desactivada con
+límite 3, `secret_santa` con 2 regalos por persona).
+
+```js
+export function normalizeSettings(input) {
+  const s = { ...PRESETS.custom, ...PRESETS[input.mode ?? 'custom'], ...input };
+
+  if (!input.enableMoneyTracking) {
+    s.maxBudgetCents = null;
+    s.minBudgetCents = null;
+  }
+  if (!s.allowCollaborations) s.maxCollaboratorsPerGift = 1;
+  if (s.maxCollaboratorsPerGift !== null) {
+    s.maxCollaboratorsPerGift = clamp(Number(s.maxCollaboratorsPerGift), 1, 20);
+  }
+  if (s.mode === 'secret_santa') s.maxGifts = 1;
+
+  if (s.maxBudgetCents !== null && s.minBudgetCents !== null
+      && s.minBudgetCents > s.maxBudgetCents) {
+    [s.minBudgetCents, s.maxBudgetCents] = [s.maxBudgetCents, s.minBudgetCents];
+  }
+  if (s.maxGifts !== null && s.minGifts !== null && s.minGifts > s.maxGifts) {
+    s.minGifts = s.maxGifts;
+  }
+  return s;
+}
+```
+
+## 3. Validación (bloquea el guardado, no avisa)
+
+```js
+export function validateSettings(settings, memberCount) {
+  const errors = [];
+  const s = normalizeSettings(settings);
+
+  if (s.mode === 'secret_santa' && memberCount < 3)
+    errors.push({ code: 'too_few_members', min: 3 });
+
+  if (s.maxCollaboratorsPerGift !== null && s.maxCollaboratorsPerGift > memberCount - 1)
+    errors.push({ code: 'collaborators_exceed_members', max: memberCount - 1 });
+
+  if (s.budgetScope === 'person' && s.maxBudgetCents !== null
+      && s.maxBudgetCents < (s.minBudgetCents ?? 0))
+    errors.push({ code: 'budget_range_inverted' });
+
+  if (s.wishlistMode === 'strict_list' && s.mode === 'all_to_all'
+      && s.minGifts !== null && s.minGifts > 0)
+    errors.push({ code: 'strict_list_needs_wishes' });
+
+  return { ok: errors.length === 0, errors, settings: s };
+}
+```
+
+Códigos → mensajes en español viven en `js/ui/toast.js`, no aquí (dominio sin copy de UI).
+
+## 4. Permisos derivados
+
+Funciones puras que usan las vistas **y** el formulario; nunca condicionales sueltos en
+el DOM.
+
+```js
+export function canReserve({ settings, wish, viewerUid, activeGiftsByViewer }) {
+  if (!wish) return deny('missing_wish');
+  if (wish.recipientUid === viewerUid) return deny('own_gift');
+  if (wish.status !== 'available') return deny('not_available');
+  if (settings.maxGifts !== null && activeGiftsByViewer >= settings.maxGifts)
+    return deny('gift_limit_reached');
+  return { ok: true };
+}
+
+export function canJoin({ settings, wish, viewerUid }) {
+  if (!settings.allowCollaborations) return deny('collaborations_disabled');
+  if (wish.recipientUid === viewerUid) return deny('own_gift');
+  if (wish.status !== 'reserved') return deny('not_reserved');
+  if (!wish.openForMoreCollaborators) return deny('closed');
+  if (wish.buyers.some(b => b.uid === viewerUid)) return deny('already_in');
+  const max = wish.maxCollaborators ?? settings.maxCollaboratorsPerGift;
+  if (max !== null && wish.buyers.length >= max) return deny('full');
+  return { ok: true };
+}
+
+export function canSeeBuyers({ settings, wish, viewerUid }) {
+  return settings.visibilityMode === 'visual' && wish.recipientUid !== viewerUid;
+}
+```
+
+`deny(code)` devuelve `{ ok: false, code }`. La vista traduce el código; el dominio no
+sabe qué decir en pantalla.
+
+## 5. Sorteo con exclusiones
+
+### 5.1 Planteamiento
+
+- Participantes: los `memberUids` del grupo (n ≥ 3).
+- Restricciones: `uidA != uidB` (nadie se regala a sí mismo) y cada par excluido.
+- Objetivo: un **ciclo hamiltoniano** sobre el grafo permitido, es decir una
+  permutación sin puntos fijos donde todos forman una única cadena A→B→C→…→A.
+  Un ciclo único es más bonito de contar ("le regalas a quien te regala a ti no:
+  la cadena no se rompe"), y es lo que la spec pide.
+
+### 5.2 Prechequeo (diagnóstico barato)
+
+```js
+export function analyzeFeasibility(members, exclusions) {
+  const blocked = new Set(exclusions.map(e => `${e.uidA}|${e.uidB}`).concat(
+                            exclusions.map(e => `${e.uidB}|${e.uidA}`)));
+  const noOut = members.filter(u =>
+    !members.some(v => v !== u && !blocked.has(`${u}|${v}`)));
+  const noIn = members.filter(u =>
+    !members.some(v => v !== u && !blocked.has(`${v}|${u}`)));
+  return {
+    ok: noOut.length === 0 && noIn.length === 0 && members.length >= 3,
+    isolated: [...new Set([...noOut, ...noIn])],
+    reason: members.length < 3 ? 'too_few_members'
+          : (noOut.length ? 'no_outgoing_edge' : 'no_incoming_edge')
+  };
+}
+```
+
+Si hay aislamiento, se dice **qué persona** está bloqueada y **por qué exclusión**, no
+"sorteo imposible".
+
+### 5.3 Backtracking con orden aleatorio y presupuesto de nodos
+
+```js
+export function drawAssignments(members, exclusions, { attempts = 40, nodeBudget = 200000, rng = Math.random } = {}) {
+  const pre = analyzeFeasibility(members, exclusions);
+  if (!pre.ok) return { ok: false, ...pre };
+
+  const blocked = new Set();
+  for (const { uidA, uidB } of exclusions) {
+    blocked.add(`${uidA}|${uidB}`);
+    blocked.add(`${uidB}|${uidA}`);
+  }
+
+  const outDegree = (u, left) => left.filter(v => v !== u && !blocked.has(`${u}|${v}`)).length;
+
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const order = shuffle(members, rng);
+    let nodes = 0;
+    const path = [order[0]];
+    const used = new Set(path);
+
+    const dfs = () => {
+      if (++nodes > nodeBudget) return null;
+      if (path.length === members.length) {
+        return blocked.has(`${path.at(-1)}|${path[0]}`) ? null : [...path];
+      }
+      const last = path.at(-1);
+      const left = order.filter(u => !used.has(u));
+      const candidates = left
+        .filter(u => !blocked.has(`${last}|${u}`))
+        .sort((a, b) => outDegree(a, left) - outDegree(b, left));  // Warnsdorff
+      for (const c of candidates) {
+        path.push(c); used.add(c);
+        const found = dfs();
+        if (found) return found;
+        path.pop(); used.delete(c);
+      }
+      return null;
+    };
+
+    const cycle = dfs();
+    if (cycle) {
+      return { ok: true, assignments: cycleToAssignments(cycle), attempts: attempt + 1, nodes };
+    }
+  }
+  return { ok: false, reason: 'unsatisfiable_or_budget', isolated: [] };
+}
+
+function toAssignments(cycle) {           // ciclo [A,B,C] → A regala a B, B a C, C a A
+  const out = {};
+  cycle.forEach((giver, i) => { out[giver] = [cycle[(i + 1) % cycle.length]]; });
+  return out;
+}
+```
+
+Notas de implementación:
+- `shuffle` usa Fisher–Yates con `rng` inyectable (tests deterministas).
+- El orden de candidatos por salidas restantes (heurística Warnsdorff) es lo que hace
+  que con 20–40 miembros y pocas exclusiones el primer intento acierte casi siempre.
+- Coste real medido objetivo: < 5 ms para 30 miembros sin exclusiones. Se mide en
+  `tests/draw-algorithm.test.js`.
+
+### 5.4 Fallback documentado
+
+Si tras `attempts` no hay **ciclo único**, antes de rendirse se intenta un
+**emparejamiento perfecto** (varias cadenas cortas en lugar de una única cadena):
+
+```js
+export function drawMatching(members, exclusions) {
+  // Kuhn / Hopcroft-Karp sobre el grafo permitido → asignación biyectiva sin puntos fijos
+}
+```
+
+Se devuelve `{ ok: true, mode: 'matching', warnings: ['multiple_cycles'] }` y la UI
+avisa: "La cadena se divide en 2 grupos porque las exclusiones no permiten un círculo
+único". Nunca se devuelve un sorteo que viole una exclusión: si no hay emparejamiento,
+la respuesta es un error con la lista de exclusiones culpables (búsqueda incremental:
+quitar una exclusión del conjunto mínimo que restaura la solución).
+
+### 5.5 Escritura y deshacer
+
+1. `assignments` se escribe con `runTransaction` sobre `groups/{gid}`.
+2. `assignmentsDrawnAt = now`, `assignmentsRevealedAt = null`.
+3. Mientras `assignmentsRevealedAt === null`, el admin puede volver a sortear.
+4. La primera vez que un miembro abre "Mi sorteo" se escribe `assignmentsRevealedAt`.
+   A partir de ahí, volver a sortear exige confirmación explícita y queda en `audit/`.
+5. **Nadie puede leer la asignación de otro**: la tabla completa solo se devuelve al
+   admin; para el resto, la vista filtra `assignments[viewerUid]`.
+
+Con `maxGifts > 1` (solo `custom`): se ejecuta el sorteo `k` veces exigiendo que ninguna
+arista se repita, y se fusionan los resultados. Si una pasada falla, se devuelve el
+resultado parcial con aviso, nunca un ciclo incompleto silencioso.
+
+## 6. Dinero
+
+### 6.1 Representación
+
+Céntimos enteros, siempre. `priceCents`, `amountCents`. Sin `parseFloat` fuera de la
+capa de entrada (`parsePriceToCents('12,50 €') → 1250`).
+
+```js
+export function parsePriceToCents(raw) {
+  if (raw == null) return null;
+  const cleaned = String(raw).replace(/[^\d.,]/g, '').replace(/\.(?=\d{3}\b)/g, '');
+  const normalized = cleaned.replace(',', '.');
+  const value = Number(normalized);
+  return Number.isFinite(value) ? Math.round(value * 100) : null;
+}
+```
+
+### 6.2 Reparto equitativo exacto
+
+```js
+export function splitEvenly(totalCents, n) {
+  if (n <= 0) return [];
+  const base = Math.floor(totalCents / n);
+  const rest = totalCents - base * n;          // 0 <= rest < n
+  return Array.from({ length: n }, (_, i) => base + (i < rest ? 1 : 0));
+}
+```
+
+Invariante testeada: `sum(splitEvenly(t, n)) === t` para todo `t ≥ 0`, `1 ≤ n ≤ 20`.
+El céntimo sobrante va a los primeros; es una decisión, no un accidente, y se documenta
+en la UI ("reparto ajustado al céntimo").
+
+### 6.3 Reparto personalizado
+
+```js
+export function validateCustomSplit(totalCents, amounts) {
+  const sum = amounts.reduce((a, b) => a + b, 0);
+  return { ok: sum === totalCents, sum, missingCents: totalCents - sum };
+}
+```
+
+- `ok: false` **no bloquea** la reserva: se guarda como "reparto incompleto" y la UI
+  muestra cuánto falta. Bloquear la reserva por 3 céntimos es peor UX que señalarlo.
+- Si el precio cambia después, se recalcula la **propuesta** equitativa; los importes
+  personalizados ya marcados como `paid: true` no se tocan.
+- `paid` se escribe desde `wishes/{id}/private/state` en transacción; solo el propio
+  participante o un admin.
+
+## 7. Máquina de estados
+
+```js
+const TRANSITIONS = {
+  available: { reserve: 'reserved' },
+  reserved:  { confirm: 'bought', release: 'available' },
+  bought:    { reopen: 'reserved' }        // solo owner/admin, queda en audit
+};
+
+export function canTransition(from, action, actorRole) {
+  const to = TRANSITIONS[from]?.[action];
+  if (!to) return { ok: false, code: 'invalid_transition' };
+  if (action === 'reopen' && !['owner', 'admin'].includes(actorRole))
+    return { ok: false, code: 'admin_only' };
+  return { ok: true, to };
+}
+```
+
+Toda transición se persiste con `status` en `private/state` **y** un evento en
+`audit/` cuando la hace un admin. El destinatario nunca recibe ninguno de los dos.
+
+## 8. Checklist de pruebas (lo que el critique revisará)
+
+1. `drawAssignments` con n=3 y `(A,B)` excluido → asignación válida o error con motivo.
+2. n=2 → `too_few_members`.
+3. Grafo bipartito sin emparejamiento (n=4, A excluido de B y C, D excluido de A) →
+   error con `isolated` no vacío.
+4. 60 miembros, 0 exclusiones → < 20 ms, sin bucles infinitos.
+5. `splitEvenly(1000, 3)` → `[334, 333, 333]`; suma 1000.
+6. `parsePriceToCents('1.299,00 €')` → `129900`; `'12,5'` → `1250`.
+7. `normalizeSettings` con dinero apagado y presupuesto 5000 → presupuesto `null`.
+8. `canJoin` con `maxCollaborators = 1` → `full`.
+9. `canReserve` sobre el propio deseo → `own_gift`.
+10. Ningún resultado de `drawAssignments` contiene `giver === recipient`.
