@@ -354,4 +354,15 @@ export const es: Record<keyof typeof en, string> = {
   'issue.name_required': 'Ponte un nombre: es lo que ve el resto del grupo.',
   'issue.name_too_long': 'El nombre no puede pasar de {max} caracteres.',
   'issue.photo_invalid': 'Ese enlace de imagen no es una URL válida (tiene que empezar por http).',
+
+  'pwa.update.title': 'Hay una versión nueva',
+  'pwa.update.body': 'Recarga para tenerla. No se pierde nada de lo que hayas guardado.',
+  'pwa.update.action': 'Recargar',
+  'pwa.update.later': 'Ahora no',
+  'pwa.offline.ready': 'Listo para funcionar sin conexión',
+  'error.stale.title': 'Esta pestaña se ha quedado atrás',
+  'error.stale.body':
+    'La app se actualizó mientras esta pestaña estaba abierta y falta una pieza que necesita. Recarga para coger la versión actual: no se pierde nada de lo que hayas guardado.',
+  'error.app.title': 'Algo ha ido mal',
+  'error.app.body': 'La pantalla no terminó de cargar. Tus datos están a salvo; recarga para intentarlo otra vez.',
 };

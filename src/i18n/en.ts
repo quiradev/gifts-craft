@@ -351,4 +351,16 @@ export const en = {
   'issue.name_required': 'Give yourself a name: it is what the rest of the group sees.',
   'issue.name_too_long': 'The name cannot be longer than {max} characters.',
   'issue.photo_invalid': 'That image link is not a valid URL (it has to start with http).',
+
+  // A deploy is announced instead of silently swapping the worker (T31).
+  'pwa.update.title': 'A new version is ready',
+  'pwa.update.body': 'Reload to get it. Nothing you have saved is lost.',
+  'pwa.update.action': 'Reload',
+  'pwa.update.later': 'Not now',
+  'pwa.offline.ready': 'Ready to work offline',
+  'error.stale.title': 'This tab is out of date',
+  'error.stale.body':
+    'The app was updated while this tab was open, and the piece it needs is gone. Reload to pick up the current version — nothing you saved is lost.',
+  'error.app.title': 'Something went wrong',
+  'error.app.body': 'The screen could not finish loading. Your data is safe; reload to try again.',
 } as const;

@@ -11,8 +11,13 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'autoUpdate',
-      injectRegister: 'auto',
+      // `prompt`, not `autoUpdate`: a new build waits for the person to accept it. With
+      // auto-registration the new worker claimed the page and dropped the old precache
+      // while the tab still ran the old bundle, and a navigation could land on nothing.
+      // The banner and the reload live in src/components/UpdatePrompt.tsx; the guard for
+      // a chunk that no longer exists is src/lib/pwa.ts.
+      registerType: 'prompt',
+      injectRegister: null,
       includeAssets: ['icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'],
       manifest: {
         name: 'GiftsCraft',
@@ -34,6 +39,11 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: 'index.html',
+        // Explicit, because the defaults follow `registerType`: the worker must not take
+        // over a page it did not load. `cleanupOutdatedCaches` still runs, but only once
+        // the new worker activates — i.e. after the reload the person accepted.
+        skipWaiting: false,
+        clientsClaim: false,
         cleanupOutdatedCaches: true,
         runtimeCaching: [
           {

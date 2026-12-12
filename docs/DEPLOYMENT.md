@@ -303,7 +303,39 @@ What enforcement means in practice:
 | Sign-in fails with `auth/operation-not-allowed` | Google provider disabled. | *Authentication → Sign-in method → Google → Enable*. |
 | App Check tokens rejected although the client looks right | The registered provider and the client provider disagree (Enterprise vs v3), or the host is missing from the key's domain list. | The client uses `ReCaptchaEnterpriseProvider`; the App Check registration must be reCAPTCHA **Enterprise** and the key's domain list must name every host — host only, never a path, and never `localhost`. |
 | App Check logs "skipped: … still a placeholder" | `VITE_FIREBASE_APPCHECK_SITE_KEY` is empty. | App Check is optional; fill the key when you are ready. Local development uses `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN` instead, because production keys must not list `localhost`. |
-| A change is not visible after a deploy | A service worker cache outlives reloads. | Unregister the SW and delete caches from the page, then reload; on Pages also expect a short `Cache-Control` delay, which Hosting does not have. |
+| A change is not visible after a deploy | An open tab keeps the build it loaded — by design since T31. | The banner says "a new version is ready"; tap reload. A tab left open checks when it becomes visible and every 30 minutes. See 6.1. |
+| The app shows a white page after being reopened | The tab was open across a deploy and the chunk it needs is gone: it is not in the new precache and the file is not on the host. | It no longer can: the stale-chunk guard paints a reload panel instead of leaving nothing. If no panel appears, the failure is earlier than the bundle — check what the host returns for `index.html`. |
+
+### 6.1 How an update reaches an open tab (measured 2026-12-12)
+
+The worker is registered in **prompt** mode (`vite.config.ts`: `registerType: 'prompt'`,
+`injectRegister: null`). The generated `sw.js` calls `skipWaiting` only from the `SKIP_WAITING`
+message and never calls `clientsClaim`, so a new build **waits** instead of taking over the page.
+The banner is `src/components/UpdatePrompt.tsx`; the tab asks for a newer worker when it registers,
+on every `visibilitychange` to visible and every 30 minutes (`UPDATE_CHECK_MS` in `src/lib/pwa.ts`).
+
+Sequence used to prove it — real Chromium against `vite preview` on `localhost:4173`:
+
+| Step | Observed |
+|---|---|
+| Load v1, reload | `serviceWorker.controller` = `/sw.js` — a first load is uncontrolled on purpose |
+| Build v2 with a different asset hash, leave the tab open | — |
+| Reload the tab running v1 | still `index-DEXCllih.js`, `registration.waiting` = true, banner "Hay una versión nueva" |
+| Tap *Recargar* | page loads `index-DaGUrHtE.js`, no waiting worker, app rendered |
+| `import()` the v1 chunk, which no longer exists | unhandled rejection → `#giftscraft-reload-panel`, copy "esta pestaña se ha quedado atrás", `role="alertdialog"` |
+
+On production after the release: `/assets/index-CN8znlHr.js` — the chunk the previous build served —
+answers **404**, and `sw.js` carries `skipWaiting` only inside the message handler, no `clientsClaim`.
+
+**Accepted, not fixed:** GitHub Pages cannot set headers and serves `index.html` with `max-age=600`,
+so a *hard* reload can hand back a ten-minute-old document. That does not break the handshake — the
+browser always revalidates the top-level `sw.js` (`updateViaCache` defaults to `imports`), and a
+controlled tab loads the document from the precache. So on Pages a manual reload can still show the
+previous build for up to ten minutes and recovers on the next check; Hosting's `no-cache` is
+immediate.
+
+**Not exercised:** the *installed* PWA (standalone window) across a deploy. Same worker, same
+banner, but nobody has installed it on a device and watched it update.
 
 ## 7. Tests worth running before a release
 

@@ -11,7 +11,7 @@ fases 2–4 con la capa de datos y la lógica hechas)
 | UI | **React 19** + `react-dom` | Estado por vista, i18n por contexto y listas que se reutilizan sin perder foco. Coste aceptado: ~57 KB br en su propio chunk, a cambio de no mantener a mano el ciclo de vida y el re-render. |
 | Estilos | **Tailwind v4** vía `@tailwindcss/vite` → `src/styles/app.css`; tokens en `src/styles/theme.css`, generados desde `DESIGN.md` con `npm run tokens` | Sin CDN en producción (el Play CDN pesa ~120 KB y compila en el navegador). |
 | Build | **Vite 8 obligatorio para producción** | `npm run build` = `tsc --noEmit && vite build` → `dist/`. `base: './'` para que el mismo artefacto valga en raíz y en subpath. |
-| PWA | **`vite-plugin-pwa` (Workbox)** | Precache del shell; `NetworkOnly` para Firestore/Auth (nunca datos de caché), `CacheFirst` para imágenes de tienda. |
+| PWA | **`vite-plugin-pwa` (Workbox)** | Precache del shell; `registerType: 'prompt'` —un despliegue nuevo avisa y espera, nunca sustituye la pestaña en silencio—; `NetworkOnly` para Firestore/Auth (nunca datos de caché), `CacheFirst` para imágenes de tienda. |
 | Config | Variables `VITE_FIREBASE_*` (`.env` en local, secretos del repo en CI) | Las claves web son públicas por diseño; la seguridad está en las reglas, App Check y la lista de dominios. |
 | Auth | Firebase Authentication, `GoogleAuthProvider`, `signInWithPopup` con fallback a `signInWithRedirect` | Único login requerido. `src/auth/errors.ts` traduce cada código a una frase que nombra la página de consola que lo arregla. |
 | Datos | Firestore (SDK modular: `onSnapshot` + `runTransaction`) | Listeners en tiempo real, reglas declarativas, cero backend propio. |
@@ -230,6 +230,22 @@ Un solo artefacto (`dist/`) sirve a dos hosts. Procedimiento completo, credencia
    dos.
 2. `firebase deploy --only hosting`, o el job `hosting` de CI (requiere el secreto del service
    account; sin él se salta a sí mismo con un aviso).
+
+**Cuando hay una versión nueva** (T31). El worker se registra en modo **prompt**: un build nuevo
+espera en `waiting` en vez de reclamar la pestaña, porque con `autoUpdate` el worker se instalaba en
+silencio, limpiaba el precache viejo y la pestaña se quedaba pidiendo un chunk que ya no existía — la
+pantalla en blanco. Ahora:
+
+- `UpdatePrompt` escucha `onNeedRefresh` y pinta el aviso «Hay una versión nueva · Recargar»;
+  recargar manda `SKIP_WAITING`, el worker nuevo activa y la página vuelve a cargar con su
+  `index.html` y su precache, que viajan juntos.
+- La pestaña pregunta por un worker nuevo al registrarse, al volver visible (`visibilitychange`) y
+  cada 30 minutos; sin ese sondeo una pestaña abierta durante horas no se enteraría nunca.
+- Si aun así falta un chunk de un build anterior, `installStaleChunkGuard` (`src/lib/pwa.ts`) pinta
+  un panel de recarga con estilos en línea —sin React y sin el CSS del bundle, que puede ser
+  justamente lo que falta— y `AppErrorBoundary` cubre el caso que sí llega a renderizar.
+
+Medido en un Chromium real y en los dos hosts: [`DEPLOYMENT.md §6.1`](DEPLOYMENT.md).
 
 **Firebase (backend)**
 1. Authentication → *Sign-in method* → Google habilitado.
