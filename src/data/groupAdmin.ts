@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   runTransaction,
   serverTimestamp,
   updateDoc,
@@ -37,12 +38,24 @@ export async function updateGroupSettings(groupId: string, settings: GroupSettin
   });
 }
 
-/** Renaming is independent from the rules: a group can change name without touching a preset. */
-export async function updateGroupName(groupId: string, name: string): Promise<void> {
+/**
+ * Renaming is independent from the rules: a group can change name without touching a preset.
+ *
+ * The invite document carries a *copy* of the name, because the invitation card behind a
+ * shared link has to name the group to a signed-in stranger, who cannot read the group itself.
+ * So the rename is one batch: the group and its invite, or the card would keep announcing the
+ * old name for ever.
+ */
+export async function updateGroupName(groupId: string, name: string, inviteCode: string): Promise<void> {
   const firestore = requireDb();
-  const trimmed = name.trim();
+  const trimmed = name.trim().slice(0, 80);
   if (trimmed.length === 0) throw new AppError('unavailable');
-  await updateDoc(doc(firestore, 'groups', groupId), { name: trimmed.slice(0, 80), updatedAt: serverTimestamp() });
+  const batch = writeBatch(firestore);
+  batch.update(doc(firestore, 'groups', groupId), { name: trimmed, updatedAt: serverTimestamp() });
+  if (inviteCode) {
+    batch.update(doc(firestore, 'invites', inviteCode), { groupName: trimmed });
+  }
+  await batch.commit();
 }
 
 export async function setExclusions(groupId: string, exclusions: Exclusion[]): Promise<void> {
@@ -106,6 +119,32 @@ export async function setMemberRole(
     tx.update(groupRef, { adminUids: next, updatedAt: serverTimestamp() });
     tx.update(doc(firestore, 'groups', groupId, 'members', memberUid), { role });
   });
+}
+
+/**
+ * Leaving a group.
+ *
+ * One batch, because the two halves must not drift: the caller's membership document goes and
+ * their uid is the only one removed from `memberUids`, the counter drops by one, and their own
+ * profile loses the group id (only its owner can tidy a profile document, so this is the only
+ * place it can happen). The rules check both directions of it — see firestore.rules — so a
+ * client that gets any of it wrong writes nothing.
+ *
+ * The owner is excluded by the rules on purpose: there is a single `ownerUid` and no
+ * succession, so an ownerless group is not a state this model has. An owner deletes the group
+ * instead (`deleteGroupCascade`), which is the deliberate path.
+ */
+export async function leaveGroup(groupId: string, uid: string): Promise<void> {
+  const firestore = requireDb();
+  const batch = writeBatch(firestore);
+  batch.delete(doc(firestore, 'groups', groupId, 'members', uid));
+  batch.update(doc(firestore, 'groups', groupId), {
+    memberUids: arrayRemove(uid),
+    memberCount: increment(-1),
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(firestore, 'users', uid), { groupIds: arrayRemove(groupId) }, { merge: true });
+  await batch.commit();
 }
 
 /**

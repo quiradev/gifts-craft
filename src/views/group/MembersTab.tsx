@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { useI18n } from '../../i18n';
-import { setMemberRole } from '../../data/groupAdmin';
+import { leaveGroup, setMemberRole } from '../../data/groupAdmin';
 import type { Group, Member } from '../../data/groups';
 
 export function MembersTab({
@@ -8,14 +9,18 @@ export function MembersTab({
   viewerUid,
   isOwner,
   onError,
+  onLeft,
 }: {
   group: Group;
   members: Member[];
   viewerUid: string;
   isOwner: boolean;
   onError: (message: string) => void;
+  onLeft: () => void;
 }) {
   const { t } = useI18n();
+  const [confirmingLeave, setConfirmingLeave] = useState(false);
+  const [leaving, setLeaving] = useState(false);
 
   const change = async (member: Member, makeAdmin: boolean) => {
     try {
@@ -24,6 +29,20 @@ export function MembersTab({
       onError(t('error.generic'));
     }
   };
+
+  const leave = async () => {
+    setLeaving(true);
+    try {
+      await leaveGroup(group.id, viewerUid);
+      onLeft();
+    } catch {
+      onError(t('error.generic'));
+      setLeaving(false);
+      setConfirmingLeave(false);
+    }
+  };
+
+  const viewerIsOwner = group.ownerUid === viewerUid;
 
   return (
     <div className="max-w-2xl space-y-4">
@@ -66,6 +85,48 @@ export function MembersTab({
           );
         })}
       </ul>
+
+      <section className="space-y-3 rounded-2xl border border-border bg-surface p-4">
+        <div>
+          <p className="text-sm font-semibold">{t('members.leave')}</p>
+          <p className="mt-1 text-xs text-muted">
+            {viewerIsOwner ? t('members.ownerCannotLeave') : t('members.leaveHint')}
+          </p>
+        </div>
+
+        {/* The owner's way out is deleting the group, so there is nothing to press here. */}
+        {viewerIsOwner ? null : confirmingLeave ? (
+          <div className="space-y-2">
+            <p className="text-sm font-semibold">{t('members.leaveConfirm', { name: group.name })}</p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={leaving}
+                onClick={() => void leave()}
+                className="touch-target flex-1 rounded-xl bg-danger px-4 text-sm font-semibold text-surface disabled:opacity-50"
+              >
+                {leaving ? t('members.leaving') : t('members.leaveYes')}
+              </button>
+              <button
+                type="button"
+                disabled={leaving}
+                onClick={() => setConfirmingLeave(false)}
+                className="touch-target rounded-xl border border-border px-4 text-sm text-muted"
+              >
+                {t('members.leaveNo')}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmingLeave(true)}
+            className="touch-target rounded-xl border border-danger px-4 text-sm font-semibold text-danger"
+          >
+            {t('members.leave')}
+          </button>
+        )}
+      </section>
     </div>
   );
 }

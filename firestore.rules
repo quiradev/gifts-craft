@@ -94,6 +94,15 @@ service cloud.firestore {
         && changedKeys().hasOnly(['uses'])
         && request.resource.data.uses == resource.data.uses + 1;
 
+      // Renaming a group renames its invitation in the same batch: the invite card behind a
+      // shared link reads the name from here (a signed-in stranger cannot read the group
+      // itself), so a stale copy here is exactly the wrong name on the card.
+      allow update: if isAdmin(resource.data.groupId)
+        && changedKeys().hasOnly(['groupName'])
+        && request.resource.data.groupName is string
+        && request.resource.data.groupName.size() > 0
+        && request.resource.data.groupName.size() <= 80;
+
       // The owner may retire the code when the group goes away.
       allow delete: if signedIn() && isOwner(resource.data.groupId);
     }
@@ -144,6 +153,25 @@ service cloud.firestore {
         && request.resource.data.memberCount == resource.data.memberCount + 1
         && getAfter(memberRef(gid, uid())).data.inviteCode == resource.data.inviteCode
         && groupData(gid).memberCount < 100;
+
+      // Leaving: a member takes themselves out, and only themselves. `hasAll(...removeAll([uid()]))`
+      // pins it — everyone else must survive the write — and `existsAfter` is false on the
+      // caller's own membership document, so the counters cannot be shrunk while leaving the
+      // member document behind (which would leave `memberUids` and membership disagreeing).
+      //
+      // The owner is excluded on purpose: there is one `ownerUid` and no succession, so an
+      // ownerless group is not a state this model has. An owner deletes the group instead,
+      // which is the deliberate, cascading path (deleteGroupCascade).
+      allow update: if signedIn()
+        && changedKeys().hasOnly(['memberUids', 'memberCount', 'updatedAt'])
+        && exists(memberRef(gid, uid()))
+        && resource.data.ownerUid != uid()
+        && resource.data.memberUids.hasAll([uid()])
+        && !request.resource.data.memberUids.hasAll([uid()])
+        && request.resource.data.memberUids.hasAll(resource.data.memberUids.removeAll([uid()]))
+        && request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1
+        && request.resource.data.memberCount == resource.data.memberCount - 1
+        && !existsAfter(memberRef(gid, uid()));
 
       allow delete: if isOwner(gid);
     }

@@ -14,6 +14,7 @@ import { DrawTab } from './group/DrawTab';
 import { MembersTab } from './group/MembersTab';
 import { SettingsTab } from './group/SettingsTab';
 import { RevealOverlay } from '../components/RevealOverlay';
+import { ShareInvite } from '../components/ShareInvite';
 
 function revealStorageKey(groupId: string, drawnAtMillis: number): string {
   return `giftscraft.revealed.${groupId}.${drawnAtMillis}`;
@@ -133,9 +134,12 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
         </a>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="font-display text-2xl font-bold">{group.name}</h1>
-          <p className="text-sm text-muted">
-            {t('settings.invite')}: <span className="numeric tracking-[0.2em]">{group.inviteCode}</span>
-          </p>
+          <div className="flex items-center gap-2">
+            <p className="text-sm text-muted">
+              {t('settings.invite')}: <span className="numeric tracking-[0.2em]">{group.inviteCode}</span>
+            </p>
+            <ShareInvite compact code={group.inviteCode} groupName={group.name} />
+          </div>
         </div>
       </header>
 
@@ -196,6 +200,7 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
           viewerUid={viewerUid}
           isOwner={role === 'owner'}
           onError={(message) => setToast({ message, tone: 'error' })}
+          onLeft={() => navigate('/')}
         />
       ) : null}
 

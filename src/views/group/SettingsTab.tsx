@@ -6,6 +6,7 @@ import type { GroupSettings, GameMode } from '../../lib/settings';
 import { updateGroupName, updateGroupSettings, deleteGroupCascade } from '../../data/groupAdmin';
 import type { Group } from '../../data/groups';
 import { inputClass } from '../../components/Sheet';
+import { ShareInvite } from '../../components/ShareInvite';
 
 const PRESET_LABEL: Record<GameMode, TranslationKey> = {
   secret_santa: 'preset.secret_santa',
@@ -106,7 +107,7 @@ export function SettingsTab({
     setBusy(true);
     try {
       const next = normalizeSettings(settings);
-      if (name.trim() && name.trim() !== group.name) await updateGroupName(group.id, name);
+      if (name.trim() && name.trim() !== group.name) await updateGroupName(group.id, name, group.inviteCode);
       await updateGroupSettings(group.id, next);
       onSaved();
     } catch {
@@ -257,11 +258,14 @@ export function SettingsTab({
           </ul>
         ) : null}
 
-        <div className="rounded-2xl border border-border bg-surface p-4">
-          <p className="text-sm font-semibold">{t('settings.invite')}</p>
-          <p className="numeric mt-1 text-2xl tracking-[0.25em]">{group.inviteCode}</p>
-        </div>
       </fieldset>
+
+      <div className="rounded-2xl border border-border bg-surface p-4">
+        <p className="text-sm font-semibold">{t('settings.invite')}</p>
+        <p className="mt-1 text-xs text-muted">{t('group.inviteHint')}</p>
+        <p className="numeric mt-2 text-2xl tracking-[0.25em]">{group.inviteCode}</p>
+        <ShareInvite code={group.inviteCode} groupName={group.name} />
+      </div>
 
       {isOwner ? (
         <section className="space-y-3 rounded-2xl border border-danger/40 bg-surface p-4">
