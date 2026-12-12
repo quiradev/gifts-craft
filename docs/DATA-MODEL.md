@@ -387,6 +387,20 @@ adoptada: `users` legible solo por su dueño; los datos de otros miembros se lee
 
 ### 4.3 Deseos — el núcleo de la ceguera (decidido 2026-12-12; **no desplegado**)
 
+> **Lo que hay desplegado hoy** es la forma anterior: cara + `private/state` con `buyers[]`, la
+> lista paralela `buyerUids` y `reservedByUid`/`boughtByUid`. `t_e407096a` cerró B2 y B4 *sobre
+> esa forma* (transiciones explícitas, importes que solo toca un admin, destinatario leído del
+> padre con `get`/`getAfter`). El paso 3 de `docs/MODES-AND-VISIBILITY.md §11.5` sustituye esas
+> ramas por las de abajo; las dos formas no conviven.
+>
+> **Ojo con `buyerUids`:** las reglas desplegadas hasta ahora no lo exigían
+> (`git show HEAD:firestore.rules | grep -c buyerUids` = 0), así que **ningún documento de
+> producción lo lleva** aunque el cliente lo escriba desde este cambio. Por eso las ramas de "un comprador mantiene su fila" y
+> `reserved → bought` aceptan también a **quien reservó** (`reservedByUid`), y la primera
+> escritura de esa persona siembra el espejo con todas las filas. Una reserva antigua con varios
+> compradores sigue legible, pero hasta que su reservador (o un admin) la toque, los demás no
+> pueden editar su importe.
+
 Tres rutas con una regla uniforme cada una. Ninguna decide quién lee con un campo que escriba el
 cliente: el destinatario se lee del **padre** y lo demás se prueba con la ruta. Esquema (la forma
 final y sus casos negativos son de T26/T12 en `scripts/verify-rules.mjs`):
@@ -682,7 +696,7 @@ match /groups/{gid} {
   // dueño no es un estado del modelo). `removeAll` obliga a que todos los demás sobrevivan al
   // batch, y `!existsAfter` impide bajar el contador dejándose la ficha de miembro dentro.
   allow update: if signedIn()
-                && changedKeys().hasOnly(['memberUids','memberCount','updatedAt'])
+                && changedKeys().hasOnly(['memberUids','memberCount','adminUids','updatedAt'])
                 && exists(memberRef(gid, uid()))
                 && resource.data.ownerUid != uid()
                 && resource.data.memberUids.hasAll([uid()])
@@ -690,15 +704,12 @@ match /groups/{gid} {
                 && request.resource.data.memberUids.hasAll(resource.data.memberUids.removeAll([uid()]))
                 && request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1
                 && request.resource.data.memberCount == resource.data.memberCount - 1
-                // La ficha se marca (nunca se borra: es el registro) y el grupo conserva gobierno:
-                // creador dentro después del write, o al menos un admin. El creador que se va puede
-                // sentar a uno en su lugar; los demás, al irse, solo pueden perder el puesto.
-                && getAfter(memberRef(gid, uid())).data.get('leftAt', null) != null
-                && (request.resource.data.adminUids.size() <= resource.data.adminUids.size()
-                    || (resource.data.ownerUid == uid()
-                      && request.resource.data.adminUids.size() <= resource.data.adminUids.size() + 1))
-                && (request.resource.data.memberUids.hasAll([resource.data.ownerUid])
-                    || request.resource.data.adminUids.size() >= 1);
+                && !existsAfter(memberRef(gid, uid()))
+                // El puesto de admin: se va con quien se va, y como mucho entra un sustituto que
+                // ya sea miembro (así un miembro normal, que no pierde nada, no puede repartir).
+                && request.resource.data.memberUids.hasAll(request.resource.data.adminUids)
+                && request.resource.data.adminUids.hasAll(resource.data.adminUids.removeAll([uid()]))
+                && request.resource.data.adminUids.size() <= resource.data.adminUids.size();
 
   // Expulsión por un admin (el dueño cuenta como admin). La regla no puede nombrar a la
   // víctima, así que fija la forma: sale exactamente un uid, quien escribe y el dueño se
@@ -733,8 +744,18 @@ match /groups/{gid}/members/{memberUid} {
                     || request.resource.data.inviteCode == groupData(gid).inviteCode);
   allow update: if isOwner(gid) && changedKeys().hasOnly(['role'])
                 && request.resource.data.role in ['admin','member'];
+
+  // El relevo: un admin que se está yendo (su ficha desaparece en este write set) puede nombrar
+  // admin a otro miembro del grupo — ni a sí mismo, ni al creador, y nunca degradar a nadie.
+  allow update: if signedIn() && exists(memberRef(gid, uid()))
+                && get(memberRef(gid, uid())).data.role == 'admin'
+                && !existsAfter(memberRef(gid, uid()))
+                && memberUid != uid() && memberUid != groupData(gid).ownerUid
+                && changedKeys().hasOnly(['role'])
+                && request.resource.data.role == 'admin';
   // Cada persona mantiene al día su propio nombre y foto en los grupos a los que pertenece.
-  // Nada más de la ficha de miembro es suyo: el rol lo cambia el dueño.
+  // Nada más de la ficha de miembro es suyo: el rol lo cambia el dueño (o, al irse, el admin que
+  // nombra a su relevo).
   allow update: if signedIn()
                 && uid() == memberUid
                 && changedKeys().hasOnly(['displayName','photoURL'])
@@ -769,6 +790,7 @@ match /groups/{gid}/members/{memberUid} {
 | Unicidad de `inviteCode` | Cliente + `invites/{code}` como doc ID (colisión = fallo de create) | Ninguna: el doc ID garantiza unicidad |
 | Asignación válida del sorteo | **Reglas** (forma) + cliente (`validateAssignments`) | Un owner puede sortear mal (exclusiones, ciclo completo); lo local —que no te toques y que todos sean miembros— lo impide la regla |
 | Ceguera del destinatario | **Reglas** (documento distinto y ruta fija) | Ninguna: garantizada |
+| Integridad de las filas de `buyers[]` | Cliente (la regla fija el número de filas, que no entre ni salga nadie y que `buyerUids` sea el mismo; no el contenido de cada fila) | Un comprador puede reescribir el importe o el `paid` de **otro** comprador del mismo regalo. Se cierra con `buyers/{uid}` (§6.3), que es un cambio de forma |
 | Anonimato en `hidden` | **Reglas** (ni un uid en el documento público; las etiquetas exigen `visual`) | Ninguna para el grupo; los co-compradores de un mismo regalo sí se conocen entre sí (`buyers/{uid}`), que es lo que hace posible repartir cuotas |
 
 Cerrar las filas "cliente" exigiría Cloud Functions, es decir backend. Queda fuera del

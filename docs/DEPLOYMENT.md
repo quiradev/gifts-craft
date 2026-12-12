@@ -103,6 +103,23 @@ is the only thing that changes.
 | **From a phone, no terminal** | GitHub → *Actions → Deploy → Run workflow* | `workflow_dispatch` runs both jobs against the latest `main`. The GitHub mobile web UI works; the mobile app can re-run the last run. |
 | **Firestore rules** | `firebase deploy --only firestore:rules` | Rules are **not** part of the site deploy; they are released on their own and are what actually enforce privacy. |
 
+Releasing `firestore.rules` after the B4 change needs no backfill: no document in production
+carries the `buyerUids` mirror (the deployed rules never asked for it), and the rule keeps a
+migration branch — whoever reserved can still confirm or edit, and their first write seeds the
+mirror from the rows that are already there. The one gap until that happens: a reservation that
+was already pooled by several people before the release lets only its reserver (or an admin)
+edit the rows, and it cannot be joined by anybody else either. The seed must be the **complete**
+mirror (`buyerUids.size() == buyers.size()`), and the client already writes it that way from
+`buyers`; a reserver who seeds a truncated or duplicated mirror is the residual the rules cannot
+close without `map()`. `RULES_EMULATOR=1 npm run verify:rules` prints the seeded legacy cases; on
+the old rules they fail, on the new ones they pass.
+
+Rules evaluate at most 1,000 expressions per request. Do not hang an admin escape on the end of a
+long `||` chain: a write that has to reach it dies at the ceiling first, so even the owner gets 403
+and the denial cases "pass" for the wrong reason. Admin overrides belong in their own `allow` rule
+(see the `priceCents`/`isSurprise` rule in `firestore.rules`). The standalone emulator jar under a
+Spanish locale turns that error into a bare 500; start it with `-Duser.language=en` to read it.
+
 `npm run deploy:hosting` requires the Firebase CLI (`npm i -g firebase-tools`, or use
 `npx firebase-tools@15`). If a dev server or `vite preview` is running, Vite's project lock makes a
 plain `vite build` fail; that is why `build:deploy` passes `--bypass-lock`.
@@ -281,6 +298,7 @@ What enforcement means in practice:
 | `npm test` | Pure domain logic: money in cents, draw with exclusions, config shape checks, auth error mapping, wish permissions and recipient redaction. Fast, no network. |
 | `npm run build` | Types plus the production bundle. |
 | `npm run verify:rules` | **Against the live project**: creates two throwaway accounts and asserts both directions of the security rules — what a member may read and write, and what the recipient must be denied. Needs the Email/Password provider enabled (turn it off again if the app does not use it) and App Check enforcement off, or a registered debug token. |
+| `RULES_EMULATOR=1 npm run verify:rules` | The same suite against the local Firestore + Auth emulators (`firebase emulators:exec --only firestore,auth --project demo-giftscraft`), same payloads, no production writes. Needs a JDK: **firebase-tools 15 refuses Java 17**, it wants 21+ (25 is what was tested). Use it to show a rule change failing on the old rules and passing on the new ones. |
 
 ## 8. Cost and quota notes
 

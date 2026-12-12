@@ -127,7 +127,7 @@ propia**, no pestaña:
 | Mi lista | sí, siempre editable | sí |
 | Listas ajenas | **solo** la del asignado | todas |
 | Estado de mi lista | nunca (ni "reservado" ni "comprado") | nunca |
-| Propuestas sorpresa | no aplican (la lista del asignado ya es la sorpresa) | sí, y solo las ve el equipo que regala a esa persona |
+| Propuestas sorpresa | no aplican (la lista del asignado ya es la sorpresa) | sí: las ven **todos los miembros menos quien la recibe** |
 | Chat | solo si hay más de un comprador (pareja) | sala por destinatario |
 | Sorteo | sí, y solo aquí | oculto |
 | Miembros y ajustes | dentro de ajustes | dentro de ajustes |
@@ -198,6 +198,13 @@ groups/{gid}/recipientWishes/{rid}/surprises/{wishId}       // propuesta de un t
 - La sorpresa es **un** documento (cara y estado juntos): el único ciego es el destinatario, que
   no lee nada de la ruta; el lado de la compra lo ve todo el equipo. Separarlo en
   `private/state` duplicaría lecturas (2n en vez de n) y escrituras sin comprar privacidad.
+- **Decisión del dueño (2026-12-12), explícita:** la sorpresa la ve **todo el grupo menos quien
+  la recibe**, no solo quien le regala. Y lo que no le llega nunca es ni el deseo ni **cuánto se
+  ha gastado el resto**: para el destinatario no hay sorpresa en la lista, ni precio, ni
+  importes, ni quién la compró. Aunque él haya escrito su lista, los demás pueden regalarle algo
+  que no está en ella, y solo ellos ven el presupuesto.
+- Consecuencia en `cycle`: la sorpresa visible a todos **no delata el sorteo** (cualquiera puede
+  haberla puesto), que es justo por lo que no se limita al equipo de quien regala.
 - Regla uniforme y demostrable: `isMember(gid) && uid() != rid`, con `rid` constante en la ruta.
   El destinatario no puede ni listar, que es exactamente lo que `PRODUCT-SPEC.md:126-127` promete
   y hoy incumple `createWish` (`src/data/wishes.ts:126` escribe `audience:'group'` y la regla lo
@@ -294,7 +301,7 @@ groups/{gid}/teams/{rid}/messages/{msgId}   // read/write if isGifter(rid)
 | Veo listas de | mi asignado | todos | todos |
 | Veo estado de mi lista | nunca | nunca | nunca |
 | Quién compró | anónimo (por defecto) | con nombre | con nombre |
-| Propuestas de terceros | no | sí, en el equipo | sí, en el equipo |
+| Propuestas de terceros | no | sí: todos menos quien la recibe | sí: todos menos quien la recibe |
 | Chat | solo si hay 2 compradores | por destinatario | por destinatario |
 | Presupuesto | por regalo | por persona (n−1 regalos) | por persona, repartido |
 | Participación mínima | 1 regalo | 0 | 1 por persona |

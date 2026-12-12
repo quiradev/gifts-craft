@@ -77,3 +77,13 @@ ciclo de tabulación.
 - **Hotspot:** `src/data/wishes.ts` estaba a media edición (mtime 13:47:10) mientras corría esta
   verificación, y su import sin usar rompía `tsc`. La sonda importa `ReserveSheet`, así que
   re-verificar contra un árbol limpio cuando ese trabajo cierre.
+
+## Actualización (2026-12-12, perfil `researcher`, tarjeta `t_c41e480a`)
+
+- El MENOR «un solo Escape podría cerrar a la vez la lista nativa del `<select>` y el `Sheet`» queda
+  **descartado** por medición en Chrome 158 y Firefox 123 sobre Windows 11: con la lista nativa abierta,
+  el `keydown` de Escape **no llega al `document`** (lo consume el popup del navegador) y el diálogo
+  **permanece abierto**; el `keyup` sí llega, que es exactamente lo que reproduce el informe externo
+  (su handler era `onkeyup`). `Sheet.tsx:52-57` escucha `keydown`: **ningún cambio necesario**, y en
+  particular no debe aplicarse el `stopPropagation` que propone la respuesta de Stack Overflow.
+- Detalle, salidas crudas y arnés reproducible: `docs/reviews/2026-12-12-escape-select-plataforma.md`.

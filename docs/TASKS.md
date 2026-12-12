@@ -112,10 +112,10 @@ merging them back was a manual job).
 | T32 | Roles without `adminUids`: la insignia y la autoridad salen de `members.role` (M3) | `fullstack-dev` | — | — | backlog · `MODES §11.4` |
 | T33 | Migrar el reparto a `assignments/{giverUid}` y quitarlo del grupo (B1) | `fullstack-dev` | T32 | — | backlog · `MODES §11.1`, `DATA-MODEL §6.1` |
 | T34 | `commit:` documentación del tablero, revisión de seguridad y T30 (sin código) | `default` | — | `t_05f7be10` | done |
-| T35 | `commit:` el trabajo pendiente del árbol (reglas + perfiles + documentos) | `default` | — | `t_10c7eb0b` | blocked · compuerta |
+| T35 | `commit:` el trabajo pendiente del árbol (reglas + perfiles + documentos) | `default` | — | `t_10c7eb0b` | done |
 | T36 | Leaving as an admin: the seat hands over, and `adminUids` stops keeping ghosts | `default` | T29 | `t_83726d23` | done |
-| T37 | Salir siendo el creador: el grupo sigue vivo y nada se borra salvo su lista | `default` | T22 | `t_52d29660` | done |
-| T38 | El Registro del grupo: eventos sin duplicar datos, leídos según la config y quién mira | `default` | T10 | `t_8178b5e2` | blocked |
+| T37 | Salir siendo el creador: el grupo sigue vivo, y nada se borra salvo su lista de deseos | `default` | T36 | `t_52d29660` | done |
+| T38 | El Registro del grupo: eventos sin duplicar datos, leídos según la config y quién mira | `default` | T37 | `t_8178b5e2` | blocked · spec escrito |
 | T39 | Sorteo: lo ejecuta un admin, y repetirlo vive en la zona peligrosa con doble confirmación | `default` | T10 | `t_34c393ab` | blocked |
 | T40 | Sin sorteo no se ve ninguna lista; en todos-a-todos, todas | `default` | T39 | `t_6de5ecb1` | blocked |
 | T41 | Aplicar de verdad los ajustes que ya existen: regalos por persona y plaza libre | `default` | T10 | `t_7ff908a6` | blocked |
@@ -386,6 +386,35 @@ entrar el creador, el sucesor aparece como **ADMIN** con sus botones de admin. R
 **Lo que sigue sin existir:** el creador no puede salir. Ceder el *grupo* es una transferencia de
 propiedad, que este modelo (un solo `ownerUid`, sin sucesión) no tiene; si algún día se quiere,
 es esa la decisión que hay que tomar.
+
+### T37 — Salir siendo el creador (done · `t_52d29660`)
+
+El creador no podía salir, y no era una decisión de producto: con un solo `ownerUid`, fuera del grupo
+el puesto se quedaba sin casa (y el grupo sin nadie que lo cerrara, `firestore.rules` H4/H5/H8). Ahora
+sale como cualquiera, y el puesto no se va con él.
+
+- **`governs`**: manda el creador mientras está dentro y, si no está, los admins. Es lo que sustituye a
+  `isOwner` en las tres puertas que eran solo suyas (borrar el grupo, mover roles, retirar la
+  invitación). Sin eso, un grupo sin creador quedaba zombi. `isOwner` pasa a exigir pertenencia: un
+  ex-creador no lee el grupo, ni lo gobierna, ni lo borra.
+- **El relevo**: si no queda ningún admin, sale con un sucesor nombrado en el mismo batch (el miembro
+  más antiguo, o el que elija: elegir es opcional). La regla de salida permite al creador sentar a
+  **uno** en su lugar — los demás solo pueden perder puestos al irse, así que un miembro normal nunca
+  reparte sillones.
+- **Salir no borra nada**: la ficha de miembro se marca (`leftAt`) en vez de borrarse, y el acceso lo
+  decide `memberUids` (la intersección de siempre). Es lo que permitirá al Registro (T38) nombrar a
+  quien se fue sin duplicar el nombre. Vale también para la expulsión (`removedAt`), y volver a entrar
+  limpia la marca con el código vivo.
+- **Lo único que se va con él es su lista de deseos**, menos lo que ya tenga dinero encima: un deseo
+  `bought` se queda (un hecho no lo edita una salida), y sus reservas **no pagadas** se liberan para
+  que la cuota de los demás deje de contar a quien no está. El sorteo que lo nombraba queda invalidado.
+- `isMemberUid` exige pertenencia **actual**: no se puede escribir un deseo para quien se fue.
+
+**Verificado:** `npm run verify:rules` **66/66** (siete puertas nuevas: el creador sale; no puede salir
+dejando el grupo sin nadie al mando; el grupo es ilegible y no borrable para él; quien hereda gobierna y
+cierra el grupo; la ficha sobrevive marcada; no se puede marcar sin salir; el que se fue vuelve con el
+código), reglas **desplegadas** y build verde. `npm test` 52/52, `tsc` limpio. Las dos decisiones del
+dueño del 2026-12-12 quedan escritas en `docs/GROUP-HISTORY.md §2.1, §3.3 y §4`.
 
 ### T20 — Technical mode
 **Why:** the developer needs to see every group and its state to debug, without that panel being
@@ -660,3 +689,5 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-12 | El probe que costó menos de lo que parecía: antes de tocar nada comprobé con dos cuentas desechables qué hacía **hoy** un admin al salir (`adminUids` con un uid que ya no es miembro, contador bien). Sin ese dato habría "arreglado" algo que ya funcionaba y no habría visto el fantasma de `adminUids`. |
 | 2026-12-12 | **El relevo se replicó al árbol compartido.** El commit salió desde un worktree propio, así que el árbol de trabajo seguía con copias viejas de `firestore.rules`, `groupAdmin.ts`, `MembersTab.tsx`, los catálogos y el script de verificación: un `git add -A` desde ahí habría revertido el relevo sin que nadie lo notara. Ahora está replicado (ediciones dirigidas, sin tocar lo del otro agente), y en el árbol convive con su reescritura de `verify-rules.mjs` (modo emulador) y su renumeración del tablero. |
 | 2026-12-12 | **T28 + T30 commiteados: `70e405c`** (`feat(settings,cuenta): precios flexibles, resumen de reglas y panel de cuenta`). Se hizo por rutas, no con `git add -A`, porque el árbol era de dos: los ficheros que también tocaba la tarjeta en vuelo (`src/lib/wishes.ts`, `src/views/GroupView.tsx`, `src/views/group/WishesTab.tsx`, `src/lib/wishes.test.ts`, `firestore.rules`) se reconstruyeron desde HEAD con solo mis hunks y se metieron por el índice (`hash-object` + `update-index`), así que el árbol de trabajo no se tocó y su trabajo sigue exactamente donde estaba. Dos trampas por el camino, ambas ciertas: mi primer intento metió el `wishes.test.ts` del árbol (con un `needsEveryWishState` que solo existe en su `lib/wishes.ts` sin commitear) y el commit **no compilaba**; y el `git add -A` inicial, con `scripts/verify-rules.mjs` a +413 líneas suyas, habría metido su tarjeta entera. Verificación independiente del commit, no del árbol: worktree aparte con `node_modules` enlazado → `tsc` limpio y **67/67** (el árbol daba 74 porque incluía su test en vuelo). Queda para T35 lo suyo: las ramas B2/B4 de las reglas, `buyerUids`, el feed perezoso y el script. |
+| 2026-12-12 | **T37: el creador también sale, y salir no borra nada.** `isOwner` pasa a exigir pertenencia y entra `governs` (creador dentro, o admins si no está) en las tres puertas que eran suyas: sin eso, un grupo sin creador no se podía ni cerrar ni volver a nombrar admins. La ficha de miembro **se marca** (`leftAt`) en vez de borrarse —el acceso lo decide `memberUids`— y volver a entrar limpia la marca con el código vivo. Lo único que se va con él es su lista de deseos, salvo lo ya pagado; sus reservas sin pagar se liberan y el sorteo que lo nombraba queda invalidado: se ajusta el plan, no los hechos. `verify:rules` **66/66** con siete puertas nuevas, 52 tests, reglas desplegadas. |
+| 2026-12-12 | **Dos fallos propios que la verificación cazó antes de que llegaran a nadie.** El primero, de reglas: la rama de salida solo dejaba *perder* puestos de admin, así que el creador —que no está en `adminUids`— no podía sentar a nadie y su salida era imposible; ahora la excepción es suya y de a uno. El segundo, de guion: mis dos casos nuevos firmaban como el creador y el reencuentro se ejecutaba con la sesión equivocada, lo que hizo caer seis casos en cadena. Sin `verify:rules` corriendo contra el proyecto real, los dos habrían salido como "funciona" en la interfaz. |

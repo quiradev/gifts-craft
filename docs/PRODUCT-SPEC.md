@@ -127,6 +127,10 @@ tienda, precio.
 
 - `isSurprise: true` → creado por alguien **distinto** del destinatario (solo
   permitido en `flexible` o `free_ideas`). El destinatario no puede ver el documento.
+  La sorpresa la ve **todo el grupo menos él** (no solo quien le regala) y al destinatario
+  no le llega ni el deseo ni **cuánto se ha gastado el resto**: ni precio, ni importes, ni
+  quién la compró. Aunque haya escrito su lista, los demás pueden regalarle algo que no está
+  en ella, y solo ellos ven el presupuesto (decisión del 2026-12-12).
 - `createdByUid` distinto de `recipientUid` implica sorpresa; no se permiten deseos
   "normales" en nombre de otro.
 
@@ -234,23 +238,12 @@ no por ocultación en UI. Ver `docs/DATA-MODEL.md §4`.
 2. La salida es un batch: borra `members/{uid}`, quita **solo** ese uid de `memberUids`,
    resta uno a `memberCount` y limpia el `groupId` del propio perfil. Vuelve al inicio y el
    grupo desaparece de la lista.
-3. **El creador también sale.** Su uid se queda en `ownerUid` como fundador histórico — si vuelve a
-   entrar, vuelve a ser quien dice el campo — pero fuera del grupo no lee, no gobierna ni puede
-   borrarlo. Al irse deja el puesto a otro miembro en el mismo batch (el más antiguo por defecto, o el
-   que elija: elegir es opcional); la autoridad pasa a los admins mientras no haya creador dentro, para
-   que el grupo siga pudiéndose renombrar, expulsar y cerrar. La única salida que no se ofrece es la de
-   un creador que esté **solo**: el grupo quedaría vacío y sin nadie que lo limpie, así que la interfaz
-   le ofrece borrarlo.
+3. El **creador no puede salir** (no hay sucesión: un grupo sin dueño no es un estado del
+   modelo); su camino es borrar el grupo desde la pestaña de reglas, y la interfaz se lo dice.
 4. **Si el que se va es un admin**, su puesto no se pierde: sale de `adminUids` con él y, si era
    el último admin nombrado, pasa al miembro más antiguo que no sea el creador (su ficha queda en
    `admin`). La confirmación lo dice antes de salir: "«Nombre» pasa a ser admin al salirte.".
 5. Se puede volver cuando se quiera con el código o el enlace de invitación.
-Nada de esto borra: la ficha de miembro se marca (`leftAt`, o `removedAt` al ser expulsado) y sigue
-en su sitio como registro de quién pasó por el grupo; el acceso se decide por `memberUids`. Lo único
-que se va con quien sale es **su lista de deseos**, salvo lo ya pagado: un deseo comprado se queda
-(el dinero es un hecho) y sus reservas sin pagar se liberan, para que la cuota de los demás deje de
-contar a quien no está. El sorteo que lo nombraba queda invalidado.
-
 ✅ Las reglas impiden sacar a nadie en el flujo de salida (`memberUids` solo puede perder al que
 escribe) y, en el de expulsión, solo permiten que salga **exactamente un uid** distinto del
 creador y de quien escribe: los contadores no se pueden tocar sin borrar la ficha.

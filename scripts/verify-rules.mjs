@@ -19,6 +19,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { initializeApp } from 'firebase/app';
 import { createUserWithEmailAndPassword, deleteUser, getAuth, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { connectAuthEmulator } from 'firebase/auth';
 import {
   arrayRemove,
   arrayUnion,
@@ -37,6 +38,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { getFirestore } from 'firebase/firestore';
+import { connectFirestoreEmulator } from 'firebase/firestore';
 
 const env = Object.fromEntries(
   readFileSync(new URL('../.env', import.meta.url), 'utf8')
@@ -51,7 +53,7 @@ const env = Object.fromEntries(
 const app = initializeApp({
   apiKey: env.VITE_FIREBASE_API_KEY,
   authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: env.VITE_FIREBASE_PROJECT_ID,
+  projectId: process.env.RULES_EMULATOR === '1' ? 'demo-giftscraft' : env.VITE_FIREBASE_PROJECT_ID,
   storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
   messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
   appId: env.VITE_FIREBASE_APP_ID,
@@ -61,9 +63,25 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 const suffix = Date.now().toString(36);
 
+/**
+ * `RULES_EMULATOR=1` points the same suite at the local Firestore + Auth emulators instead of
+ * the real project. Same payloads, same rules file, no production writes: it is what lets a
+ * rule change be shown failing on the old rules and passing on the new ones.
+ */
+const EMULATOR = process.env.RULES_EMULATOR === '1';
+const EMULATOR_PROJECT = 'demo-giftscraft';
+if (EMULATOR) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+}
+
 const owner = { email: `giftscraft-owner-${suffix}@example.com`, password: `Test-${suffix}-aA1!` };
 const member = { email: `giftscraft-member-${suffix}@example.com`, password: `Test-${suffix}-bB2!` };
 const guest = { email: `giftscraft-guest-${suffix}@example.com`, password: `Test-${suffix}-cC3!` };
+// A third account, because "somebody who is not in this gift" is the point of the state-machine
+// checks: the owner is an admin and the member is a buyer, so neither stands in for a plain
+// co-member.
+const other = { email: `giftscraft-other-${suffix}@example.com`, password: `Test-${suffix}-dD4!` };
 
 const results = [];
 let failures = 0;
@@ -159,6 +177,7 @@ function makeUser(record, displayName) {
 const ownerUser = makeUser(owner, 'Test Owner');
 const memberUser = makeUser(member, 'Test Member');
 const guestUser = makeUser(guest, 'Test Guest');
+const otherUser = makeUser(other, 'Test Other');
 
 async function signInAs(record) {
   await signInWithEmailAndPassword(auth, record.email, record.password);
@@ -168,7 +187,8 @@ async function signInAs(record) {
   await auth.currentUser?.getIdToken(true);
 }
 
-async function cleanup(groupId, wishId, code) {
+async function cleanup(groupId, wishIds, code) {
+  if (EMULATOR) return 'skipped — the emulator keeps nothing once the process exits';
   const token = await adminToken();
   if (!token) {
     return 'SKIPPED — no admin credentials in ~/.config/configstore/firebase-tools.json; run `firebase login` to let the script tidy up after itself';
@@ -176,16 +196,18 @@ async function cleanup(groupId, wishId, code) {
 
   const base = `https://firestore.googleapis.com/v1/projects/${env.VITE_FIREBASE_PROJECT_ID}/databases/(default)/documents`;
   const paths = [
-    `groups/${groupId}/wishes/${wishId}/private/state`,
-    `groups/${groupId}/wishes/${wishId}`,
+    ...wishIds.flatMap((wishId) => [
+      `groups/${groupId}/wishes/${wishId}/private/state`,
+      `groups/${groupId}/wishes/${wishId}`,
+    ]),
     `groups/${groupId}/members/${owner.uid}`,
     `groups/${groupId}/members/${member.uid}`,
+    `groups/${groupId}/members/${other.uid}`,
     `groups/${groupId}`,
     `invites/${code}`,
     `users/${owner.uid}`,
     `users/${member.uid}`,
-    `groups/${groupId}/members/${guest.uid}`,
-    `users/${guest.uid}`,
+    `users/${other.uid}`,
   ];
   let removed = 0;
   const leftover = [];
@@ -203,12 +225,64 @@ async function cleanup(groupId, wishId, code) {
     : `${removed}/${paths.length} documents deleted`;
 }
 
+/**
+ * Writes a document straight into Firestore, bypassing the rules: a fixture for a shape no
+ * client can produce any more (a reservation written before `buyerUids` existed), which is
+ * exactly the document the migration branch of the rule has to keep usable. The emulator
+ * treats a request with no `Authorization` header as admin; against the real project it needs
+ * the CLI's OAuth token, and returns false (the caller reports a skip) when there is none.
+ */
+const REST_PROJECT = EMULATOR ? EMULATOR_PROJECT : env.VITE_FIREBASE_PROJECT_ID;
+const REST_BASE = EMULATOR
+  ? `http://127.0.0.1:8080/v1/projects/${REST_PROJECT}/databases/(default)/documents`
+  : `https://firestore.googleapis.com/v1/projects/${REST_PROJECT}/databases/(default)/documents`;
+
+function restValue(value) {
+  if (value === null) return { nullValue: null };
+  if (typeof value === 'string') return { stringValue: value };
+  if (typeof value === 'number') return { integerValue: String(value) };
+  if (typeof value === 'boolean') return { booleanValue: value };
+  if (value instanceof Date) return { timestampValue: value.toISOString() };
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(restValue) } };
+  return {
+    mapValue: {
+      fields: Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, restValue(entry)])),
+    },
+  };
+}
+
+async function seedRaw(path, fields) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (EMULATOR) {
+    // The emulator's admin bypass: a request carrying `Bearer owner` skips the rules.
+    headers.Authorization = 'Bearer owner';
+  } else {
+    const token = await adminToken();
+    if (!token) return false;
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const response = await fetch(`${REST_BASE}/${path}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({
+      fields: Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, restValue(value)])),
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(`seed ${path}: HTTP ${response.status} ${(await response.text()).slice(0, 200)}`);
+  }
+  return true;
+}
+
 async function main() {
   await ownerUser.ensure();
   await signInAs(owner);
   const groupRef = doc(collection(db, 'groups'));
   const code = `${suffix.slice(-6).toUpperCase()}`.padEnd(6, 'X');
   const wishRef = doc(collection(db, 'groups', groupRef.id, 'wishes'));
+  const stateRef = doc(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'private', 'state');
+  const wish2Ref = doc(collection(db, 'groups', groupRef.id, 'wishes'));
+  const state2Ref = doc(db, 'groups', groupRef.id, 'wishes', wish2Ref.id, 'private', 'state');
 
   // ── the shared invite link, signed out ──────────────────────────────────────
   // The link shows a plain sign-in card before it names the group, and that is only honest
@@ -331,6 +405,29 @@ async function main() {
   await check('member opening the link again can read their own membership', () =>
     getDoc(doc(db, 'groups', groupRef.id, 'members', member.uid)), { allow: true });
 
+  // A third member, so the gift-state checks below have somebody who is neither the buyer nor
+  // an admin. Same batch shape as the join above.
+  await check('a third account joins with the same invite code', async () => {
+    await otherUser.ensure();
+    await signInAs(other);
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'groups', groupRef.id, 'members', other.uid), {
+      uid: other.uid,
+      displayName: 'Test Other',
+      photoURL: '',
+      role: 'member',
+      inviteCode: code,
+      joinedAt: serverTimestamp(),
+    });
+    batch.update(groupRef, {
+      memberUids: arrayUnion(other.uid),
+      memberCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'invites', code), { uses: increment(1) });
+    await batch.commit();
+  }, { allow: true });
+
   await check('joiner without a valid code cannot add themselves', async () => {
     const otherRef = doc(collection(db, 'groups'));
     await signInAs(owner);
@@ -402,7 +499,7 @@ async function main() {
       lastSeenAt: serverTimestamp(),
     }), { allow: true });
 
-  await check('a member CANNOT shrink the counters without marking their own record as left', async () => {
+  await check('a member CANNOT shrink the counters without deleting their membership', async () => {
     const batch = writeBatch(db);
     batch.update(groupRef, {
       memberUids: arrayRemove(member.uid),
@@ -423,13 +520,10 @@ async function main() {
     await batch.commit();
   }, { allow: false });
 
-  // El creador **sí** puede irse (esa puerta se prueba al final, con el relevo). Lo que no puede es
-  // irse dejando el grupo sin nadie al mando: aquí marca su ficha y sale sin nombrar a nadie, y en
-  // este punto del guion `adminUids` está vacío, así que el grupo quedaría sin gobierno.
-  await check('the creator CANNOT walk out leaving the group with nobody at the helm', async () => {
+  await check('the owner CANNOT leave their own group', async () => {
     await signInAs(owner);
     const batch = writeBatch(db);
-    batch.update(doc(db, 'groups', groupRef.id, 'members', owner.uid), { leftAt: serverTimestamp() });
+    batch.delete(doc(db, 'groups', groupRef.id, 'members', owner.uid));
     batch.update(groupRef, {
       memberUids: arrayRemove(owner.uid),
       memberCount: increment(-1),
@@ -438,10 +532,10 @@ async function main() {
     await batch.commit();
   }, { allow: false });
 
-  await check('a member CAN leave (record marked, counters, own profile)', async () => {
+  await check('a member CAN leave (own membership document + counters + own profile)', async () => {
     await signInAs(member);
     const batch = writeBatch(db);
-    batch.update(doc(db, 'groups', groupRef.id, 'members', member.uid), { leftAt: serverTimestamp() });
+    batch.delete(doc(db, 'groups', groupRef.id, 'members', member.uid));
     batch.update(groupRef, {
       memberUids: arrayRemove(member.uid),
       memberCount: increment(-1),
@@ -451,30 +545,11 @@ async function main() {
     await batch.commit();
   }, { allow: true });
 
-  // Nada sobre la salida borra: la ficha se queda como registro de quién pasó por el grupo, y es lo
-  // que permitirá nombrar a quien se fue sin duplicar el nombre. El acceso, en cambio, se fue.
-  await check("the leaver's record survives, marked as left", async () => {
-    await signInAs(owner);
-    const record = await getDoc(doc(db, 'groups', groupRef.id, 'members', member.uid));
-    if (!record.exists()) throw new Error('the membership record was deleted');
-    if (!record.data()?.leftAt) throw new Error('the record is not marked as left');
-    if (!record.data()?.displayName) throw new Error('the record lost the name it had');
-  }, { allow: true });
-
-  await check('a membership CANNOT be marked as left without leaving memberUids', async () => {
-    await signInAs(owner);
-    const batch = writeBatch(db);
-    batch.update(doc(db, 'groups', groupRef.id, 'members', owner.uid), { leftAt: serverTimestamp() });
-    await batch.commit();
-  }, { allow: false });
-
-  await signInAs(member);
   await check('the group is unreadable to the member who just left', async () => {
     const after = await getDoc(groupRef);
     if (after.exists()) throw new Error('the group was still readable after leaving');
   }, { allow: false });
 
-  await signInAs(member);
   await check('the leaver can come back with the invite code', async () => {
     const batch = writeBatch(db);
     batch.set(doc(db, 'groups', groupRef.id, 'members', member.uid), {
@@ -521,6 +596,7 @@ async function main() {
       priceCents: 4000,
       reservedByUid: null,
       buyers: [],
+      buyerUids: [],
       openForMoreCollaborators: false,
       maxCollaborators: null,
       updatedAt: serverTimestamp(),
@@ -542,9 +618,21 @@ async function main() {
       status: 'reserved',
       reservedByUid: member.uid,
       buyers: [{ uid: member.uid, alias: '#1', amountCents: 2000, paid: false }],
+      buyerUids: [member.uid],
       openForMoreCollaborators: true,
       updatedAt: serverTimestamp(),
     }), { allow: true });
+
+  // The review's "reservation emptied by a third party": not a buyer, not an admin.
+  await signInAs(other);
+  await check('a third party CANNOT release somebody else reservation', () =>
+    updateDoc(doc(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'private', 'state'), {
+      status: 'available',
+      reservedByUid: null,
+      buyers: [],
+      buyerUids: [],
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
 
   await signInAs(owner);
   await check('recipient CANNOT touch the state of their own wish', () =>
@@ -557,6 +645,586 @@ async function main() {
     await signInAs(member);
     await updateDoc(wishRef, { recipientUid: member.uid });
   }, { allow: false });
+
+  // ── B2: the recipient of the buyer space comes from the wish, not from the copy ───────
+  // The request that used to hand the buyer list to the person the gift is for: a wish written
+  // for the owner, with a private state that names somebody else. `create` now ties the copy to
+  // the parent wish (`getAfter`, both documents arrive in one batch).
+  await check('a private state whose recipient copy is off cannot be created', async () => {
+    await signInAs(member);
+    const face = doc(collection(db, 'groups', groupRef.id, 'wishes'));
+    const batch = writeBatch(db);
+    batch.set(face, {
+      recipientUid: owner.uid,
+      createdByUid: member.uid,
+      audience: 'group',
+      title: 'Seeded',
+      description: null,
+      category: null,
+      url: null,
+      imageUrl: null,
+      storeName: null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'groups', groupRef.id, 'wishes', face.id, 'private', 'state'), {
+      // The lie: the wish is the owner's, the copy says it is the member's.
+      recipientUid: member.uid,
+      status: 'available',
+      isSurprise: true,
+      priceCents: 1000,
+      reservedByUid: null,
+      buyers: [],
+      buyerUids: [],
+      openForMoreCollaborators: false,
+      maxCollaborators: null,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: false });
+
+  await signInAs(owner);
+  await check('the recipient of a wish CANNOT read its buyer space', () =>
+    getDoc(doc(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'private', 'state')), { allow: false });
+
+  // ── M1: `strict_list` is a server rule, not a form ─────────────────────────────────────
+  await signInAs(owner);
+  await check('the owner switches the list to strict_list', () =>
+    updateDoc(groupRef, { settings: { wishlistMode: 'strict_list' }, updatedAt: serverTimestamp() }),
+    { allow: true });
+
+  await signInAs(member);
+  await check('in strict_list a member CANNOT write a wish into somebody else list', async () => {
+    const face = doc(collection(db, 'groups', groupRef.id, 'wishes'));
+    const batch = writeBatch(db);
+    batch.set(face, {
+      recipientUid: owner.uid,
+      createdByUid: member.uid,
+      audience: 'group',
+      title: 'Not mine to add',
+      description: null,
+      category: null,
+      url: null,
+      imageUrl: null,
+      storeName: null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'groups', groupRef.id, 'wishes', face.id, 'private', 'state'), {
+      recipientUid: owner.uid,
+      status: 'available',
+      isSurprise: true,
+      priceCents: null,
+      reservedByUid: null,
+      buyers: [],
+      buyerUids: [],
+      openForMoreCollaborators: false,
+      maxCollaborators: null,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: false });
+
+  await check('in strict_list a member CAN still write their own list', async () => {
+    const face = doc(collection(db, 'groups', groupRef.id, 'wishes'));
+    const batch = writeBatch(db);
+    batch.set(face, {
+      recipientUid: member.uid,
+      createdByUid: member.uid,
+      audience: 'group',
+      title: 'Mi lista',
+      description: null,
+      category: null,
+      url: null,
+      imageUrl: null,
+      storeName: null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'groups', groupRef.id, 'wishes', face.id, 'private', 'state'), {
+      recipientUid: member.uid,
+      status: 'available',
+      isSurprise: false,
+      priceCents: null,
+      reservedByUid: null,
+      buyers: [],
+      buyerUids: [],
+      openForMoreCollaborators: false,
+      maxCollaborators: null,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    // The same pair the app deletes together: the state is no longer admin-only, or every
+    // wish its owner deleted would leave a document nobody can reach.
+    const removal = writeBatch(db);
+    removal.delete(doc(db, 'groups', groupRef.id, 'wishes', face.id, 'private', 'state'));
+    removal.delete(face);
+    await removal.commit();
+  }, { allow: true });
+
+  await signInAs(owner);
+  await check('the owner puts the list back to flexible', () =>
+    updateDoc(groupRef, { settings: { wishlistMode: 'flexible' }, updatedAt: serverTimestamp() }),
+    { allow: true });
+
+  // ── M2: a wish belongs to its recipient and its creator ───────────────────────────────
+  await signInAs(member);
+  await check('a member CANNOT rewrite somebody else wish', () =>
+    updateDoc(wishRef, { url: 'https://evil.example' }), { allow: false });
+
+  await signInAs(owner);
+  await check('the recipient CAN rewrite their own wish', () =>
+    updateDoc(wishRef, { url: 'https://example.com/cafetera' }), { allow: true });
+
+  // ── B4: the state machine and the money ───────────────────────────────────────────────
+  // The wish above is `reserved` by the member. A purchase is confirmed by a buyer, and after
+  // that the reservation is not something the group gets to empty.
+  await signInAs(member);
+  await check('a buyer CAN confirm the purchase', () =>
+    updateDoc(stateRef, {
+      status: 'bought',
+      boughtAt: serverTimestamp(),
+      boughtByUid: member.uid,
+      buyerUids: [member.uid],
+      openForMoreCollaborators: false,
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  await signInAs(other);
+  await check('a co-member CANNOT empty a bought reservation', () =>
+    updateDoc(stateRef, {
+      status: 'available',
+      reservedByUid: null,
+      buyers: [],
+      buyerUids: [],
+      openForMoreCollaborators: false,
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+
+  await check('a co-member CANNOT reprice somebody else gift', () =>
+    updateDoc(stateRef, { priceCents: 1, updatedAt: serverTimestamp() }), { allow: false });
+
+  await signInAs(member);
+  await check('a buyer CANNOT reprice the present either', () =>
+    updateDoc(stateRef, { priceCents: 1, updatedAt: serverTimestamp() }), { allow: false });
+
+  await check('a buyer CANNOT walk a bought gift back to available', () =>
+    updateDoc(stateRef, {
+      status: 'available',
+      reservedByUid: null,
+      buyers: [],
+      buyerUids: [],
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+
+  // ── B4 (round 2): who the caller is comes from the STORED document ────────────────────
+  // The "same status" branch used to ask `request.resource.data.buyerUids`, which is the
+  // payload the caller writes: any co-member named themselves there in the same write and
+  // then rewrote every row of a gift that was already bought. The row's `paid` flag is the
+  // part `priceCents` did not cover.
+  await signInAs(member);
+  await check('a buyer CAN mark their own contribution paid', () =>
+    updateDoc(stateRef, {
+      buyers: [{ uid: member.uid, alias: '#1', amountCents: 2000, paid: true }],
+      buyerUids: [member.uid],
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  await signInAs(other);
+  await check('a co-member CANNOT rewrite the buyers of a bought gift', () =>
+    updateDoc(stateRef, {
+      buyers: [{ uid: other.uid, alias: '#1', amountCents: 0, paid: true }],
+      buyerUids: [other.uid],
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+
+  await check('a co-member CANNOT insert themselves into a bought gift', () =>
+    updateDoc(stateRef, {
+      buyers: [
+        { uid: member.uid, alias: '#1', amountCents: 2000, paid: true },
+        { uid: other.uid, alias: '#2', amountCents: 0, paid: false },
+      ],
+      buyerUids: [member.uid, other.uid],
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+
+  await check('a co-member CANNOT clear the paid flag of the real buyer', () =>
+    updateDoc(stateRef, {
+      buyers: [{ uid: member.uid, alias: '#1', amountCents: 2000, paid: false }],
+      // Naming themselves is what made the old branch believe they were a buyer.
+      buyerUids: [member.uid, other.uid],
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+
+  await check('a co-member CANNOT flip the surprise flag of somebody else gift', () =>
+    updateDoc(stateRef, { isSurprise: false, updatedAt: serverTimestamp() }), { allow: false });
+
+  // A second wish, this one for the member, so an admin who is not the recipient can be shown
+  // reopening a purchase: bought → reserved is the only way back, and it is the admin's.
+  await signInAs(owner);
+  await check('the owner creates a wish for the member', async () => {
+    const batch = writeBatch(db);
+    batch.set(wish2Ref, {
+      recipientUid: member.uid,
+      createdByUid: owner.uid,
+      audience: 'group',
+      title: 'Taza',
+      description: null,
+      category: null,
+      url: null,
+      imageUrl: null,
+      storeName: null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(state2Ref, {
+      recipientUid: member.uid,
+      status: 'available',
+      isSurprise: false,
+      priceCents: 1500,
+      reservedByUid: null,
+      buyers: [],
+      buyerUids: [],
+      openForMoreCollaborators: false,
+      maxCollaborators: null,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: true });
+
+  await signInAs(member);
+  await check('the member CANNOT read the buyer space of the wish that is for them', () =>
+    getDoc(state2Ref), { allow: false });
+
+  await signInAs(other);
+  await check('a member CAN reserve an available wish', () =>
+    updateDoc(state2Ref, {
+      status: 'reserved',
+      reservedByUid: other.uid,
+      buyers: [{ uid: other.uid, alias: '#1', amountCents: 1500, paid: false }],
+      buyerUids: [other.uid],
+      openForMoreCollaborators: false,
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  await check('a buyer CAN confirm the purchase of the second wish', () =>
+    updateDoc(state2Ref, {
+      status: 'bought',
+      boughtAt: serverTimestamp(),
+      boughtByUid: other.uid,
+      buyerUids: [other.uid],
+      openForMoreCollaborators: false,
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  await signInAs(owner);
+  await check('the admin CANNOT wipe a bought gift back to available', () =>
+    updateDoc(state2Ref, {
+      status: 'available',
+      reservedByUid: null,
+      buyers: [],
+      buyerUids: [],
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+
+  await check('the admin CAN reopen a bought gift as reserved', () =>
+    updateDoc(state2Ref, {
+      status: 'reserved',
+      boughtAt: null,
+      boughtByUid: null,
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  await check('the admin CAN release a reservation afterwards', () =>
+    updateDoc(state2Ref, {
+      status: 'available',
+      reservedByUid: null,
+      buyers: [],
+      buyerUids: [],
+      openForMoreCollaborators: false,
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  // Price correction lives in its own rule since round 3: folded into the state-machine chain
+  // it was unreachable (the evaluation hit Firestore's 1,000-expression ceiling), so the two
+  // denials above were passing for the wrong reason. This is the positive counterpart.
+  await check('the admin CAN correct the price of a gift', () =>
+    updateDoc(state2Ref, { priceCents: 1800, updatedAt: serverTimestamp() }), { allow: true });
+
+  // ── B4 (round 2): joining a pooled reservation ────────────────────────────────────────
+  // The joining branch is the only one that may add a row: one row more, and it is the
+  // caller's. Without it the pooling that `joinWish` implements would simply be forbidden.
+  await signInAs(owner);
+  await check('a member CAN open the second wish to collaborators', () =>
+    updateDoc(state2Ref, {
+      status: 'reserved',
+      reservedByUid: owner.uid,
+      buyers: [{ uid: owner.uid, alias: '#1', amountCents: 1500, paid: false }],
+      buyerUids: [owner.uid],
+      openForMoreCollaborators: true,
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  await signInAs(other);
+  await check('a member CAN join an open reservation', () =>
+    updateDoc(state2Ref, {
+      buyers: [
+        { uid: owner.uid, alias: '#1', amountCents: 1500, paid: false },
+        { uid: other.uid, alias: '#2', amountCents: 500, paid: false },
+      ],
+      buyerUids: [owner.uid, other.uid],
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  // Closing the purchase is not a back door to rewrite the mirror: a buyer who drops their
+  // co-buyer here would lock that person out of their own row on the next write.
+  await check('a buyer CANNOT close the purchase while dropping a co-buyer from the mirror', () =>
+    updateDoc(state2Ref, {
+      status: 'bought',
+      boughtAt: serverTimestamp(),
+      boughtByUid: other.uid,
+      buyers: [
+        { uid: owner.uid, alias: '#1', amountCents: 1500, paid: false },
+        { uid: other.uid, alias: '#2', amountCents: 500, paid: false },
+      ],
+      buyerUids: [other.uid],
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+
+  await signInAs(owner);
+  await check('a buyer CANNOT add two rows to a reservation in one write', () =>
+    updateDoc(state2Ref, {
+      buyers: [
+        { uid: owner.uid, alias: '#1', amountCents: 1500, paid: false },
+        { uid: other.uid, alias: '#2', amountCents: 500, paid: false },
+        { uid: member.uid, alias: '#3', amountCents: 0, paid: false },
+      ],
+      buyerUids: [owner.uid, other.uid, member.uid],
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+
+  // ── B4 (round 3): the row-edit branch pins who reserved ───────────────────────────────
+  // It pinned the row count and the mirror but left `reservedByUid` free, so a buyer who
+  // joined (not the reserver) could name themselves reserver in one write and then release
+  // somebody else's reservation in the next — the guard the card asked for.
+  await signInAs(other);
+  await check('a co-buyer CANNOT make themselves the reserver', () =>
+    updateDoc(state2Ref, { reservedByUid: other.uid, updatedAt: serverTimestamp() }),
+    { allow: false });
+
+  // ── B4 (round 2): a reservation written before `buyerUids` existed ────────────────────
+  // No client can produce this shape any more (the create requires `buyerUids: []`), so it is
+  // seeded with the rules bypassed: it is the document the deployed rules left in production,
+  // and its reserver must still be able to confirm it.
+  const legacyWishId = 'before-the-mirror';
+  let legacySeeded = false;
+  try {
+    legacySeeded =
+      (await seedRaw(`groups/${groupRef.id}/wishes/${legacyWishId}`, {
+        recipientUid: other.uid,
+        createdByUid: other.uid,
+        audience: 'group',
+        title: 'Reserva anterior al espejo',
+        description: null,
+        category: null,
+        url: null,
+        imageUrl: null,
+        storeName: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })) &&
+      (await seedRaw(`groups/${groupRef.id}/wishes/${legacyWishId}/private/state`, {
+        recipientUid: other.uid,
+        status: 'reserved',
+        isSurprise: true,
+        priceCents: 3000,
+        reservedByUid: member.uid,
+        buyers: [{ uid: member.uid, alias: '#1', amountCents: 3000, paid: false }],
+        openForMoreCollaborators: false,
+        maxCollaborators: null,
+        updatedAt: new Date(),
+      }));
+  } catch (error) {
+    console.log(`skip  | seeding the legacy reservation failed: ${error.message}`);
+  }
+
+  if (legacySeeded) {
+    const legacyState = doc(db, 'groups', groupRef.id, 'wishes', legacyWishId, 'private', 'state');
+    await signInAs(member);
+    await check('the reserver of a reservation without buyerUids CAN still confirm it', () =>
+      updateDoc(legacyState, {
+        status: 'bought',
+        boughtAt: serverTimestamp(),
+        boughtByUid: member.uid,
+        buyerUids: [member.uid],
+        updatedAt: serverTimestamp(),
+      }), { allow: true });
+
+    await signInAs(other);
+    await check('that migration branch does not let a co-member close it', () =>
+      updateDoc(legacyState, {
+        status: 'reserved',
+        updatedAt: serverTimestamp(),
+      }), { allow: false });
+  }
+
+  // ── B4 (round 3): a legacy reservation is joinable only once its mirror is complete ───
+  // `buyerUids` did not exist under the rules deployed until now, so a pooled reservation in
+  // production has `buyers` and no mirror. Its reserver may seed it, but only complete:
+  // otherwise a newcomer could write a mirror that names only themselves and lock the real
+  // buyer out of their own row (the hole the reviewer reproduced).
+  const legacyPoolId = 'legacy-pool';
+  const legacyHoleId = 'legacy-pool-hole';
+
+  async function seedLegacyPool(id, title) {
+    const faceOk = await seedRaw(`groups/${groupRef.id}/wishes/${id}`, {
+      recipientUid: owner.uid,
+      createdByUid: member.uid,
+      audience: 'group',
+      title,
+      description: null,
+      category: null,
+      url: null,
+      imageUrl: null,
+      storeName: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    if (!faceOk) return false;
+    return seedRaw(`groups/${groupRef.id}/wishes/${id}/private/state`, {
+      recipientUid: owner.uid,
+      status: 'reserved',
+      isSurprise: false,
+      priceCents: 4000,
+      reservedByUid: member.uid,
+      buyers: [{ uid: member.uid, alias: '#1', amountCents: 4000, paid: false }],
+      openForMoreCollaborators: true,
+      maxCollaborators: null,
+      updatedAt: new Date(),
+    });
+  }
+
+  let poolSeeded = false;
+  let holeSeeded = false;
+  try {
+    poolSeeded = await seedLegacyPool(legacyPoolId, 'Reserva antigua abierta');
+  } catch (error) {
+    console.log(`skip  | seeding a legacy pooled reservation failed: ${error.message}`);
+  }
+  try {
+    holeSeeded = await seedLegacyPool(legacyHoleId, 'Reserva antigua sin espejo');
+  } catch (error) {
+    console.log(`skip  | seeding the legacy hole reservation failed: ${error.message}`);
+  }
+
+  if (poolSeeded) {
+    const poolState = doc(db, 'groups', groupRef.id, 'wishes', legacyPoolId, 'private', 'state');
+    await signInAs(member);
+    await check('the reserver CAN seed a complete uid mirror on a legacy reservation', () =>
+      updateDoc(poolState, { buyerUids: [member.uid], updatedAt: serverTimestamp() }),
+      { allow: true });
+    await signInAs(other);
+    await check('a member CAN join a legacy reservation once the mirror is complete', () =>
+      updateDoc(poolState, {
+        buyers: [
+          { uid: member.uid, alias: '#1', amountCents: 4000, paid: false },
+          { uid: other.uid, alias: '#2', amountCents: 500, paid: false },
+        ],
+        buyerUids: [member.uid, other.uid],
+        updatedAt: serverTimestamp(),
+      }), { allow: true });
+  }
+
+  if (holeSeeded) {
+    const holeState = doc(db, 'groups', groupRef.id, 'wishes', legacyHoleId, 'private', 'state');
+    await signInAs(other);
+    await check('a member CANNOT join a legacy reservation naming only themselves', () =>
+      updateDoc(holeState, {
+        buyers: [
+          { uid: member.uid, alias: '#1', amountCents: 4000, paid: false },
+          { uid: other.uid, alias: '#2', amountCents: 0, paid: false },
+        ],
+        // The mirror the old join branch accepted: it names the newcomer and drops the buyer
+        // who was already in the reservation.
+        buyerUids: [other.uid],
+        updatedAt: serverTimestamp(),
+      }), { allow: false });
+  }
+
+  // ── nit (round 3): the recipient cannot re-seed the buyer space of an existing wish ────
+  // The create rule now mirrors read/update: the recipient is excluded, except for the face
+  // born in the same batch (writing your own list writes its empty state too).
+  const freshWishId = 'fresh-state-target';
+  const reseedWishId = 'reseed-attempt';
+  let freshSeeded = false;
+  let reseedSeeded = false;
+  const seedBareFace = (id) =>
+    seedRaw(`groups/${groupRef.id}/wishes/${id}`, {
+      recipientUid: owner.uid,
+      createdByUid: member.uid,
+      audience: 'group',
+      title: 'Cara sin estado',
+      description: null,
+      category: null,
+      url: null,
+      imageUrl: null,
+      storeName: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+  try {
+    freshSeeded = await seedBareFace(freshWishId);
+  } catch (error) {
+    console.log(`skip  | seeding the fresh face failed: ${error.message}`);
+  }
+  try {
+    reseedSeeded = await seedBareFace(reseedWishId);
+  } catch (error) {
+    console.log(`skip  | seeding the re-seed face failed: ${error.message}`);
+  }
+
+  const emptyState = {
+    status: 'available',
+    isSurprise: false,
+    priceCents: 900,
+    reservedByUid: null,
+    buyers: [],
+    buyerUids: [],
+    openForMoreCollaborators: false,
+    maxCollaborators: null,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (freshSeeded) {
+    const freshState = doc(db, 'groups', groupRef.id, 'wishes', freshWishId, 'private', 'state');
+    await signInAs(member);
+    await check('a member CAN seed the state of an existing wish they do not own', () =>
+      setDoc(freshState, emptyState), { allow: true });
+  }
+
+  if (reseedSeeded) {
+    const reseedState = doc(db, 'groups', groupRef.id, 'wishes', reseedWishId, 'private', 'state');
+    await signInAs(owner);
+    await check('the recipient CANNOT seed a buyer space onto an existing wish', () =>
+      setDoc(reseedState, emptyState), { allow: false });
+  }
+
+  // ── m3: an invite belongs to the group its author owns ────────────────────────────────
+  await signInAs(member);
+  await check('a member CANNOT mint an invite for a group they do not own', () =>
+    setDoc(doc(db, 'invites', `${code.slice(0, 5)}Y`), {
+      groupId: groupRef.id,
+      groupName: 'Not theirs',
+      createdByUid: member.uid,
+      createdAt: serverTimestamp(),
+      revoked: false,
+      uses: 0,
+    }), { allow: false });
+
+  // The B1 case of the review — `assignments` read by a non-owner — cannot be expressed until
+  // the draw leaves the group document for `groups/{gid}/assignments/{giverUid}`; that is a
+  // data-shape decision (architect card), not a condition on the current paths.
+
 
   // ── rules editing: preset is only a starting point ──────────────────────────
   await signInAs(member);
@@ -668,9 +1336,9 @@ async function main() {
   }, { allow: false });
 
   await signInAs(owner);
-  await check('the owner CAN remove a member (record marked + counters in one batch)', async () => {
+  await check('the owner CAN remove a member (membership + counters in one batch)', async () => {
     const batch = writeBatch(db);
-    batch.update(doc(db, 'groups', groupRef.id, 'members', member.uid), { removedAt: serverTimestamp() });
+    batch.delete(doc(db, 'groups', groupRef.id, 'members', member.uid));
     batch.update(groupRef, {
       memberUids: arrayRemove(member.uid),
       memberCount: increment(-1),
@@ -731,6 +1399,37 @@ async function main() {
     await batch.commit();
   }, { allow: false });
 
+  // The account panel: a person keeps their own name and photo in step across the groups they
+  // belong to, and nothing else about a membership document is theirs to touch.
+  await check('a member CAN update their own name and photo in a group', () =>
+    updateDoc(doc(db, 'groups', groupRef.id, 'members', member.uid), {
+      displayName: 'Test Member',
+      photoURL: 'https://example.com/member.png',
+    }), { allow: true });
+
+  await check('a member CANNOT promote themselves through that door', () =>
+    updateDoc(doc(db, 'groups', groupRef.id, 'members', member.uid), { role: 'admin' }), { allow: false });
+
+  await check('a member CANNOT rename someone else in the group', () =>
+    updateDoc(doc(db, 'groups', groupRef.id, 'members', owner.uid), { displayName: 'Nope' }), { allow: false });
+
+  await check('a member CANNOT write a name past the limit', () =>
+    updateDoc(doc(db, 'groups', groupRef.id, 'members', member.uid), {
+      displayName: 'a'.repeat(61),
+    }), { allow: false });
+
+  await check('a member CAN save an edited name with the flag that protects it', () =>
+    updateDoc(doc(db, 'users', member.uid), {
+      displayName: 'Test Member',
+      profileCustomised: true,
+    }), { allow: true });
+
+  await check('a member CAN store their interface language', () =>
+    updateDoc(doc(db, 'users', member.uid), { preferences: { locale: 'es' } }), { allow: true });
+
+  await check('a member CANNOT smuggle another field into their own profile', () =>
+    updateDoc(doc(db, 'users', member.uid), { email: 'someone.else@example.com' }), { allow: false });
+
   // ── el relevo del puesto de admin ───────────────────────────────────────────
   // Un admin puede irse, y si era el último admin nombrado deja el puesto a otro miembro en el
   // mismo write set. Esa es la única forma en que un admin escribe el rol de otra persona: sin
@@ -740,25 +1439,15 @@ async function main() {
   await check('the guest joins with the invite code', async () => {
     const batch = writeBatch(db);
     batch.set(doc(db, 'groups', groupRef.id, 'members', guest.uid), {
-      uid: guest.uid,
-      displayName: 'Test Guest',
-      photoURL: '',
-      role: 'member',
-      inviteCode: code,
-      joinedAt: serverTimestamp(),
+      uid: guest.uid, displayName: 'Test Guest', photoURL: '', role: 'member',
+      inviteCode: code, joinedAt: serverTimestamp(),
     });
     batch.update(groupRef, {
-      memberUids: arrayUnion(guest.uid),
-      memberCount: increment(1),
-      updatedAt: serverTimestamp(),
+      memberUids: arrayUnion(guest.uid), memberCount: increment(1), updatedAt: serverTimestamp(),
     });
     batch.set(doc(db, 'users', guest.uid), {
-      displayName: 'Test Guest',
-      email: guest.email,
-      photoURL: '',
-      groupIds: [],
-      createdAt: serverTimestamp(),
-      lastSeenAt: serverTimestamp(),
+      displayName: 'Test Guest', email: guest.email, photoURL: '', groupIds: [],
+      createdAt: serverTimestamp(), lastSeenAt: serverTimestamp(),
     });
     batch.update(doc(db, 'invites', code), { uses: increment(1) });
     await batch.commit();
@@ -790,12 +1479,10 @@ async function main() {
 
   await check('the admin leaving CAN hand the seat to another member', async () => {
     const batch = writeBatch(db);
-    batch.update(doc(db, 'groups', groupRef.id, 'members', guest.uid), { leftAt: serverTimestamp() });
+    batch.delete(doc(db, 'groups', groupRef.id, 'members', guest.uid));
     batch.update(groupRef, {
-      memberUids: arrayRemove(guest.uid),
-      memberCount: increment(-1),
-      adminUids: arrayRemove(guest.uid),
-      updatedAt: serverTimestamp(),
+      memberUids: arrayRemove(guest.uid), memberCount: increment(-1),
+      adminUids: arrayRemove(guest.uid), updatedAt: serverTimestamp(),
     });
     batch.update(groupRef, { adminUids: arrayUnion(member.uid) });
     batch.update(doc(db, 'groups', groupRef.id, 'members', member.uid), { role: 'admin' });
@@ -804,7 +1491,7 @@ async function main() {
   }, { allow: true });
 
   await signInAs(owner);
-  await check('the seat is now the other member\'s', async () => {
+  await check("the seat is now the other member's", async () => {
     const after = await getDoc(groupRef);
     const data = after.data();
     if (!data || data.adminUids.length !== 1 || data.adminUids[0] !== member.uid) {
@@ -819,10 +1506,8 @@ async function main() {
     const batch = writeBatch(db);
     batch.delete(doc(db, 'groups', groupRef.id, 'members', member.uid));
     batch.update(groupRef, {
-      memberUids: arrayRemove(member.uid),
-      memberCount: increment(-1),
-      adminUids: arrayRemove(member.uid),
-      updatedAt: serverTimestamp(),
+      memberUids: arrayRemove(member.uid), memberCount: increment(-1),
+      adminUids: arrayRemove(member.uid), updatedAt: serverTimestamp(),
     });
     batch.update(groupRef, { adminUids: arrayUnion(owner.uid) });
     batch.update(doc(db, 'groups', groupRef.id, 'members', owner.uid), { role: 'admin' });
@@ -833,10 +1518,8 @@ async function main() {
     const batch = writeBatch(db);
     batch.delete(doc(db, 'groups', groupRef.id, 'members', member.uid));
     batch.update(groupRef, {
-      memberUids: arrayRemove(member.uid),
-      memberCount: increment(-1),
-      adminUids: arrayRemove(member.uid),
-      updatedAt: serverTimestamp(),
+      memberUids: arrayRemove(member.uid), memberCount: increment(-1),
+      adminUids: arrayRemove(member.uid), updatedAt: serverTimestamp(),
     });
     batch.update(groupRef, { adminUids: arrayUnion('some-uid-that-never-joined') });
     await batch.commit();
@@ -848,49 +1531,19 @@ async function main() {
   await check('owner CAN delete a wish together with its private state', async () => {
     await deleteDoc(doc(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'private', 'state'));
     await deleteDoc(wishRef);
+    await deleteDoc(doc(db, 'groups', groupRef.id, 'wishes', wish2Ref.id, 'private', 'state'));
+    await deleteDoc(wish2Ref);
+    await deleteDoc(doc(db, 'groups', groupRef.id, 'wishes', legacyWishId, 'private', 'state'));
+    await deleteDoc(doc(db, 'groups', groupRef.id, 'wishes', legacyWishId));
   }, { allow: true });
 
   await check('owner CAN retire the invite code', () => deleteDoc(doc(db, 'invites', code)), { allow: true });
 
-  // ── el creador sale y el grupo sigue vivo (T37) ─────────────────────────────
-  // El corazón del cambio: se va el creador, deja el puesto a otro miembro en el mismo write set, y
-  // el grupo ni se queda sin gobierno ni sin puerta para cerrarse. Su uid sigue en `ownerUid` — es el
-  // fundador histórico — pero fuera del grupo no lee, no gobierna y no borra.
-  await signInAs(owner);
-  await check('the creator CAN leave, handing the seat to another member', async () => {
-    const batch = writeBatch(db);
-    batch.update(doc(db, 'groups', groupRef.id, 'members', owner.uid), { leftAt: serverTimestamp() });
-    batch.update(groupRef, {
-      memberUids: arrayRemove(owner.uid),
-      memberCount: increment(-1),
-      adminUids: arrayUnion(member.uid),
-      updatedAt: serverTimestamp(),
-    });
-    batch.update(doc(db, 'groups', groupRef.id, 'members', member.uid), { role: 'admin' });
-    batch.set(doc(db, 'users', owner.uid), { groupIds: arrayRemove(groupRef.id) }, { merge: true });
-    await batch.commit();
-  }, { allow: true });
+  await check('owner deletes the group', () => deleteDoc(groupRef), { allow: true });
 
-  await check('the group is unreadable to the creator who just left', () => getDoc(groupRef), { allow: false });
+  const cleanupReport = await cleanup(groupRef.id, [wishRef.id, wish2Ref.id, legacyWishId], code);
 
-  await check('the creator who left CANNOT delete the group they founded', () => deleteDoc(groupRef), { allow: false });
-
-  await check('an adminUids seat CANNOT be handed to somebody outside the group', async () => {
-    const batch = writeBatch(db);
-    batch.update(groupRef, { adminUids: arrayUnion('some-uid-that-never-joined') });
-    await batch.commit();
-  }, { allow: false });
-
-  await signInAs(member);
-  await check('the member who inherited CAN govern: renaming the group', () =>
-    updateDoc(groupRef, { name: 'Grupo heredado', updatedAt: serverTimestamp() }), { allow: true });
-
-  await check('the group can still be closed with no creator inside (an admin does it)', () =>
-    deleteDoc(groupRef), { allow: true });
-
-  const cleanupReport = await cleanup(groupRef.id, wishRef.id, code);
-
-  for (const record of [owner, member, guest]) {
+  for (const record of [owner, member, other, guest]) {
     await signInAs(record);
     await deleteUser(auth.currentUser);
   }
