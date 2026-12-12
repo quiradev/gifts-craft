@@ -33,7 +33,7 @@ export function CreateGroup() {
     try {
       const groupId = await createGroup({
         uid: user.uid,
-        displayName: user.displayName ?? '',
+        displayName: user.displayName?.trim() || user.email?.trim() || '',
         photoURL: user.photoURL ?? '',
         name,
         mode,

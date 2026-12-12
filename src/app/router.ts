@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { normalizeInviteCode } from '../lib/invite';
 
 export type GroupTab = 'wishes' | 'draw' | 'members' | 'settings';
 
@@ -6,6 +7,7 @@ export type Route =
   | { name: 'home' }
   | { name: 'login' }
   | { name: 'create' }
+  | { name: 'join'; code: string }
   | { name: 'group'; groupId: string; tab: GroupTab };
 
 const TABS: GroupTab[] = ['wishes', 'draw', 'members', 'settings'];
@@ -20,6 +22,8 @@ export function parseRoute(hash: string): Route {
 
   if (first === 'login') return { name: 'login' };
   if (first === 'new') return { name: 'create' };
+  // `#/join/CODE` is the shareable invite link; it renders before sign-in on purpose.
+  if (first === 'join' && second) return { name: 'join', code: normalizeInviteCode(second) };
   if (first === 'g' && second) {
     const tab = TABS.find((candidate) => candidate === third) ?? 'wishes';
     return { name: 'group', groupId: second, tab };

@@ -195,6 +195,37 @@ export async function createGroup(input: {
 }
 
 /**
+ * Resolves an invite code without joining. `invites` is readable by any signed-in user
+ * (and by nobody else), so the invitation card can name the group only after sign-in —
+ * that is deliberate: opening up the index to anonymous reads would let anyone enumerate
+ * codes and walk into groups.
+ */
+export async function resolveInvite(code: string): Promise<{ groupId: string; groupName: string } | null> {
+  const firestore = requireDb();
+  const normalized = code.trim().toUpperCase();
+  if (!normalized) return null;
+  const snapshot = await getDoc(doc(firestore, 'invites', normalized));
+  if (!snapshot.exists()) return null;
+  const data = snapshot.data() as { groupId?: string; groupName?: string; revoked?: boolean };
+  if (!data.groupId || data.revoked) return null;
+  return { groupId: data.groupId, groupName: data.groupName ?? '' };
+}
+
+/**
+ * The caller's own membership document. A non-member is answered with permission-denied,
+ * which is the normal case here, not a failure — so it reads as `false` rather than throwing.
+ */
+export async function isMemberOf(groupId: string, uid: string): Promise<boolean> {
+  if (!db) return false;
+  try {
+    const snapshot = await getDoc(doc(db, 'groups', groupId, 'members', uid));
+    return snapshot.exists();
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Joining is the one flow a non-member performs, and a non-member cannot read the group.
  * So the whole join is a single batched write with **no reads**, and the rule checks the
  * membership document as it will be after the batch (`getAfter`): whoever joins must quote

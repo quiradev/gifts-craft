@@ -35,7 +35,7 @@ export function Dashboard() {
     try {
       const groupId = await joinGroupByCode({
         uid: user.uid,
-        displayName: user.displayName ?? '',
+        displayName: user.displayName?.trim() || user.email?.trim() || '',
         photoURL: user.photoURL ?? '',
         inviteCode: code,
       });
