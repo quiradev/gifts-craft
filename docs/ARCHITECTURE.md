@@ -16,7 +16,7 @@ fases 2–4 con la capa de datos y la lógica hechas)
 | Auth | Firebase Authentication, `GoogleAuthProvider`, `signInWithPopup` con fallback a `signInWithRedirect` | Único login requerido. `src/auth/errors.ts` traduce cada código a una frase que nombra la página de consola que lo arregla. |
 | Datos | Firestore (SDK modular: `onSnapshot` + `runTransaction`) | Listeners en tiempo real, reglas declarativas, cero backend propio. |
 | Hosting | **Firebase Hosting y GitHub Pages**, un solo `dist/` | Estático puro en ambos. Hosting aporta cabeceras de caché por ruta, rollback y dominio propio; Pages aporta ~10× de cuota de banda ancha. Rutas relativas + hash hacen el mismo artefacto válido en raíz y en subpath. |
-| Routing | Hash router (`#/g/<groupId>/...`, `src/app/router.ts`) | Ningún host reescribe rutas; el hash evita 404 al recargar y mantiene el artefacto válido bajo subpath. |
+| Routing | Hash router (`#/g/<groupId>/...`, `#/join/<code>`, `src/app/router.ts`) | Ningún host reescribe rutas; el hash evita 404 al recargar y mantiene el artefacto válido bajo subpath. |
 
 Descartado explícitamente después de Fase 0: **vanilla JS sin bundler** (se adoptaron Vite y React al
 crecer la app), Preact/Alpine (no compensan frente a React cuando ya hay estado por vista), SSR (no
@@ -86,6 +86,7 @@ gifts-craft/
     │   ├── AuthProvider.tsx    # sesión, popup→redirect, watchdog, signOut
     │   └── errors.ts           # código de Auth → clave de traducción
     ├── components/Shell.tsx    # cabecera, idioma, contenedor móvil
+    │   └── ShareInvite.tsx     # copiar/compartir el enlace de invitación (nativo o portapapeles)
     ├── i18n/
     │   ├── en.ts, es.ts        # catalogues tipados (es es la referencia de claves)
     │   └── index.tsx           # provider, detección de locale, persistencia
@@ -100,11 +101,12 @@ gifts-craft/
     │   ├── money.ts            # céntimos, reparto, formato
     │   ├── wishes.ts           # máquina de estados del deseo + alias + redacción
     │   ├── metadata.ts         # Microlink, normalización de URL, buscador de tiendas
+    │   ├── invite.ts           # enlaces `#/join/CODE`, normalización e invitación pendiente
     │   └── config.ts           # validación por forma de la config de Firebase
     ├── styles/
     │   ├── app.css             # entrada de Tailwind
     │   └── theme.css           # generado desde DESIGN.md (no editar a mano)
-    └── views/                  # Login, Dashboard, CreateGroup, GroupView
+    └── views/                  # Login, Dashboard, CreateGroup, GroupView, JoinInvite
 ```
 
 Los tests viven junto al módulo que prueban (`src/lib/*.test.ts`, `src/auth/errors.test.ts`), no en

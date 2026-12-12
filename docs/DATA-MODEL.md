@@ -384,51 +384,99 @@ match /groups/{gid}/recipientChats/{recipientUid} {
 
 ### 4.6 Grupos, miembros e invitaciones
 
+Del `firestore.rules` real (las tres rutas que gobiernan la pertenencia). El listado de campos
+de cada `allow update` es la parte que importa: Firestore autoriza por documento, así que el
+`hasOnly` es lo que impide que un miembro cambie de paso cualquier otra cosa.
+
 ```
+match /invites/{code} {
+  allow get:    if signedIn();                                  // resolver el código, con sesión
+  allow list:   if false;                                       // nada de enumerar invitaciones
+  allow create: if signedIn() && request.resource.data.createdByUid == uid()
+                && request.resource.data.revoked == false && request.resource.data.uses == 0;
+  allow update: if signedIn() && changedKeys().hasOnly(['uses'])
+                && request.resource.data.uses == resource.data.uses + 1;
+  // El nombre que anuncia la tarjeta del enlace es una copia: renombrar el grupo la actualiza
+  // en el mismo batch (quien la lee antes de unirse no puede leer `groups`).
+  allow update: if isAdmin(resource.data.groupId)
+                && changedKeys().hasOnly(['groupName'])
+                && request.resource.data.groupName is string
+                && request.resource.data.groupName.size() > 0
+                && request.resource.data.groupName.size() <= 80;
+  allow delete: if isOwner(resource.data.groupId);               // retirar el código
+}
+
 match /groups/{gid} {
-  allow read: if isMember(gid);
-  allow create: if signedIn()
-                && request.resource.data.ownerUid == uid()
+  // `uid() in resource.data.memberUids` y no `isMember(gid)`: un exists()/get() no se puede
+  // evaluar para una *consulta de colección*, y la lista "mis grupos" del dashboard se
+  // respondía entera con permission-denied. Una condición sobre los campos del propio
+  // documento sí es demostrable desde la query.
+  allow read: if signedIn() && uid() in resource.data.memberUids;
+  allow create: if signedIn() && request.resource.data.ownerUid == uid()
+                && request.resource.data.memberUids == [uid()]
+                && request.resource.data.memberCount == 1
                 && request.resource.data.name is string
-                && request.resource.data.name.size() <= 80
-                && request.resource.data.memberCount == 1;
-  allow update: if isAdmin(gid) && isSettingsOnlyChange();
-  // transferencia de propiedad: owner actual → nuevo
-  allow update: if isOwner(gid)
-                && request.resource.data.diff(resource.data).affectedKeys()
-                     .hasOnly(['ownerUid','adminUids','updatedAt'])
-                && request.resource.data.ownerUid
-                   in get(memberDoc(gid)).data.get('uid','') ;  // ver nota
+                && request.resource.data.name.size() > 0
+                && request.resource.data.name.size() <= 80;
+
+  // Ajustes, exclusiones, sorteo, roles y nombre: owner y admins.
+  allow update: if isAdmin(gid)
+                && changedKeys().hasOnly(['settings','exclusions','assignments','adminUids',
+                                          'name','inviteCode','updatedAt']);
+
+  // Unirse: exactamente uno más, y la ficha de miembro tiene que citar el código vivo del
+  // grupo. `getAfter` lo lee tal y como quedará *después* del batch, así que el orden de las
+  // escrituras no importa y no hace falta leer el grupo (un no-miembro no puede leerlo).
+  allow update: if signedIn()
+                && changedKeys().hasOnly(['memberUids','memberCount','updatedAt'])
+                && request.resource.data.memberUids.hasAll(resource.data.memberUids)
+                && !resource.data.memberUids.hasAll([uid()])
+                && request.resource.data.memberUids.hasAll([uid()])
+                && request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1
+                && request.resource.data.memberCount == resource.data.memberCount + 1
+                && getAfter(memberRef(gid, uid())).data.inviteCode == resource.data.inviteCode
+                && groupData(gid).memberCount < 100;
+
+  // Salir: solo a uno mismo, y el dueño no puede (un `ownerUid` y sin sucesión = un grupo sin
+  // dueño no es un estado del modelo). `removeAll` obliga a que todos los demás sobrevivan al
+  // batch, y `!existsAfter` impide bajar el contador dejándose la ficha de miembro dentro.
+  allow update: if signedIn()
+                && changedKeys().hasOnly(['memberUids','memberCount','updatedAt'])
+                && exists(memberRef(gid, uid()))
+                && resource.data.ownerUid != uid()
+                && resource.data.memberUids.hasAll([uid()])
+                && !request.resource.data.memberUids.hasAll([uid()])
+                && request.resource.data.memberUids.hasAll(resource.data.memberUids.removeAll([uid()]))
+                && request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1
+                && request.resource.data.memberCount == resource.data.memberCount - 1
+                && !existsAfter(memberRef(gid, uid()));
+
   allow delete: if isOwner(gid);
 }
 
 match /groups/{gid}/members/{memberUid} {
   allow read: if isMember(gid);
-  allow create: if (signedIn() && uid() == memberUid
-                   && groupData(gid).memberCount < 100)
-                || isAdmin(gid);
-  allow update: if (isOwner(gid) && request.resource.data.role in ['admin','member'])
-                || (isAdmin(gid) && uid() != request.resource.data.uid
-                    && resource.data.role == 'member');
-  allow delete: if isMember(gid) && (uid() == userId || isOwner(gid));
+  // Dos altas legítimas: el fundador (el grupo aún no existe en este batch) y quien se une
+  // citando el código vivo del grupo.
+  allow create: if signedIn() && uid() == memberUid
+                && request.resource.data.uid == memberUid
+                && request.resource.data.role in ['owner','member']
+                && (!exists(groupRef(gid))
+                    || request.resource.data.inviteCode == groupData(gid).inviteCode);
+  allow update: if isOwner(gid) && changedKeys().hasOnly(['role'])
+                && request.resource.data.role in ['admin','member'];
+  allow delete: if signedIn() && (uid() == memberUid || isOwner(gid));
 }
 ```
 
-> **Límite conocido:** `memberCount` se incrementa en el mismo batch que crea el
-> miembro; si dos personas se unen a la vez, ambos batches pueden leer `n` y escribir
-> `n+1`. Se corrige con `runTransaction` sobre `groups/{gid}` o aceptando un
-> desbordamiento de 1–2 miembros. Decisión: transacción.
+> **Nota:** una transferencia de propiedad (`ownerUid`) no está implementada: el modelo tiene un
+> único `ownerUid` sin sucesión, y de ahí que el dueño no pueda salir (T22) y tenga que borrar el
+> grupo. Si algún día hace falta, esta es la sección que cambia.
 
-```
-match /invites/{code} {
-  allow get:    if signedIn();                 // resolver código antes de unirse
-  allow list:   if false;                      // nada de enumerar invitaciones
-  allow create: if isAdmin(request.resource.data.groupId)
-                && request.resource.data.createdByUid == uid();
-  allow update: if isAdmin(resource.resource.data.groupId);   // revocar/usar
-  allow delete: if isAdmin(resource.data.groupId);
-}
-```
+> **Límite conocido:** `memberCount` se mueve en el mismo batch que la pertenencia
+> (`increment(±1)`, sin lectura previa), así que dos altas simultáneas no se pisan — cada una
+> suma uno — pero el contador es un agregado y el cliente no puede garantizarlo al 100 %; se
+> comprueba contra 100 en la regla de alta.
 
 ## 5. Qué NO garantizan las reglas (y hay que asumir)
 

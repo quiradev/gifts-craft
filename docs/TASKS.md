@@ -34,6 +34,11 @@ where the orchestrator (the `default` profile) decides which agent owns it.
    Record the returned `t_xxxxxxxx` id in the table's **Kanban** column.
 3. **Unblock when the work should start** (`hermes kanban --board giftscraft unblock <id>`).
    From that moment the dispatcher can claim it; one task, one agent.
+   **Never `hermes kanban claim` a task to work on it yourself.** A CLI claim is not a lock: it
+   carries no heartbeat, so the dispatcher treats it as stale within minutes, reclaims the task
+   and spawns a worker in the same folder — two agents writing one working tree, which is how
+   `src/lib/invite.ts` got edited by someone else mid-task. Leave the task `blocked` while you
+   build in the foreground and `complete` it once it is verified.
 4. **Close the loop:** when the agent reports, verify the acceptance criteria yourself,
    `hermes kanban --board giftscraft complete <id>`, and flip the row to `done` here with a
    one-line result. The kanban task is the execution record; this file is the narrative one.
@@ -61,6 +66,8 @@ a chat instruction alone — chat produces rows, rows produce kanban tasks.
 | T14 | Live rules verification script with two throwaway accounts | `default` | T03 | — | done |
 | T18 | Delete a group from the UI, cascading to everything under it | `default` | T10 | — | done |
 | T19 | Card reveal: reel of member avatars, confetti and the recipient's list | `default` | T10 | — | done |
+| T21 | Shareable invite link: one link joins a group after sign-in | `default` | T10 | `t_305de2f3` | done |
+| T22 | Leave a group: a member can take themselves out (the owner cannot) | `default` | T10 | `t_67fca5b7` | done |
 
 ### T18 — Deleting a group (done)
 Owner-only, in the rules tab, behind a two-step confirmation. It is a **cascade**: subcollections
@@ -85,7 +92,7 @@ everyone, which is exactly the intent.
 | T15 | Firestore data durability: backup and restore plan before opening to the public | `architect` | T03, T14 | `t_942ba715` | backlog |
 | T16 | Per-user rate limiting for writes (rules-validated counter) | `architect` | T03 | `t_39a67f78` | backlog |
 | T17 | Group deletion: deliberate confirmation plus approval by every owner | `architect` | T03, T14 | `t_fe3029eb` | backlog |
-| T18 | Technical mode: private developer panel, blurred by default | `fullstack-dev` | T03, T14 | `t_ca28a39d` | backlog |
+| T20 | Technical mode: private developer panel, blurred by default | `fullstack-dev` | T03, T14 | `t_ca28a39d` | backlog |
 
 ### T14 — Live rules verification (done)
 `npm run verify:rules` creates two accounts on the real project and asserts both directions of
@@ -137,7 +144,101 @@ is the common case and must stay easy.
    `deletedAt` for a later sweep. Orphans are not an acceptable end state.
 **Output:** `firestore.rules`, `docs/DATA-MODEL.md`, the group admin UI, verification-script cases.
 
-### T18 — Technical mode
+**Punto 3 entregado por T22:** un miembro (y un admin) ya puede salir del grupo con su propia
+confirmación, y salir siendo el último dueño está rechazado por las reglas. Lo que sigue abierto
+aquí es la aprobación por parte de todos los dueños y el "echar" a otra persona, que hoy
+comparte la limitación que T22 quitó para la salida propia (`memberUids` no se puede encoger por
+otro).
+
+### T21 — The invite link (done)
+
+`#/join/CODE` is the shareable form of the invite code. The code itself is unchanged: the link
+is a hash route so GitHub Pages and Firebase Hosting serve it with no rewrite, it survives a
+reload, and it never reaches a server log. The old `?invite=CODE` share form is still read at
+boot and canonicalised to the hash (`src/main.tsx`).
+
+The flow, in the order a visitor meets it:
+
+1. **Signed out**, the link renders an invitation card — app logo, "Te han invitado a un grupo",
+   the code, and the Google button (`src/views/JoinInvite.tsx`). It is the one screen that
+   renders before a session exists, so it sits ahead of the auth gate in `App.tsx`.
+2. The code is remembered in **`sessionStorage`** the moment the link opens — not when the
+   person signs in, because that is the only moment the app still has it. The OAuth popup, the
+   Safari redirect fallback and a reload all come back to the invitation, and signing in from
+   the dashboard instead of the link still lands on it (`App.tsx` reads the pending code on the
+   home route). `sessionStorage` and not `localStorage`: an invitation opened a week ago must
+   not ambush a later session.
+3. **Signed in**, the card names the group and asks to confirm. Naming it needs the invite
+   document, which is readable by signed-in users only — deliberately: making `invites` public
+   would let anyone enumerate codes and walk into groups. That is also why the signed-out card
+   shows the code but not the group name.
+4. Confirm joins (the existing no-reads batch) and **redirects to the group**; "Ahora no"
+   clears the invitation and goes home.
+5. Already a member → straight to the group, no card. Invalid or revoked code → "Esta
+   invitación no es válida", nothing written.
+
+The card reads the name from the invite document, not from the group — a signed-in stranger
+cannot read the group. That copy has to follow a rename, so `updateGroupName` now writes the
+group **and** its invite in one batch (the `allow update` that permits `groupName` is separate
+from the one that permits `uses`, so a member still cannot touch it).
+
+Sharing: `ShareInvite` sits in the group header (any member, compact) and in the settings tab
+(with the link in a field). It uses the native share sheet where there is one and the clipboard
+everywhere else, with the old `execCommand` path behind it.
+
+**Verified:** `npm run verify:rules` 31/31 — four new assertions cover exactly what the link
+leans on: an anonymous client cannot resolve a code, any signed-in stranger can, a non-member
+is denied their own membership document (`isMemberOf` reads that denial as "not a member"), and
+a member can read it again. Plus 39 unit tests (`parseRoute`, code normalisation, link shape)
+and `tsc` + build green. Walked live in a browser against the real project with throwaway
+accounts (sign out → link → card → sign in from the dashboard → confirm → group; re-open the
+link as a member → group; bad code → invalid card): the join wrote `memberCount` 2, the invite
+`uses` 1 and the profile's `groupIds`, and every throwaway document and account was deleted
+afterwards. `docs/PRODUCT-SPEC.md` F1 now describes the link.
+
+### T22 — Salir de un grupo (done)
+
+Joining was one batch; leaving is its mirror, and it was impossible until now: a member could
+not be removed from `memberUids` by anybody (the group-update rule listed the fields an
+admin may touch, and `memberUids` was not one of them). The only way out was the owner
+deleting the whole group.
+
+**One batch** — `leaveGroup` (`src/data/groupAdmin.ts`) deletes the caller's membership
+document, removes exactly their uid from `memberUids`, decrements `memberCount` and clears the
+group id from their own profile (only its owner can touch a profile document, so that half can
+live nowhere else).
+
+**The rules pin it from both sides** (`firestore.rules`):
+
+- `resource.data.memberUids.hasAll(resource.data.memberUids.removeAll([uid()]))` — everyone else
+  must survive the write, so nobody can take a second person out with them;
+- `!existsAfter(memberRef(gid, uid()))` — the counters cannot be shrunk while the membership
+  document stays behind, which would leave `memberUids` and membership disagreeing;
+- `resource.data.ownerUid != uid()` — **the owner cannot leave**. There is one `ownerUid` and no
+  succession, so an ownerless group is not a state this model has; the owner's path is deleting
+  the group, and the members tab says so instead of offering a button that would fail.
+
+**UI:** members tab, behind a confirmation that names the group. The confirm button is
+"Salir del grupo", not "Salir" — the header's sign-out button already owns that word, and two
+identical labels in one screen is a bug waiting to happen (the first browser run proved it:
+the flow "left" the group by signing out of the app).
+
+**Verified:** `npm run verify:rules` **38/38** — five new cases (a member cannot shrink the
+counters without deleting their membership; cannot take someone else out; the owner cannot
+leave; a member *can* leave with the whole batch; the group is unreadable to them afterwards;
+and the leaver can come back with the invite code). Then the whole thing was walked in a browser
+against the real project with throwaway accounts: the guest joined through the invite link,
+pressed "Salir del grupo" and landed on an empty dashboard; Firestore read back `memberCount` 1,
+`memberUids` = the host alone, only the host's membership document, and the leaver's profile with
+`groupIds` empty. The owner's own view shows the explanation and no button. All test documents
+and accounts were deleted afterwards.
+
+**Still open in T17:** approval by every owner before a deletion, and the owner removing
+*someone else* — the delete rule allows an owner to delete another member's document, but the
+group-update rule still cannot shrink `memberUids` on their behalf, so kicking would leave the
+same inconsistency this task removed for the member's own case. Declared, not built.
+
+### T20 — Technical mode
 **Why:** the developer needs to see every group and its state to debug, without that panel being
 reachable by accident and without exposing gift details to whoever is looking over their shoulder.
 **Acceptance:**
@@ -265,3 +366,13 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-11 | **App Check enforcement ON for Firestore** (`firestore.googleapis.com` → `ENFORCED`, set and read back through the App Check API; Authentication deliberately left `UNENFORCED` so sign-in cannot break while the switch is watched). Local development keeps working through a registered debug token now in `.env` (`VITE_FIREBASE_APPCHECK_DEBUG_TOKEN`, verified against the `exchangeDebugToken` endpoint before being written — the API never returns an existing token's value, and the token id in the resource name is *not* the token). Recorded in `DEPLOYMENT.md §5` with the rollback one-liner. Still open and now declared as tasks: **T15** (backup + restore plan, because PITR and managed backups are outside the free quota and the rules do allow an owner to delete a group) and **T16** (per-user write throttling, since Firestore has no per-user quota) — both mirrored to the board as `blocked`. The rules themselves *are* exercised against negative cases: `npm run verify:rules` (T14) runs 21 assertions against the real project with two throwaway accounts. |
 | 2026-12-11 | `docs/ARCHITECTURE.md` aligned with the real code (it still described the Phase 0 vanilla-JS layout): stack table, layer diagram, file tree, data flow, startup order, implementation rules and phase status now match `src/`. Added a risk row and a runbook section (`DEPLOYMENT.md §5`) for App Check *enforcement*: it is a separate per-service switch, off because the failure mode is silent (clients whose reCAPTCHA is blocked, or a host missing from the key, lose Firestore outright), and local development is covered by the debug provider rather than by `localhost` in a production key. T09 (English translation of the Phase 0 docs) remains open and untouched. |
 | 2026-12-11 | Dual hosting wired (GitHub Pages + Firebase Hosting) from a single `dist/`: `firebase.json` gains a `hosting` block on `dist` with per-path `Cache-Control` and a `predeploy` build; `deploy.yml` grew a `hosting` job that skips itself while the service-account secret is absent; Auth authorized domains now include `quiradev.github.io`; the App Check client moved to `ReCaptchaEnterpriseProvider` to match the console registration. Runbook in `docs/DEPLOYMENT.md` (secrets, deploy paths, verification, rotation). `docs/ARCHITECTURE.md §9` corrected: it prescribed *Deploy from a branch* as the Pages source, which `deploy-pages` cannot use — the real cause of the failing `pages` job. |
+| 2026-12-11 | **T21 built: the invite link.** `#/join/CODE` renders an invitation card before there is a session, remembers the code in `sessionStorage` the moment the link opens (so the OAuth popup, the Safari redirect fallback or a sign-in from the dashboard all come back to it) and, once there is a session, names the group and joins on confirm, landing on the group. `ShareInvite` puts the link behind a native share sheet or the clipboard in the group header (any member) and in the settings tab. The `?invite=CODE` form the spec mentioned is still read at boot and canonicalised. No rules change: `invites/{code}` stays readable to signed-in users only — which is exactly why the signed-out card shows the code but not the group name, and why nothing could be anonymous. |
+| 2026-12-11 | T21 verified against the real project: `npm run verify:rules` **31/31** with four new assertions (anonymous cannot resolve a code; any signed-in stranger can; a non-member is denied their own membership document, which `isMemberOf` reads as "not a member"; a member can read it again), 39 unit tests, `tsc` + build green. Then the whole flow was walked in a browser with throwaway accounts — sign out → link → card → sign in from the dashboard → the app returned to the invitation → confirm → the group (`memberCount` 2, invite `uses` 1, profile `groupIds`), re-opening the link as a member going straight to the group, and a bad code landing on the invalid card with nothing written. Every test account and document was deleted afterwards; the project holds exactly one profile, one group and one invite again. |
+| 2026-12-11 | Two defects the walkthrough found, both fixed: the pending invitation was written only *after* sign-in (so the code was already lost by then — it is stored the moment the link opens, signed in or not), and the confirm card said "Entrarás como ." for an account with no display name (it now falls back to the email, and to a sentence without a name). |
+| 2026-12-11 | **`verify:rules` was lying about its own cleanup.** It used whatever `access_token` happened to sit in the Firebase CLI's configstore, which the CLI only refreshes when the CLI itself runs — an expired token made all eight deletes fail with 401 and the helper still printed a tidy `cleanup: 0/8 documents deleted`, leaving throwaway `users/{uid}` documents behind (four of them had accumulated). It now mints a fresh token from the stored refresh token and names anything it could not delete. The four orphans were removed by hand. |
+| 2026-12-11 | **T22: leaving a group now exists.** Until today a member could not be removed from `memberUids` by anyone — the group-update rule listed what an admin may touch and `memberUids` was not on the list — so the only way out was the owner deleting the whole group. `leaveGroup` is now the mirror of the join: one batch that deletes the membership document, removes exactly the caller's uid, decrements `memberCount` and clears the group id from their own profile. The rules pin it from both sides (`removeAll` keeps everyone else in, `!existsAfter` forbids shrinking the counters while the membership document stays), and the owner is refused outright: one `ownerUid`, no succession, so an ownerless group is not a state this model has. |
+| 2026-12-11 | T22 verified: `npm run verify:rules` **38/38** with five new cases (owner cannot leave, member cannot take anyone else out, counters cannot shrink without deleting the membership document, a member *can* leave, and the group is unreadable to them afterwards — then they can rejoin with the code). Walked live with throwaway accounts too: joined through the invite link, left from the members tab, landed on an empty dashboard, and Firestore read back `memberCount` 1, only the host's membership document and an empty `groupIds` on the leaver. Rules deployed; the project holds one profile, one group and one invite again. |
+| 2026-12-11 | Two bugs the browser run of T22 caught: the confirm button was labelled "Salir", exactly like the header's sign-out, so the first attempt "left" the group by signing out of the app (now "Salir del grupo"); and a member whose account carries no `displayName` (possible with email/password, never with Google) showed up in the members list as an empty name — the join now falls back to the email, like the invite card already did. |
+| 2026-12-11 | `docs/DATA-MODEL.md §4.6` still showed the Phase-0 rules for groups, members and invites (no `getAfter` join, no `get`-only invites, and an `ownerUid` transfer that was never built). Rewritten from the deployed file, with the two `allow update` branches for the group — join and leave — side by side, and the reason `read` is a condition over the document instead of `isMember()`. |
+| 2026-12-11 | The invite card was announcing a stale name. `invites/{code}.groupName` is a copy written when the group was created, and renaming the group left it behind — the owner's own group already had it (`QuiRa-Friends` vs `QuiRa & Friends`), so the first real user would have seen the old name on the card. `updateGroupName` now writes the group and its invite in one batch, the rules gain a `groupName` branch restricted to admins (separate from the `uses` branch the join needs), `verify:rules` covers both directions (40/40), and the real invite was corrected by hand. |
+| 2026-12-11 | **Two agents, one working tree.** Claiming the task with `hermes kanban claim` looked like a lock; it is not (no heartbeat), so the dispatcher reclaimed it as stale 16 minutes later and spawned a `default` worker into the same folder — which is who edited `src/lib/invite.ts` mid-task, changing the pending invitation from `localStorage` to `sessionStorage`. The change is right (an invitation opened a week ago should not ambush a later session) and was kept; the duplicate worker was reclaimed and killed, and the rule is now written down in the workflow above. |

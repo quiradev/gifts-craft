@@ -195,10 +195,29 @@ no por ocultación en UI. Ver `docs/DATA-MODEL.md §4`.
 
 **F1 · Entrar en un grupo**
 1. Login Google → dashboard con grupos del usuario.
-2. "Unirse" acepta código de 6 caracteres o enlace `?invite=CODE`.
-3. Se crea `members/{uid}` con rol `member` y se añade `groupId` a `users/{uid}`.
-4. Código inválido o caducado → error visible, sin crear nada.
+2. "Unirse" acepta el código de 6 caracteres, un enlace compartido `#/join/CODE` (forma
+   canónica; `?invite=CODE` sigue leyéndose al arrancar) o el enlace copiado desde el grupo.
+3. Al abrir el enlace sin sesión: tarjeta de invitación con el código y el botón de Google.
+   La invitación se recuerda en `sessionStorage`, así que la vuelta del login lleva otra vez
+   a ella, y al entrar la tarjeta nombra el grupo (solo entonces: el índice de invitaciones
+   solo lo pueden leer usuarios con sesión). Ese nombre se actualiza cuando el grupo se
+   renombra, para que la tarjeta no anuncie el nombre viejo.
+4. Confirmar crea `members/{uid}` con rol `member`, añade `groupId` a `users/{uid}` y
+   **redirige al grupo**. "Ahora no" descarta la invitación y va al inicio.
+5. Código inválido o caducado → error visible, sin crear nada. Si ya es miembro, el enlace
+   lleva directamente al grupo.
 ✅ Un usuario nunca ve grupos a los que no pertenece (regla + query filtrada).
+
+**F1b · Salir de un grupo**
+1. Pestaña **Miembros** → "Salir del grupo" → confirmación que nombra el grupo.
+2. La salida es un batch: borra `members/{uid}`, quita **solo** ese uid de `memberUids`,
+   resta uno a `memberCount` y limpia el `groupId` del propio perfil. Vuelve al inicio y el
+   grupo desaparece de la lista.
+3. El **creador no puede salir** (no hay sucesión: un grupo sin dueño no es un estado del
+   modelo); su camino es borrar el grupo desde la pestaña de reglas, y la interfaz se lo dice.
+4. Se puede volver cuando se quiera con el código o el enlace de invitación.
+✅ Las reglas solo permiten la auto-salida: nadie puede sacar a otro, ni tocar los contadores
+sin borrar su propia ficha de miembro.
 
 **F2 · Crear grupo con asistente**
 1. Nombre + preset → pantalla de reglas con valores por defecto del preset.
