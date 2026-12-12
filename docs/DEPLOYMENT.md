@@ -57,6 +57,20 @@ The service-account JSON is the opposite: a private key that never expires. It i
 should publish Hosting. Locally, Hosting deploys with your own `firebase login` session and needs no
 secret at all.
 
+**A local copy of that key never lives in the working tree.** It is now at
+`~/.config/giftscraft/deploy-key.json` (it used to sit in the repository root as
+`giftscraft-deploy-key-secret.json`, gitignored but one `git add -f` or `npm pack` away from being
+published, which is exactly the boundary the rules protect). Point at it explicitly when something
+needs it:
+
+```bash
+export GOOGLE_APPLICATION_CREDENTIALS="$HOME/.config/giftscraft/deploy-key.json"
+```
+
+Nothing in this repository reads it — `firebase deploy`, the CI workflow and `verify:rules` all use
+their own credentials — so moving it broke nothing; that is also why finding it back in the tree
+should be treated as a mistake.
+
 ### 2.2 Creating the service account
 
 Manual route (what this project used):
