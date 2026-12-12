@@ -7,13 +7,14 @@ import { Dashboard } from '../views/Dashboard';
 import { CreateGroup } from '../views/CreateGroup';
 import { GroupView } from '../views/GroupView';
 import { JoinInvite } from '../views/JoinInvite';
-import { useI18n } from '../i18n';
+import { hasLocalLocalePreference, isKnownLocale, useI18n } from '../i18n';
+import { readLocalePreference } from '../data/users';
 import { readPendingInvite } from '../lib/invite';
 
 export function App() {
   const { user, loading } = useAuth();
   const route = useRoute();
-  const { t } = useI18n();
+  const { t, setLocale } = useI18n();
 
   // An invitation opened before sign-in is remembered across the OAuth round-trip; send the
   // user back to it instead of dropping them on the dashboard.
@@ -22,6 +23,19 @@ export function App() {
     const pending = readPendingInvite();
     if (pending) navigate(`/join/${pending}`);
   }, [user, route]);
+
+  // The language stored in the profile is adopted on a device that has never chosen one.
+  // A choice made here always wins, so switching on one device cannot fight another.
+  useEffect(() => {
+    if (!user || hasLocalLocalePreference()) return;
+    let cancelled = false;
+    void readLocalePreference(user.uid).then((stored) => {
+      if (!cancelled && stored && isKnownLocale(stored)) setLocale(stored);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, setLocale]);
 
   if (loading) {
     return (

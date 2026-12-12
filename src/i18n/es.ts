@@ -172,6 +172,14 @@ export const es: Record<keyof typeof en, string> = {
   'reserve.hiddenNotice': 'Modo oculto: los compradores aparecen como Comprador #1, #2…',
   'reserve.joined': 'Ya estás dentro de este regalo.',
   'reserve.alreadyTaken': 'Alguien se ha adelantado. Actualiza para ver quién lo tiene.',
+  'reserve.budgetTitle': 'Presupuesto por {scope}',
+  'reserve.budgetCommitted': 'Ya comprometido: {amount}',
+  'reserve.budgetLeft': 'Te quedan {amount}',
+  'reserve.budgetOver': 'Te pasarás {amount}: queda como saldo negativo, y el grupo lo permite.',
+  'reserve.budgetBlocked':
+    'El grupo tiene un límite estricto y te pasas {amount}. Baja tu parte o pídeselo a un admin.',
+  'reserve.belowMin': 'Por debajo del mínimo del grupo ({amount}). Solo es un aviso.',
+  'reserve.splitOver': 'Sobran {amount}',
 
   'settings.title': 'Reglas del grupo',
   'settings.name': 'Nombre del grupo',
@@ -200,6 +208,86 @@ export const es: Record<keyof typeof en, string> = {
   'settings.none': 'Ninguno',
   'settings.exclusionsTitle': 'Parejas que no pueden tocarse en el sorteo',
   'settings.exclusionsHint': 'Toca a dos personas para vetar ese emparejamiento (parejas, hermanos). El sorteo lo respetará.',
+  'settings.budgetMode': 'Flexibilidad de precios',
+  'settings.budgetMode.strict': 'Límite estricto',
+  'settings.budgetMode.flexible': 'Precios flexibles',
+  'settings.budgetModeHint':
+    'Flexible: el rango es una guía. Pasarse avisa, deja el saldo en negativo y nunca bloquea. Estricto: no se puede reservar por encima del máximo.',
+  'settings.budgetHint':
+    'El rango es por {scope}. En un regalo compartido cada persona gasta su parte, no el total.',
+  'settings.collaborationsHint':
+    'Varios pueden compartir un regalo: cada uno apunta su parte y su cuota solo baja por esa parte.',
+  'settings.maxCollaboratorsHint':
+    'Vacío significa sin límite. Solo se aplica si los regalos conjuntos están activos.',
+  'settings.giftLimitsHint': 'Cuántos regalos puede coger una persona. Vacío significa sin límite.',
+  'settings.visibilityHint':
+    'Decide si se ve el nombre o solo «Comprador #1». El destinatario no ve ninguna de las dos cosas.',
+  'settings.wishlistHint':
+    'Lista cerrada: solo el dueño añade deseos. Lista + sorpresas: los demás pueden proponer. Ideas libres: no hace falta lista.',
+
+  'settings.rulesPreview': 'Así lo verá el grupo',
+
+  'rules.title': 'Reglas del grupo',
+  'rules.subtitle': 'Cómo funcionan los regalos en {name}, en lenguaje claro.',
+  'rules.open': 'Ver las reglas',
+  'rules.gotIt': 'Entendido',
+  'rules.mode.secret_santa':
+    'Amigo invisible: cada persona regala a una, elegida por sorteo. Nadie ve a quién regala el resto.',
+  'rules.mode.all_to_all':
+    'Regalo de Reyes: cualquiera puede regalar o poner dinero para el regalo de cualquiera.',
+  'rules.mode.custom': 'Reglas personalizadas: el grupo decide cada límite a mano.',
+  'rules.scope.cycle': 'Verás la lista de la persona que te toque, y ninguna otra.',
+  'rules.scope.all': 'Verás las listas de todos los miembros.',
+  'rules.participation.free':
+    'Lo normal es que todos regalen a todos, pero puedes quedarte fuera de algún regalo; lo que se compre fuera de la app se queda sin marcar.',
+  'rules.blind':
+    'Nadie ve el estado de su propia lista: si te han comprado algo, no lo sabrás hasta el día.',
+  'rules.budget.off': 'El dinero está desactivado: no se ven precios, cuotas ni pagos.',
+  'rules.budget.none': 'Los precios se ven, pero el grupo no ha fijado presupuesto.',
+  'rules.budget.flexible.range':
+    'Presupuesto orientativo: {min}–{max} por {scope}. Salirse solo avisa: el exceso queda en negativo y nunca bloquea.',
+  'rules.budget.flexible.max':
+    'Presupuesto orientativo: hasta {max} por {scope}. Pasarse solo avisa y deja saldo negativo; nunca bloquea.',
+  'rules.budget.flexible.min':
+    'Presupuesto orientativo: desde {min} por {scope}. Por debajo solo avisa.',
+  'rules.budget.strict.range':
+    'Presupuesto estricto: {min}–{max} por {scope}. Por encima del máximo no se puede reservar; por debajo del mínimo solo avisa.',
+  'rules.budget.strict.max':
+    'Presupuesto estricto: hasta {max} por {scope}. Por encima no se puede reservar.',
+  'rules.budget.strict.min':
+    'Mínimo: {min} por {scope}. Solo avisa; un regalo más barato no se bloquea.',
+  'rules.collab.off': 'Un solo comprador por regalo: no se comparte.',
+  'rules.collab.on':
+    'Varios pueden compartir un regalo y cada uno apunta su parte; la cuota baja por la parte, no por el total.',
+  'rules.collab.max': 'Varios pueden compartir un regalo, hasta {max} compradores.',
+  'rules.gifts.none': 'Sin tope de regalos por persona.',
+  'rules.gifts.min': 'Al menos {min} regalo(s) por persona.',
+  'rules.gifts.max': 'Como máximo {max} regalo(s) por persona.',
+  'rules.visibility.visual': 'Se ve quién ha comprado cada regalo.',
+  'rules.visibility.hidden': 'Los compradores aparecen como Comprador #1, #2… sin nombre.',
+  'rules.wishlist.strict_list': 'Listas cerradas: nadie añade deseos a la lista de otro.',
+  'rules.wishlist.flexible': 'Cada persona rellena su lista y los demás pueden proponer sorpresas.',
+  'rules.wishlist.free_ideas': 'No hace falta lista: cualquiera puede proponer regalos.',
+
+  'profile.open': 'Tu cuenta',
+  'profile.title': 'Tu cuenta',
+  'profile.anonymous': 'Sin nombre todavía',
+  'profile.identity': 'Cómo te ven',
+  'profile.identityHint': 'Este nombre y esta foto son los que ve el resto del grupo.',
+  'profile.name': 'Nombre visible',
+  'profile.nameHint': 'Entre 1 y 60 caracteres. Aparece en la lista de miembros, en la tarjeta del sorteo y en la lista de compradores.',
+  'profile.photo': 'Imagen del avatar',
+  'profile.photoHint': 'Pega el enlace de una imagen, o déjalo vacío para mostrar tu inicial.',
+  'profile.photoClear': 'Quitar imagen',
+  'profile.preferences': 'Interfaz',
+  'profile.language': 'Idioma',
+  'profile.languageHint': 'Se guarda en este dispositivo y en tu perfil, así que un móvil nuevo empieza donde lo dejaste.',
+  'profile.save': 'Guardar cambios',
+  'profile.saved': 'Perfil actualizado.',
+  'profile.savedPartial':
+    'Perfil actualizado, pero {count} grupo(s) todavía muestran el nombre anterior. Guarda otra vez para reintentar.',
+  'profile.session': 'Sesión',
+  'profile.sessionHint': 'Salir no abandona ningún grupo ni borra nada.',
 
   'draw.title': 'Sorteo de amigo invisible',
   'draw.run': 'Hacer el sorteo',
@@ -221,9 +309,6 @@ export const es: Record<keyof typeof en, string> = {
   'members.rolesHint': 'El creador puede nombrar admins. Los admins editan reglas, miembros y sorteo.',
   'members.leave': 'Salir del grupo',
   'members.leaveHint': 'Dejarás de ver sus listas de deseos. Podrás volver cuando quieras con el código de invitación.',
-  'members.leaveAlone':
-    'Eres la única persona del grupo: si te vas, se queda sin nadie. Para terminarlo, borra el grupo.',
-  'members.leaveDrawReset': 'El sorteo queda invalidado al salir alguien: habrá que repetirlo.',
   'members.leaveSuccessor': '{name} pasa a ser admin al salirte.',
   'members.leaveConfirm': '¿Salir de {name}? Dejarás de ver este grupo y sus listas de deseos.',
   'members.leaveYes': 'Salir del grupo',
@@ -235,6 +320,9 @@ export const es: Record<keyof typeof en, string> = {
   'members.removeNo': 'Cancelar',
   'members.removing': 'Quitando…',
   'members.removedToast': '{name} ya no está en el grupo.',
+  'members.ownerCannotLeave':
+    'El creador no puede salir: el grupo se quedaría sin nadie al mando. Para terminarlo, borra el grupo desde la pestaña de reglas.',
+
   'preset.secret_santa': 'Amigo invisible',
   'preset.all_to_all': 'Regalo de Reyes',
   'preset.custom': 'Personalizado',
@@ -263,4 +351,7 @@ export const es: Record<keyof typeof en, string> = {
   'issue.too_few_members': 'Este modo necesita al menos {min} personas; hay {current}.',
   'issue.collaborators_exceed_members': 'Como mucho {max} colaborador(es) por regalo en este grupo.',
   'issue.strict_list_needs_own_wishes': 'Una lista cerrada no puede exigir además un mínimo de regalos.',
+  'issue.name_required': 'Ponte un nombre: es lo que ve el resto del grupo.',
+  'issue.name_too_long': 'El nombre no puede pasar de {max} caracteres.',
+  'issue.photo_invalid': 'Ese enlace de imagen no es una URL válida (tiene que empezar por http).',
 };

@@ -14,6 +14,20 @@ function isLocale(value: string): value is Locale {
   return (LOCALES as readonly string[]).includes(value);
 }
 
+/** Used when a stored preference arrives from the profile and has to be validated. */
+export function isKnownLocale(value: string): value is Locale {
+  return isLocale(value);
+}
+
+/** True once this device has made its own choice, which always beats the stored one. */
+export function hasLocalLocalePreference(): boolean {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** Saved choice wins; otherwise the first navigable language we speak; otherwise English. */
 export function detectLocale(): Locale {
   if (typeof window === 'undefined') return 'en';

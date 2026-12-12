@@ -1,10 +1,7 @@
-import { useEffect, useId, useRef } from 'react';
+import { useId, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useI18n } from '../i18n';
-
-/** What the keyboard can land on: the panel's own tabbables, never a `tabindex="-1"` node. */
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+import { useFocusTrap } from '../lib/useFocusTrap';
 
 /**
  * Bottom sheet on phones, centred dialog from `sm` up.
@@ -12,7 +9,7 @@ const FOCUSABLE =
  * `aria-modal` is a promise to the screen reader: nothing outside the panel is reachable. So the
  * panel holds the focus (Tab and Shift+Tab wrap at its edges, a stray focus is pulled back in),
  * Escape closes it, and closing returns the focus to whatever opened it. No library: the trap is
- * the effect below.
+ * `useFocusTrap`, the same one the reveal overlay uses.
  */
 export function Sheet({
   open,
@@ -31,66 +28,7 @@ export function Sheet({
   const headingId = useId();
   const { t } = useI18n();
 
-  // Read through a ref: a re-render of the parent must not tear the trap down and lose the focus.
-  const close = useRef(onClose);
-  useEffect(() => {
-    close.current = onClose;
-  });
-
-  useEffect(() => {
-    if (!open) return;
-    const root = panel.current;
-    if (!root) return;
-    // Captured before the panel joins the tab order: this is where the focus goes back to.
-    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-
-    const reachable = () =>
-      Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-        (element) => element.getClientRects().length > 0,
-      );
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        close.current();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-
-      const items = reachable();
-      const first = items[0] ?? root;
-      const last = items[items.length - 1] ?? root;
-      const active = document.activeElement;
-
-      // A focus outside the panel (it should not happen) restarts from the edge it came in on.
-      const outside = !(active instanceof Node) || !root.contains(active);
-      const atEdge = active === root || (event.shiftKey ? active === first : active === last);
-      if (!outside && !atEdge) return;
-
-      event.preventDefault();
-      (event.shiftKey ? last : first).focus();
-    };
-
-    // The trap is only real if nothing else can park the caret behind the sheet either.
-    const onFocusIn = (event: FocusEvent) => {
-      if (event.target instanceof Node && !root.contains(event.target)) {
-        (reachable()[0] ?? root).focus();
-      }
-    };
-
-    document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('focusin', onFocusIn);
-
-    // A form asks for its first field; a dialog with no fields starts on its own close button.
-    const items = reachable();
-    (items.find((element) => element.matches('input, textarea, select')) ?? items[0] ?? root).focus();
-
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('focusin', onFocusIn);
-      trigger?.focus?.();
-    };
-  }, [open]);
+  useFocusTrap(panel, open, onClose);
 
   if (!open) return null;
 

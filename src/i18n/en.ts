@@ -168,6 +168,15 @@ export const en = {
   'reserve.hiddenNotice': 'Hidden mode: co-buyers appear as Buyer #1, Buyer #2…',
   'reserve.joined': 'You are in on this gift.',
   'reserve.alreadyTaken': 'Someone got there first. Refresh to see who has it.',
+  'reserve.budgetTitle': 'Budget per {scope}',
+  'reserve.budgetCommitted': 'Already committed: {amount}',
+  'reserve.budgetLeft': '{amount} left',
+  'reserve.budgetOver':
+    'You will go over by {amount}: it stays as a negative balance, which this group allows.',
+  'reserve.budgetBlocked':
+    'This group has a strict limit and you are {amount} over. Lower your share or ask an admin.',
+  'reserve.belowMin': 'Below the group minimum of {amount}. It is only a note.',
+  'reserve.splitOver': 'Over by {amount}',
 
   'settings.title': 'Group rules',
   'settings.name': 'Group name',
@@ -196,6 +205,86 @@ export const en = {
   'settings.none': 'None',
   'settings.exclusionsTitle': 'Pairs that cannot be drawn together',
   'settings.exclusionsHint': 'Tap two people to forbid that pairing (couples, siblings). The draw will respect it.',
+  'settings.budgetMode': 'Price flexibility',
+  'settings.budgetMode.strict': 'Strict limit',
+  'settings.budgetMode.flexible': 'Flexible prices',
+  'settings.budgetModeHint':
+    'Flexible: the range is a guide. Going over warns, leaves a negative balance and never blocks. Strict: a reservation above the maximum is refused.',
+  'settings.budgetHint':
+    "The range is per {scope}. In a shared gift each person spends their share, not the whole total.",
+  'settings.collaborationsHint':
+    'Several people can share one gift: each one books their share, so their quota only goes down by that share.',
+  'settings.maxCollaboratorsHint':
+    'Empty means no limit. It only applies while gift pooling is on.',
+  'settings.giftLimitsHint': 'How many gifts one person may take on. Empty means no limit.',
+  'settings.visibilityHint':
+    'Whether a name or only “Buyer #1” is shown. The recipient never sees either.',
+  'settings.wishlistHint':
+    'Closed list: only the owner adds wishes. List plus surprises: others can propose one. Free ideas: no list needed.',
+
+  'settings.rulesPreview': 'What the group will see',
+
+  'rules.title': 'Group rules',
+  'rules.subtitle': 'How gifts work in {name}, in plain language.',
+  'rules.open': 'See the rules',
+  'rules.gotIt': 'Got it',
+  'rules.mode.secret_santa':
+    'Secret Santa: each person gives to one person, chosen by draw. Nobody sees who anyone else gives to.',
+  'rules.mode.all_to_all':
+    "Three Kings gift: anyone can give, or chip in, on anyone's present.",
+  'rules.mode.custom': 'Custom rules: the group sets each limit by hand.',
+  'rules.scope.cycle': 'You will see the list of the person you give to, and nobody else’s.',
+  'rules.scope.all': 'You will see every member’s list.',
+  'rules.participation.free':
+    'The usual thing is everyone gives to everyone, but you can sit out a present; anything bought outside the app simply stays unmarked.',
+  'rules.blind':
+    'Nobody can see the state of their own list: if someone has bought you something, you will not know until the day.',
+  'rules.budget.off': 'Money is off: no prices, no shares, no paid check.',
+  'rules.budget.none': 'Prices are visible, but the group has not set a budget.',
+  'rules.budget.flexible.range':
+    'Guide budget: {min}–{max} per {scope}. Going outside it only warns: the excess shows as a negative balance and never blocks.',
+  'rules.budget.flexible.max':
+    'Guide budget: up to {max} per {scope}. Going over only warns and leaves a negative balance; it never blocks.',
+  'rules.budget.flexible.min':
+    'Guide budget: from {min} per {scope}. Going below only warns.',
+  'rules.budget.strict.range':
+    'Hard budget: {min}–{max} per {scope}. Above the maximum a reservation is refused; below the minimum it only warns.',
+  'rules.budget.strict.max':
+    'Hard budget: up to {max} per {scope}. A reservation above it is refused.',
+  'rules.budget.strict.min':
+    'Minimum: {min} per {scope}. It only warns; a cheaper gift is never refused.',
+  'rules.collab.off': 'One buyer per gift: gifts are not shared.',
+  'rules.collab.on':
+    'Several people can share a gift and each books their share; the quota goes down by the share, not by the total.',
+  'rules.collab.max': 'Several people can share a gift, up to {max} buyers.',
+  'rules.gifts.none': 'No limit on gifts per person.',
+  'rules.gifts.min': 'At least {min} gift(s) per person.',
+  'rules.gifts.max': 'At most {max} gift(s) per person.',
+  'rules.visibility.visual': 'You can see who has bought each gift.',
+  'rules.visibility.hidden': 'Buyers appear as Buyer #1, #2… without a name.',
+  'rules.wishlist.strict_list': 'Closed lists: nobody adds wishes to someone else’s list.',
+  'rules.wishlist.flexible': 'Each person fills their list; others can propose a surprise.',
+  'rules.wishlist.free_ideas': 'No list needed: anyone can propose a gift.',
+
+  'profile.open': 'Your account',
+  'profile.title': 'Your account',
+  'profile.anonymous': 'No name yet',
+  'profile.identity': 'How you appear',
+  'profile.identityHint': 'This name and picture are what the rest of the group sees.',
+  'profile.name': 'Display name',
+  'profile.nameHint': 'Between 1 and 60 characters. It shows up in the members list, the draw card and the buyer list.',
+  'profile.photo': 'Avatar image',
+  'profile.photoHint': 'Paste a link to an image, or leave it empty to show your initial.',
+  'profile.photoClear': 'Remove picture',
+  'profile.preferences': 'Interface',
+  'profile.language': 'Language',
+  'profile.languageHint': 'Saved on this device and in your profile, so a new phone starts where you left off.',
+  'profile.save': 'Save changes',
+  'profile.saved': 'Profile updated.',
+  'profile.savedPartial':
+    'Profile updated, but {count} group(s) still show the old name. Save again to retry.',
+  'profile.session': 'Session',
+  'profile.sessionHint': 'Signing out does not leave any group or delete anything.',
 
   'draw.title': 'Secret Santa draw',
   'draw.run': 'Run the draw',
@@ -217,9 +306,6 @@ export const en = {
   'members.rolesHint': 'The owner can promote people to admin. Admins edit rules, members and the draw.',
   'members.leave': 'Leave the group',
   'members.leaveHint': 'You stop seeing its wish lists. You can come back whenever with the invite code.',
-  'members.leaveAlone':
-    'You are the only person in the group: if you go, nobody is left. To end it, delete the group.',
-  'members.leaveDrawReset': 'The draw is invalidated when somebody leaves: it will have to be redone.',
   'members.leaveSuccessor': '{name} takes over as admin when you leave.',
   'members.leaveConfirm': 'Leave {name}? You will stop seeing this group and its wish lists.',
   'members.leaveYes': 'Leave the group',
@@ -231,6 +317,9 @@ export const en = {
   'members.removeNo': 'Cancel',
   'members.removing': 'Removing…',
   'members.removedToast': '{name} is no longer in the group.',
+  'members.ownerCannotLeave':
+    'The creator cannot leave: the group would be left with nobody in charge. To end it, delete the group from the rules tab.',
+
   'preset.secret_santa': 'Secret Santa',
   'preset.all_to_all': 'Three Kings gift',
   'preset.custom': 'Custom',
@@ -259,4 +348,7 @@ export const en = {
   'issue.too_few_members': 'This mode needs at least {min} people; there are {current}.',
   'issue.collaborators_exceed_members': 'At most {max} collaborator(s) per gift in this group.',
   'issue.strict_list_needs_own_wishes': 'A closed list cannot also demand a minimum number of gifts.',
+  'issue.name_required': 'Give yourself a name: it is what the rest of the group sees.',
+  'issue.name_too_long': 'The name cannot be longer than {max} characters.',
+  'issue.photo_invalid': 'That image link is not a valid URL (it has to start with http).',
 } as const;

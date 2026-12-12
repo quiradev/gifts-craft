@@ -2,6 +2,7 @@ import {
   arrayRemove,
   arrayUnion,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -122,37 +123,18 @@ export async function setMemberRole(
   });
 }
 
-/** El estado privado de un deseo, en lo que a una salida le importa. */
-type WishStateLike = {
-  status?: string;
-  buyers?: { uid: string }[];
-  buyerUids?: string[];
-};
-
 /**
- * Leaving a group — the creator included.
+ * Leaving a group.
  *
- * One batch, because the halves must not drift: the caller's membership document is **marked**
- * (`leftAt`) rather than deleted — nothing about leaving should erase anything, and the record is
- * what lets the group name them later — while their uid is the only one removed from `memberUids`,
- * the counter drops by one, their admin entry goes with them, and their own profile loses the group
- * id (only its owner can tidy a profile document, so this is the only place it can happen). The rules
- * check both directions of it, so a client that gets any of it wrong writes nothing.
+ * One batch, because the two halves must not drift: the caller's membership document goes and
+ * their uid is the only one removed from `memberUids`, the counter drops by one, and their own
+ * profile loses the group id (only its owner can tidy a profile document, so this is the only
+ * place it can happen). The rules check both directions of it — see firestore.rules — so a
+ * client that gets any of it wrong writes nothing.
  *
- * What leaving takes with it is **their wish list**, and only that. Two exceptions, both about money:
- *   · a wish of theirs already `bought` stays — the money was spent, and a spent fact is not something
- *     a departure gets to edit;
- *   · a reservation of theirs on somebody else's gift is released, because a quota that counts
- *     somebody who is gone is a lie. The plan is adjusted; paid rows are not touched.
- *
- * The draw is a plan too: an assignment table naming somebody who left is invalid, so it is emptied
- * here and the group draws again.
- *
- * `successorUid` is the other half of the seat: whoever governs — an admin, or the creator, who
- * governs by being `ownerUid` — and is the last one standing hands the seat to another member in this
- * same batch (`src/lib/succession.ts` decides who, and the rules only allow it while the person
- * writing is on their way out). Without it the group would keep an `adminUids` nobody can use, or
- * (when the creator leaves) nobody at the helm at all.
+ * The owner is excluded by the rules on purpose: there is a single `ownerUid` and no
+ * succession, so an ownerless group is not a state this model has. An owner deletes the group
+ * instead (`deleteGroupCascade`), which is the deliberate path.
  */
 export async function leaveGroup(
   groupId: string,
@@ -160,64 +142,18 @@ export async function leaveGroup(
   successorUid?: string | null,
 ): Promise<void> {
   const firestore = requireDb();
-  const wishes = await getDocs(collection(firestore, 'groups', groupId, 'wishes'));
-  const states = await Promise.all(
-    wishes.docs.map((wish) =>
-      getDoc(doc(firestore, 'groups', groupId, 'wishes', wish.id, 'private', 'state')),
-    ),
-  );
-
   const batch = writeBatch(firestore);
-  wishes.docs.forEach((wish, index) => {
-    const data = wish.data() as { recipientUid?: string };
-    const snapshot = states[index];
-    if (!snapshot) return;
-    const state = snapshot.data() as WishStateLike | undefined;
-    const paid = state?.status === 'bought';
-
-    if (data.recipientUid === uid) {
-      // Their list goes with them, except what already carries money.
-      if (!paid) {
-        batch.delete(doc(firestore, 'groups', groupId, 'wishes', wish.id, 'private', 'state'));
-        batch.delete(wish.ref);
-      }
-      return;
-    }
-
-    const buyerUids = state?.buyerUids ?? [];
-    if (paid || !state || !buyerUids.includes(uid)) return;
-
-    const remaining = buyerUids.filter((buyerUid) => buyerUid !== uid);
-    const buyers = (state.buyers ?? []).filter((buyer) => buyer.uid !== uid);
-    batch.update(
-      doc(firestore, 'groups', groupId, 'wishes', wish.id, 'private', 'state'),
-      remaining.length === 0
-        ? {
-            status: 'available',
-            buyers: [],
-            buyerUids: [],
-            reservedByUid: null,
-            updatedAt: serverTimestamp(),
-          }
-        : { buyers, buyerUids: remaining, updatedAt: serverTimestamp() },
-    );
-  });
-
-  batch.update(doc(firestore, 'groups', groupId, 'members', uid), { leftAt: serverTimestamp() });
+  batch.delete(doc(firestore, 'groups', groupId, 'members', uid));
   batch.update(doc(firestore, 'groups', groupId), {
     memberUids: arrayRemove(uid),
     memberCount: increment(-1),
     adminUids: arrayRemove(uid),
-    // The draw named somebody who is leaving: invalid, so it goes and the group draws again.
-    assignments: {},
-    assignmentsDrawnAt: null,
-    assignmentsRevealedAt: null,
     updatedAt: serverTimestamp(),
   });
-  // `arrayUnion` and `arrayRemove` cannot be combined on one field in a single write, so the handover
-  // is a second write to the same document: Firestore applies the batch in order and the rules judge
-  // the final state, so the leaver is out and the successor is in, with a membership document that now
-  // says `admin`.
+  // `arrayUnion` and `arrayRemove` cannot be combined on one field in a single write, so the
+  // handover is a second write to the same document: Firestore applies the batch in order and
+  // the rules judge the final state, so the leaver is out and the successor is in, with a
+  // membership document that now says `admin`. `src/lib/succession.ts` decides who.
   if (successorUid) {
     batch.update(doc(firestore, 'groups', groupId), { adminUids: arrayUnion(successorUid) });
     batch.update(doc(firestore, 'groups', groupId, 'members', successorUid), { role: 'admin' });
@@ -227,30 +163,23 @@ export async function leaveGroup(
 }
 
 /**
- * Removing somebody else, by an admin or the creator (while the creator is inside).
+ * Removing somebody else, by an admin or the owner.
  *
- * Same batch shape as leaving, with the victim instead of the caller: their membership document is
- * *marked* (`removedAt`, never deleted — same reason as leaving: nothing about a departure erases the
- * record), exactly their uid is dropped from `memberUids`, `memberCount` drops and any admin entry of
- * theirs is cleared. The rules cannot name the victim, so they pin the shape (exactly one uid leaves,
- * the caller and the creator stay) and `isMember` needs both halves — a half-done removal grants
- * nothing. Nobody can remove the creator, and nobody can remove themselves: that is `leaveGroup`.
- *
- * The draw is invalidated here for the same reason as in `leaveGroup`: it named somebody who is gone.
+ * Same batch shape as leaving, with the victim instead of the caller: their membership document
+ * goes, exactly their uid is dropped from `memberUids`, `memberCount` drops and any admin entry
+ * of theirs is cleared. The rules cannot name the victim, so they pin the shape (exactly one uid
+ * leaves, the caller and the owner stay) and `isMember` needs both halves — a half-done removal
+ * grants nothing. Nobody can remove the owner, and nobody can remove themselves: that is
+ * `leaveGroup`.
  */
 export async function removeMember(groupId: string, victimUid: string): Promise<void> {
   const firestore = requireDb();
   const batch = writeBatch(firestore);
-  batch.update(doc(firestore, 'groups', groupId, 'members', victimUid), {
-    removedAt: serverTimestamp(),
-  });
+  batch.delete(doc(firestore, 'groups', groupId, 'members', victimUid));
   batch.update(doc(firestore, 'groups', groupId), {
     memberUids: arrayRemove(victimUid),
     memberCount: increment(-1),
     adminUids: arrayRemove(victimUid),
-    assignments: {},
-    assignmentsDrawnAt: null,
-    assignmentsRevealedAt: null,
     updatedAt: serverTimestamp(),
   });
   await batch.commit();
@@ -282,11 +211,18 @@ export async function forgetGroup(groupId: string, uid: string): Promise<void> {
 export async function deleteGroupCascade(groupId: string, requesterUid: string): Promise<void> {
   const firestore = requireDb();
 
-  const groupSnap = await getDoc(doc(firestore, 'groups', groupId));
+  const groupRef = doc(firestore, 'groups', groupId);
+  const groupSnap = await getDoc(groupRef);
   if (!groupSnap.exists()) throw new AppError('unavailable');
   const group = groupSnap.data() as Group;
   if (group.ownerUid !== requesterUid) throw new AppError('unavailable');
 
+  /**
+   * Every attempt starts by reading what is actually there. A run that died half-way (429, a
+   * lost connection, a closed tab) leaves fewer children behind, so pressing the button again
+   * finishes the job instead of chasing documents that no longer exist — and the group is
+   * still alive, which is what every one of these deletes is authorised against.
+   */
   const [members, wishes] = await Promise.all([
     getDocs(collection(firestore, 'groups', groupId, 'members')),
     getDocs(collection(firestore, 'groups', groupId, 'wishes')),
@@ -297,13 +233,20 @@ export async function deleteGroupCascade(groupId: string, requesterUid: string):
       doc(firestore, 'groups', groupId, 'wishes', wish.id, 'private', 'state'),
       wish.ref,
     ]),
-    // The creator's own record is left behind on purpose: no admin is allowed to delete it (that would
-    // be locking the creator out of their own group by hand), and that guard is worth more than one
-    // orphan document under a group that no longer exists.
-    ...members.docs.filter((member) => member.id !== group.ownerUid).map((member) => member.ref),
-    doc(firestore, 'groups', groupId),
-    ...(group.inviteCode ? [doc(firestore, 'invites', group.inviteCode)] : []),
+    ...members.docs.map((member) => member.ref),
   ];
+
+  // The invite goes before its group: its delete rule names the group as the owner's, so it
+  // stops being deletable the moment the group document is gone. Its id comes from a field of
+  // the group, not from a query, so a retry after a run that died between the two steps used
+  // to enqueue a document that no longer existed — and a delete of a missing document makes
+  // the rule read `resource.data` as null, which is an evaluation error: the batch failed and
+  // the group could never be deleted again. Reading it first is what makes the retry work.
+  if (group.inviteCode) {
+    const inviteRef = doc(firestore, 'invites', group.inviteCode);
+    const invite = await getDoc(inviteRef);
+    if (invite.exists()) refs.push(inviteRef);
+  }
 
   // Firestore caps a batch at 500 writes; 200 keeps the batches comfortably small.
   for (let index = 0; index < refs.length; index += 200) {
@@ -311,6 +254,11 @@ export async function deleteGroupCascade(groupId: string, requesterUid: string):
     for (const ref of refs.slice(index, index + 200)) batch.delete(ref);
     await batch.commit();
   }
+
+  // The group document is the last step, on its own. Bundled into the final batch it was the
+  // one write whose failure orphaned everything a previous batch had not reached: no group
+  // means no admin, and no admin means nobody can ever clean up.
+  await deleteDoc(groupRef);
 
   // Only the owner can tidy their own profile; other members keep a stale id (see above).
   await updateDoc(doc(firestore, 'users', requesterUid), { groupIds: arrayRemove(groupId) }).catch(

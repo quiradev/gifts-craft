@@ -4,6 +4,12 @@ export type GameMode = 'secret_santa' | 'all_to_all' | 'custom';
 export type VisibilityMode = 'visual' | 'hidden';
 export type WishlistMode = 'strict_list' | 'flexible' | 'free_ideas';
 export type BudgetScope = 'gift' | 'person';
+/**
+ * `flexible` is the default on purpose: before this field existed nothing blocked a
+ * reservation, so making it strict by default would silently start refusing gifts that
+ * groups used to allow. `strict` is an explicit tightening, chosen by the admin.
+ */
+export type BudgetMode = 'strict' | 'flexible';
 
 export type GroupSettings = {
   mode: GameMode;
@@ -12,6 +18,7 @@ export type GroupSettings = {
   maxBudgetCents: number | null;
   minBudgetCents: number | null;
   budgetScope: BudgetScope;
+  budgetMode: BudgetMode;
   enableMoneyTracking: boolean;
   allowCollaborations: boolean;
   maxCollaboratorsPerGift: number | null;
@@ -27,6 +34,7 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     maxBudgetCents: null,
     minBudgetCents: null,
     budgetScope: 'gift',
+    budgetMode: 'flexible',
     enableMoneyTracking: true,
     allowCollaborations: false,
     maxCollaboratorsPerGift: 1,
@@ -40,6 +48,7 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     maxBudgetCents: null,
     minBudgetCents: null,
     budgetScope: 'gift',
+    budgetMode: 'flexible',
     enableMoneyTracking: true,
     allowCollaborations: true,
     maxCollaboratorsPerGift: null,
@@ -53,6 +62,7 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     maxBudgetCents: null,
     minBudgetCents: null,
     budgetScope: 'gift',
+    budgetMode: 'flexible',
     enableMoneyTracking: false,
     allowCollaborations: true,
     maxCollaboratorsPerGift: 2,
@@ -70,6 +80,11 @@ export function normalizeSettings(input: Partial<GroupSettings>): GroupSettings 
   const base = DEFAULT_PRESETS[input.mode ?? 'custom'];
   const settings: GroupSettings = { ...base, ...input };
 
+  // A group written before this setting existed has no `budgetMode`; it must keep behaving
+  // as it did (nothing blocked), which is what `flexible` means.
+  if (settings.budgetMode !== 'strict' && settings.budgetMode !== 'flexible') {
+    settings.budgetMode = base.budgetMode;
+  }
   if (!settings.enableMoneyTracking) {
     settings.maxBudgetCents = null;
     settings.minBudgetCents = null;
@@ -101,8 +116,15 @@ export function normalizeSettings(input: Partial<GroupSettings>): GroupSettings 
   return settings;
 }
 
-export type ValidationIssue = { code: string; detail?: Record<string, number> };
+/**
+ * A soft ceiling is the rule unless the group chose `strict`. Reading it this way also keeps
+ * groups stored before the field existed on their old behaviour (nothing blocked).
+ */
+export function isBudgetFlexible(settings: GroupSettings): boolean {
+  return settings.budgetMode !== 'strict';
+}
 
+export type ValidationIssue = { code: string; detail?: Record<string, number> };
 export function validateSettings(
   settings: GroupSettings,
   memberCount: number,

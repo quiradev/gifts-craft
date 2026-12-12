@@ -16,6 +16,7 @@ export function WishesTab({
   viewerName,
   namesByUid,
   role,
+  onWatchWish,
   onError,
 }: {
   groupId: string;
@@ -26,6 +27,8 @@ export function WishesTab({
   viewerName: string;
   namesByUid: Map<string, string>;
   role: 'owner' | 'admin' | 'member';
+  /** Opens the buyer-space listener for one wish; the card calls it when it scrolls in. */
+  onWatchWish: (wishId: string) => void;
   onError: (message: string) => void;
 }) {
   const { t } = useI18n();
@@ -66,6 +69,7 @@ export function WishesTab({
                 settings={settings}
                 viewerUid={viewerUid}
                 namesByUid={namesByUid}
+                onWatch={onWatchWish}
                 onOpen={setOpened}
               />
             ))}
@@ -96,6 +100,7 @@ export function WishesTab({
                     settings={settings}
                     viewerUid={viewerUid}
                     namesByUid={namesByUid}
+                    onWatch={onWatchWish}
                     onOpen={setOpened}
                   />
                 ))}
@@ -119,6 +124,7 @@ export function WishesTab({
         open={live !== null}
         onClose={() => setOpened(null)}
         wish={live}
+        wishes={wishes}
         settings={settings}
         groupId={groupId}
         viewerUid={viewerUid}

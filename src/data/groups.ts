@@ -73,30 +73,12 @@ function requireDb() {
   return db;
 }
 
-/** Collision is settled by the invite document id itself: two groups cannot own one code. */
-async function createUniqueCode(groupId: string, groupName: string, uid: string): Promise<string> {
-  const firestore = requireDb();
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    const code = randomCode();
-    const ref = doc(firestore, 'invites', code);
-    const existing = await getDoc(ref);
-    if (existing.exists()) continue;
-    await runTransaction(firestore, async (tx) => {
-      const again = await tx.get(ref);
-      if (again.exists()) throw new AppError('collision');
-      tx.set(ref, {
-        groupId,
-        groupName,
-        createdByUid: uid,
-        createdAt: serverTimestamp(),
-        revoked: false,
-        uses: 0,
-      });
-    });
-    return code;
-  }
-  throw new AppError('collision');
-}
+/**
+ * A collision on the invite code is not a failure: the code is random, so the transaction
+ * starts again with a new one. `createGroup` is the only writer (rules tie the invite to the
+ * group and its owner), so this is a retry signal and not an error the UI should see.
+ */
+class InviteCodeTaken extends Error {}
 
 export function subscribeGroups(
   uid: string,
@@ -160,38 +142,64 @@ export async function createGroup(input: {
   const firestore = requireDb();
   const groupRef = doc(collection(firestore, 'groups'));
   const settings = normalizeSettings({ ...DEFAULT_PRESETS[input.mode], mode: input.mode });
-  const code = await createUniqueCode(groupRef.id, input.name, input.uid);
 
-  await runTransaction(firestore, async (tx) => {
-    tx.set(groupRef, {
-      name: input.name.trim(),
-      inviteCode: code,
-      ownerUid: input.uid,
-      adminUids: [],
-      memberUids: [input.uid],
-      memberCount: 1,
-      settings,
-      exclusions: [],
-      assignments: {},
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    tx.set(doc(firestore, 'groups', groupRef.id, 'members', input.uid), {
-      uid: input.uid,
-      displayName: input.displayName,
-      photoURL: input.photoURL,
-      role: 'owner',
-      inviteCode: code,
-      joinedAt: serverTimestamp(),
-    });
-    tx.set(
-      doc(firestore, 'users', input.uid),
-      { groupIds: arrayUnion(groupRef.id) },
-      { merge: true },
-    );
-  });
+  /**
+   * The invite and the group are written in the *same* transaction. The rules only accept an
+   * invite whose group — as the request leaves it — belongs to the caller, which is what
+   * stops any signed-in stranger from seeding codes and fake names. A taken code restarts
+   * the transaction with a fresh one; nothing has been written yet.
+   */
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const code = randomCode();
+    const inviteRef = doc(firestore, 'invites', code);
+    try {
+      await runTransaction(firestore, async (tx) => {
+        const taken = await tx.get(inviteRef);
+        if (taken.exists()) throw new InviteCodeTaken();
 
-  return groupRef.id;
+        tx.set(groupRef, {
+          name: input.name.trim(),
+          inviteCode: code,
+          ownerUid: input.uid,
+          adminUids: [],
+          memberUids: [input.uid],
+          memberCount: 1,
+          settings,
+          exclusions: [],
+          assignments: {},
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        tx.set(doc(firestore, 'groups', groupRef.id, 'members', input.uid), {
+          uid: input.uid,
+          displayName: input.displayName,
+          photoURL: input.photoURL,
+          role: 'owner',
+          inviteCode: code,
+          joinedAt: serverTimestamp(),
+        });
+        tx.set(inviteRef, {
+          groupId: groupRef.id,
+          groupName: input.name.trim(),
+          createdByUid: input.uid,
+          createdAt: serverTimestamp(),
+          revoked: false,
+          uses: 0,
+        });
+        tx.set(
+          doc(firestore, 'users', input.uid),
+          { groupIds: arrayUnion(groupRef.id) },
+          { merge: true },
+        );
+      });
+      return groupRef.id;
+    } catch (error) {
+      if (error instanceof InviteCodeTaken) continue;
+      throw error;
+    }
+  }
+
+  throw new AppError('collision');
 }
 
 /**

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../i18n';
 import { Sheet, inputClass } from './Sheet';
 import type { Wish } from '../lib/wishes';
-import { effectiveStatus } from '../lib/wishes';
+import { canRelease, effectiveStatus, projectBudget } from '../lib/wishes';
 import { formatMoney, splitEvenly } from '../lib/money';
 import { confirmBought, joinWish, releaseWish, reserveWish, setBuyerPaid } from '../data/wishes';
 import type { GroupSettings } from '../lib/settings';
@@ -16,6 +16,7 @@ export function ReserveSheet({
   open,
   onClose,
   wish,
+  wishes,
   settings,
   groupId,
   viewerUid,
@@ -27,6 +28,7 @@ export function ReserveSheet({
   open: boolean;
   onClose: () => void;
   wish: Wish | null;
+  wishes: Wish[];
   settings: GroupSettings;
   groupId: string;
   viewerUid: string;
@@ -45,6 +47,7 @@ export function ReserveSheet({
   const status = wish ? effectiveStatus(wish) : 'available';
   const buyers = state?.buyers ?? [];
   const mine = buyers.find((buyer) => buyer.uid === viewerUid) ?? null;
+  const mineUid = mine?.uid ?? null;
   const price = state?.priceCents ?? null;
   const money = settings.enableMoneyTracking;
 
@@ -52,8 +55,16 @@ export function ReserveSheet({
     if (!open) return;
     setWithOthers(false);
     setKeepOpen(false);
-    setAmount(price !== null && money ? (price / 100).toFixed(2) : '');
-  }, [open, price, money, wish?.id]);
+    if (price === null || !money) {
+      setAmount('');
+      return;
+    }
+    // Opening a gift someone else has reserved means joining: the fair default is the even
+    // split among everyone who will be in it, not the whole price.
+    const headcount = Math.max(buyers.length + (mine ? 0 : 1), 1);
+    const share = splitEvenly(price, headcount)[0] ?? price;
+    setAmount((share / 100).toFixed(2));
+  }, [open, price, money, wish?.id, buyers.length, mineUid]);
 
   const proposed = useMemo(() => {
     if (!money || price === null) return [];
@@ -78,6 +89,22 @@ export function ReserveSheet({
 
   const amountCents = amount.trim() === '' ? null : Math.round(Number(amount.replace(',', '.')) * 100);
 
+  /**
+   * Budget only matters when the viewer is taking a share: reserving or joining. Once you are
+   * in, `committedCentsFor` already counts your own share and projecting again would double it.
+   */
+  const budgetRelevant = money && (status === 'available' || (status === 'reserved' && !mine));
+  const projection = budgetRelevant
+    ? projectBudget({
+        settings,
+        viewerUid,
+        wishes,
+        shareCents: amountCents ?? price ?? 0,
+        priceCents: price,
+      })
+    : null;
+  const budgetBlocked = Boolean(projection?.exceeds && projection.strict);
+
   return (
     <Sheet
       open={open}
@@ -88,7 +115,7 @@ export function ReserveSheet({
           {status === 'available' ? (
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || budgetBlocked}
               onClick={() =>
                 void run(() =>
                   reserveWish({
@@ -110,7 +137,7 @@ export function ReserveSheet({
           {status === 'reserved' && !mine && settings.allowCollaborations ? (
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || budgetBlocked}
               onClick={() =>
                 void run(() =>
                   joinWish({
@@ -139,7 +166,7 @@ export function ReserveSheet({
             </button>
           ) : null}
 
-          {status === 'reserved' && (mine || role !== 'member') ? (
+          {status === 'reserved' && (state ? canRelease(wish, viewerUid, role).ok : false) ? (
             <button
               type="button"
               disabled={busy}
@@ -172,11 +199,30 @@ export function ReserveSheet({
           <fieldset className="space-y-2">
             <legend className="text-sm font-semibold">{t('reserve.mode')}</legend>
             <label className="flex items-center gap-2 text-sm">
-              <input type="radio" name="mode" checked={!withOthers} onChange={() => setWithOthers(false)} />
+              <input
+                type="radio"
+                name="mode"
+                checked={!withOthers}
+                onChange={() => {
+                  setWithOthers(false);
+                  if (money && price !== null) setAmount((price / 100).toFixed(2));
+                }}
+              />
               {t('reserve.solo')}
             </label>
             <label className="flex items-center gap-2 text-sm">
-              <input type="radio" name="mode" checked={withOthers} onChange={() => setWithOthers(true)} />
+              <input
+                type="radio"
+                name="mode"
+                checked={withOthers}
+                onChange={() => {
+                  setWithOthers(true);
+                  if (money && price !== null) {
+                    const share = splitEvenly(price, 2)[0] ?? price;
+                    setAmount((share / 100).toFixed(2));
+                  }
+                }}
+              />
               {t('reserve.withOthers')}
             </label>
             {withOthers ? (
@@ -204,10 +250,50 @@ export function ReserveSheet({
                 {t('reserve.splitEven')}: {proposed.map((cents) => formatMoney(cents, locale)).join(' · ')}
               </p>
             ) : null}
-            {price !== null && amountCents !== null && amountCents !== price && status === 'available' ? (
+            {price !== null && amountCents !== null && amountCents < price && status === 'available' ? (
               <p className="numeric text-xs text-warning">
                 {t('reserve.incomplete', { amount: formatMoney(price - amountCents, locale) })}
               </p>
+            ) : null}
+            {price !== null && amountCents !== null && amountCents > price && status === 'available' ? (
+              <p className="numeric text-xs text-muted">
+                {t('reserve.splitOver', { amount: formatMoney(amountCents - price, locale) })}
+              </p>
+            ) : null}
+            {projection ? (
+              <div className="space-y-1 border-t border-border pt-2 text-xs">
+                <p className="text-muted">
+                  {t('reserve.budgetTitle', {
+                    scope: t(projection.scope === 'person' ? 'settings.scope.person' : 'settings.scope.gift'),
+                  })}
+                  : <span className="numeric">{formatMoney(projection.limitCents, locale)}</span>
+                </p>
+                {projection.scope === 'person' && projection.committedCents > 0 ? (
+                  <p className="text-muted">
+                    {t('reserve.budgetCommitted', {
+                      amount: formatMoney(projection.committedCents, locale),
+                    })}
+                  </p>
+                ) : null}
+                {projection.exceeds ? (
+                  <p className={projection.strict ? 'text-danger' : 'text-warning'}>
+                    {t(projection.strict ? 'reserve.budgetBlocked' : 'reserve.budgetOver', {
+                      amount: formatMoney(Math.abs(projection.remainingCents), locale),
+                    })}
+                  </p>
+                ) : (
+                  <p className="text-muted">
+                    {t('reserve.budgetLeft', {
+                      amount: formatMoney(projection.remainingCents, locale),
+                    })}
+                  </p>
+                )}
+                {projection.belowMinimum && settings.minBudgetCents !== null ? (
+                  <p className="text-muted">
+                    {t('reserve.belowMin', { amount: formatMoney(settings.minBudgetCents, locale) })}
+                  </p>
+                ) : null}
+              </div>
             ) : null}
           </div>
         ) : null}

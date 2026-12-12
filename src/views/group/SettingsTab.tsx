@@ -7,6 +7,7 @@ import { updateGroupName, updateGroupSettings, deleteGroupCascade } from '../../
 import type { Group } from '../../data/groups';
 import { inputClass } from '../../components/Sheet';
 import { ShareInvite } from '../../components/ShareInvite';
+import { RulesSummary } from '../../components/GroupRules';
 
 const PRESET_LABEL: Record<GameMode, TranslationKey> = {
   secret_santa: 'preset.secret_santa',
@@ -171,15 +172,28 @@ export function SettingsTab({
           />
           <Toggle
             label={t('settings.collaborations')}
+            hint={t('settings.collaborationsHint')}
             checked={settings.allowCollaborations}
             onChange={(checked) => patch({ allowCollaborations: checked })}
           />
         </div>
 
+        <section className="rounded-2xl border border-border bg-surface p-4">
+          <p className="text-sm font-semibold">{t('settings.rulesPreview')}</p>
+          <div className="mt-3">
+            <RulesSummary settings={settings} />
+          </div>
+        </section>
+
         {settings.enableMoneyTracking ? (
           <div className="space-y-3 rounded-2xl border border-border bg-surface p-4">
             <p className="text-sm font-semibold">
               {t('settings.budget', {
+                scope: t(settings.budgetScope === 'person' ? 'settings.scope.person' : 'settings.scope.gift'),
+              })}
+            </p>
+            <p className="text-xs text-muted">
+              {t('settings.budgetHint', {
                 scope: t(settings.budgetScope === 'person' ? 'settings.scope.person' : 'settings.scope.gift'),
               })}
             </p>
@@ -206,11 +220,31 @@ export function SettingsTab({
                 </select>
               </label>
             </div>
+
+            <div className="space-y-2">
+              <p className="text-sm font-semibold">{t('settings.budgetMode')}</p>
+              <div className="flex flex-wrap gap-2">
+                {(['flexible', 'strict'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => patch({ budgetMode: mode })}
+                    className={`touch-target rounded-full px-4 text-sm font-semibold ${
+                      settings.budgetMode === mode ? 'bg-secondary text-neutral' : 'border border-border text-muted'
+                    }`}
+                  >
+                    {t(mode === 'flexible' ? 'settings.budgetMode.flexible' : 'settings.budgetMode.strict')}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-muted">{t('settings.budgetModeHint')}</p>
+            </div>
           </div>
         ) : null}
 
         <div className="space-y-3 rounded-2xl border border-border bg-surface p-4">
           <p className="text-sm font-semibold">{t('settings.giftLimits')}</p>
+          <p className="text-xs text-muted">{t('settings.giftLimitsHint')}</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <NumberField label={t('settings.min')} value={settings.minGifts} onChange={(value) => patch({ minGifts: value })} />
             <NumberField label={t('settings.max')} value={settings.maxGifts} onChange={(value) => patch({ maxGifts: value })} />
@@ -221,12 +255,13 @@ export function SettingsTab({
               value={settings.maxCollaboratorsPerGift}
               onChange={(value) => patch({ maxCollaboratorsPerGift: value })}
             />
-            <p className="self-end text-xs text-muted">{t('settings.unlimited')}: —</p>
+            <p className="self-end text-xs text-muted">{t('settings.maxCollaboratorsHint')}</p>
           </div>
         </div>
 
         <div className="space-y-3 rounded-2xl border border-border bg-surface p-4">
           <p className="text-sm font-semibold">{t('settings.visibility')}</p>
+          <p className="text-xs text-muted">{t('settings.visibilityHint')}</p>
           <select
             value={settings.visibilityMode}
             onChange={(event) => patch({ visibilityMode: event.target.value as GroupSettings['visibilityMode'] })}
@@ -237,6 +272,7 @@ export function SettingsTab({
           </select>
 
           <p className="text-sm font-semibold">{t('settings.wishlistMode')}</p>
+          <p className="text-xs text-muted">{t('settings.wishlistHint')}</p>
           <select
             value={settings.wishlistMode}
             onChange={(event) => patch({ wishlistMode: event.target.value as GroupSettings['wishlistMode'] })}

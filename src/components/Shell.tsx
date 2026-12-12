@@ -1,33 +1,46 @@
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { LOCALES, useI18n } from '../i18n';
+import { useI18n } from '../i18n';
 import { useAuth } from '../auth/AuthProvider';
 import { useOnline } from '../app/router';
+import { saveLocalePreference, saveProfile, subscribeUserProfile } from '../data/users';
+import type { UserProfile } from '../data/users';
+import type { ProfileDraft } from '../lib/profile';
+import { LanguagePicker, ProfileButton, ProfilePanel } from './ProfilePanel';
 
-function LanguageSwitcher() {
-  const { locale, setLocale } = useI18n();
-  return (
-    <div className="flex items-center gap-1 rounded-full border border-border bg-surface p-0.5">
-      {LOCALES.map((code) => (
-        <button
-          key={code}
-          type="button"
-          onClick={() => setLocale(code)}
-          aria-pressed={locale === code}
-          className={`touch-target rounded-full px-3 text-xs font-semibold uppercase tracking-wide transition-colors ${
-            locale === code ? 'bg-secondary text-neutral' : 'text-muted hover:text-secondary'
-          }`}
-        >
-          {code}
-        </button>
-      ))}
-    </div>
-  );
-}
-
+/**
+ * App chrome. The account is a single entry point — the person's face — because everything
+ * account-shaped (name, avatar, language, sign out) lives in that panel: the header is not
+ * the place for a language switch nobody looks at.
+ */
 export function Shell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const { user, signOut } = useAuth();
   const online = useOnline();
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!user) {
+      setProfile(null);
+      return;
+    }
+    return subscribeUserProfile(user.uid, setProfile, () => setProfile(null));
+  }, [user]);
+
+  // Until the profile document arrives (or on a first sign-in) the session is the best we have.
+  const name = profile?.displayName || user?.displayName?.trim() || user?.email?.split('@')[0] || '';
+  const photoURL = profile?.photoURL || user?.photoURL || '';
+
+  const save = async (draft: ProfileDraft) => {
+    setSaving(true);
+    try {
+      return await saveProfile(draft);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="flex min-h-dvh flex-col bg-neutral">
@@ -40,16 +53,12 @@ export function Shell({ children }: { children: ReactNode }) {
             {t('app.name')}
           </a>
           <div className="flex items-center gap-2">
-            <LanguageSwitcher />
+            {/* Signed out there is no profile to edit, so the language stays reachable here. */}
             {user ? (
-              <button
-                type="button"
-                onClick={() => void signOut()}
-                className="touch-target rounded-xl border border-border px-3 text-sm text-muted hover:text-secondary"
-              >
-                {t('action.signOut')}
-              </button>
-            ) : null}
+              <ProfileButton name={name} photoURL={photoURL} onClick={() => setPanelOpen(true)} />
+            ) : (
+              <LanguagePicker />
+            )}
           </div>
         </div>
       </header>
@@ -64,6 +73,22 @@ export function Shell({ children }: { children: ReactNode }) {
       ) : null}
 
       <main className="mx-auto w-full max-w-[1120px] flex-1 px-4 py-6 sm:px-6 sm:py-10">{children}</main>
+
+      {user ? (
+        <ProfilePanel
+          open={panelOpen}
+          onClose={() => setPanelOpen(false)}
+          name={name}
+          photoURL={photoURL}
+          saving={saving}
+          onSave={save}
+          onSignOut={() => {
+            setPanelOpen(false);
+            void signOut();
+          }}
+          onLocaleChange={(locale) => void saveLocalePreference(locale)}
+        />
+      ) : null}
     </div>
   );
 }

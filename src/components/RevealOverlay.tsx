@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import type { Member } from '../data/groups';
 import type { Wish } from '../lib/wishes';
 
@@ -65,6 +66,10 @@ function Confetti() {
 /**
  * The card reveal. Shown once per member per draw: the key that records "already seen"
  * includes the draw timestamp, so a re-draw replays it.
+ *
+ * It is a dialog but not a `Sheet`: the spec asks for a centred card with confetti and the reel
+ * phase has no controls at all, so the panel joins the tab order itself (`tabIndex={-1}`) and the
+ * shared `useFocusTrap` holds the keyboard while it is open.
  */
 export function RevealOverlay({
   open,
@@ -83,33 +88,58 @@ export function RevealOverlay({
 }) {
   const { t } = useI18n();
   const [phase, setPhase] = useState<Phase>('reel');
+  const panel = useRef<HTMLDivElement>(null);
+  const news = useRef<HTMLParagraphElement>(null);
+  const labelId = useId();
+
+  useFocusTrap(panel, open, onClose);
+
+  /**
+   * The reel restarts on every open. Reset it while rendering, not in an effect: a re-draw
+   * reopens this component without unmounting it, and an effect would paint the previous card for
+   * a frame — the focus would land on it and then be lost with it.
+   */
+  const [reeledFor, setReeledFor] = useState(open);
+  if (reeledFor !== open) {
+    setReeledFor(open);
+    setPhase('reel');
+  }
 
   useEffect(() => {
-    if (!open) return;
-    setPhase('reel');
+    if (!open || phase !== 'reel') return;
     const timer = window.setTimeout(() => setPhase('card'), REEL_MS);
     return () => window.clearTimeout(timer);
-  }, [open]);
+  }, [open, phase]);
 
+  /**
+   * The card lands while the trap holds the focus on the panel. Without this the caret would stay
+   * on a panel that no longer says what it said, and the news would go unannounced: it is born
+   * together with its text, so it has to be focused to be read.
+   */
   useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+    if (!open || phase !== 'card') return;
+    news.current?.focus();
+  }, [open, phase]);
 
   if (!open) return null;
 
   const reel = members.length > 0 ? [...members, ...members] : [];
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-secondary/85 px-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={t('reveal.title')}>
-      <div className="relative w-full max-w-sm overflow-hidden rounded-3xl border border-border bg-surface p-6 text-center shadow-[0_12px_32px_rgba(27,42,47,.35)]">
+    <div className="fixed inset-0 z-50 grid place-items-center bg-secondary/85 px-4 backdrop-blur-sm">
+      <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={labelId}
+        tabIndex={-1}
+        className="relative w-full max-w-sm overflow-hidden rounded-3xl border border-border bg-surface p-6 text-center shadow-[0_12px_32px_rgba(27,42,47,.35)] focus-visible:outline-none"
+      >
         {phase === 'reel' ? (
           <div className="space-y-4">
-            <p className="text-sm font-semibold uppercase tracking-wide text-muted">{t('reveal.title')}</p>
+            <p id={labelId} className="text-sm font-semibold uppercase tracking-wide text-muted">
+              {t('reveal.title')}
+            </p>
             <div className="mx-auto h-40 w-24 overflow-hidden rounded-2xl border border-border bg-neutral">
               <div className="reel-track flex flex-col items-center gap-3 py-3">
                 {reel.map((member, index) => (
@@ -121,17 +151,31 @@ export function RevealOverlay({
         ) : (
           <div className="card-pop relative space-y-4">
             <Confetti />
-            <p className="text-sm font-semibold uppercase tracking-wide text-muted">{t('reveal.onlyYou')}</p>
+            <p id={labelId} className="text-sm font-semibold uppercase tracking-wide text-muted">
+              {t('reveal.onlyYou')}
+            </p>
 
             {recipient ? (
               <div className="flex flex-col items-center gap-3">
                 <Avatar member={recipient} size={88} />
-                <p className="font-display text-2xl font-bold" aria-live="polite">
+                <p
+                  ref={news}
+                  tabIndex={-1}
+                  aria-live="polite"
+                  className="font-display text-2xl font-bold focus-visible:outline-none"
+                >
                   {t('reveal.yours', { name: recipient.displayName })}
                 </p>
               </div>
             ) : (
-              <p className="text-muted">{t('draw.notDrawn')}</p>
+              <p
+                ref={news}
+                tabIndex={-1}
+                aria-live="polite"
+                className="text-muted focus-visible:outline-none"
+              >
+                {t('draw.notDrawn')}
+              </p>
             )}
 
             <div className="rounded-2xl bg-neutral p-3 text-left">

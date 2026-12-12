@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import type { TranslationKey } from '../i18n';
 import { useAuth } from '../auth/AuthProvider';
@@ -6,7 +6,8 @@ import { subscribeGroup, isMemberOf, subscribeMembers } from '../data/groups';
 import type { Group, Member, Role } from '../data/groups';
 import { forgetGroup } from '../data/groupAdmin';
 import { subscribeWishes } from '../data/wishes';
-import { redactFor } from '../lib/wishes';
+import type { WishFeed } from '../data/wishes';
+import { needsEveryWishState, redactFor } from '../lib/wishes';
 import type { Wish } from '../lib/wishes';
 import { navigate } from '../app/router';
 import type { GroupTab } from '../app/router';
@@ -15,10 +16,17 @@ import { DrawTab } from './group/DrawTab';
 import { MembersTab } from './group/MembersTab';
 import { SettingsTab } from './group/SettingsTab';
 import { RevealOverlay } from '../components/RevealOverlay';
+import { GroupRules, RulesButton } from '../components/GroupRules';
 import { ShareInvite } from '../components/ShareInvite';
+import { rulesSignature } from '../lib/rulesSummary';
 
 function revealStorageKey(groupId: string, drawnAtMillis: number): string {
   return `giftscraft.revealed.${groupId}.${drawnAtMillis}`;
+}
+
+/** Dismissal is per rules version: change a rule and the dialog comes back for everybody. */
+function rulesStorageKey(groupId: string, signature: string): string {
+  return `giftscraft.rules.${groupId}.${signature}`;
 }
 
 const TABS: { id: GroupTab; label: TranslationKey }[] = [
@@ -62,11 +70,12 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
   const { t } = useI18n();
   const { user } = useAuth();
   const [group, setGroup] = useState<Group | null>(null);
-  const [memberRecords, setMemberRecords] = useState<Member[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
   const [wishes, setWishes] = useState<Wish[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showReveal, setShowReveal] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
   const [removed, setRemoved] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'error' | 'info' } | null>(null);
 
@@ -108,19 +117,31 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
     [groupId, t],
   );
 
-  useEffect(
-    () =>
-      subscribeMembers(
-        groupId,
-        setMemberRecords,
-        (code) => {
-          if (code === 'permission-denied') setRemoved(true);
-          else setLoadError(t('state.loadFailed'));
-        },
-      ),
-    [groupId, t],
-  );
-  useEffect(() => subscribeWishes(groupId, setWishes), [groupId]);
+  useEffect(() => subscribeMembers(
+    groupId,
+    setMembers,
+    (code) => {
+      if (code === 'permission-denied') setRemoved(true);
+      else setLoadError(t('state.loadFailed'));
+    },
+  ), [groupId, t]);
+
+  /**
+   * The buyer space of each wish is a separate document, so it is watched per card. The feed
+   * is held in a ref because the cards ask for it from an IntersectionObserver callback, not
+   * during render.
+   */
+  const wishFeed = useRef<WishFeed | null>(null);
+  const eagerWishStates = needsEveryWishState(group?.settings ?? null);
+  useEffect(() => {
+    const feed = subscribeWishes(groupId, setWishes, { eager: eagerWishStates });
+    wishFeed.current = feed;
+    return () => {
+      wishFeed.current = null;
+      feed.unsubscribe();
+    };
+  }, [groupId, eagerWishStates]);
+  const watchWish = useCallback((wishId: string) => wishFeed.current?.watch(wishId), []);
 
   useEffect(() => {
     if (!toast) return;
@@ -128,20 +149,10 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  /**
-   * La ficha de miembro ya no se borra al salir (es el registro de quién pasó por el grupo), así que
-   * «los miembros» y «las fichas» dejan de ser lo mismo: quien manda es `memberUids`. Los nombres, en
-   * cambio, se resuelven contra todas las fichas — un regalo ya comprado para quien se fue sigue
-   * teniendo nombre.
-   */
   const viewerUid = user?.uid ?? '';
-  const members = useMemo(
-    () => memberRecords.filter((record) => (group?.memberUids ?? []).includes(record.uid)),
-    [memberRecords, group],
-  );
   const namesByUid = useMemo(
-    () => new Map(memberRecords.map((member) => [member.uid, member.displayName])),
-    [memberRecords],
+    () => new Map(members.map((member) => [member.uid, member.displayName])),
+    [members],
   );
 
   /**
@@ -170,6 +181,32 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
     }
     setShowReveal(true);
   }, [recipientUid, drawnAtMillis, groupId]);
+
+  /**
+   * The rules dialog is shown once per member and per rules version. If the draw reveal is
+   * already on screen it waits: two dialogs at once is how people dismiss the important one.
+   */
+  useEffect(() => {
+    if (!loaded || !group || showReveal || removed) return;
+    const signature = rulesSignature(group.settings);
+    try {
+      if (window.localStorage.getItem(rulesStorageKey(groupId, signature))) return;
+    } catch {
+      /* private mode: show it anyway */
+    }
+    setRulesOpen(true);
+  }, [loaded, group, showReveal, removed, groupId]);
+
+  const closeRules = () => {
+    if (group) {
+      try {
+        window.localStorage.setItem(rulesStorageKey(groupId, rulesSignature(group.settings)), '1');
+      } catch {
+        /* ignore */
+      }
+    }
+    setRulesOpen(false);
+  };
 
   /**
    * The only write a removed member can still make: their own profile, which is the single
@@ -215,7 +252,10 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
           ← {t('home.title')}
         </a>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="font-display text-2xl font-bold">{group.name}</h1>
+          <div className="flex min-w-0 items-center gap-2">
+            <RulesButton onClick={() => setRulesOpen(true)} />
+            <h1 className="font-display truncate text-2xl font-bold">{group.name}</h1>
+          </div>
           <div className="flex items-center gap-2">
             <p className="text-sm text-muted">
               {t('settings.invite')}: <span className="numeric tracking-[0.2em]">{group.inviteCode}</span>
@@ -263,6 +303,7 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
           viewerName={viewerName}
           namesByUid={namesByUid}
           role={role}
+          onWatchWish={watchWish}
           onError={(message) => setToast({ message, tone: 'error' })}
         />
       ) : null}
@@ -303,6 +344,13 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
           onDeleted={() => navigate('/')}
         />
       ) : null}
+
+      <GroupRules
+        open={rulesOpen}
+        onClose={closeRules}
+        groupName={group.name}
+        settings={group.settings}
+      />
 
       <RevealOverlay
         open={showReveal}

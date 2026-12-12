@@ -1,4 +1,5 @@
 import type { GroupSettings } from './settings';
+import { isBudgetFlexible } from './settings';
 
 /**
  * Wish domain: the state machine, the permission rules, and — most importantly — the
@@ -41,6 +42,12 @@ export type WishPrivate = {
   priceCents: number | null;
   reservedByUid: string | null;
   buyers: Buyer[];
+  /**
+   * The buyers' uids as a plain list, kept in step with `buyers` on every write. Rules v2
+   * cannot map over a list of maps, and the state machine needs to say "one of the buyers".
+   * Optional only because a document written before it existed will not have one.
+   */
+  buyerUids?: string[];
   openForMoreCollaborators: boolean;
   maxCollaborators: number | null;
 };
@@ -82,6 +89,73 @@ export function committedCentsFor(buyerUid: string, wishes: Wish[]): number {
   }, 0);
 }
 
+/**
+ * How a purchase lands on the viewer's budget. The share — not the gift total — is what eats
+ * the quota, which is what lets several people pool a bigger present and still have money
+ * for another one. `remainingCents` goes negative on purpose when prices are flexible.
+ */
+export type BudgetProjection = {
+  limitCents: number;
+  scope: 'gift' | 'person';
+  committedCents: number;
+  projectedCents: number;
+  remainingCents: number;
+  exceeds: boolean;
+  belowMinimum: boolean;
+  strict: boolean;
+};
+
+export function projectBudget(input: {
+  settings: GroupSettings;
+  viewerUid: string;
+  wishes: Wish[];
+  shareCents: number | null;
+  priceCents: number | null;
+}): BudgetProjection | null {
+  const { settings, viewerUid, wishes, shareCents, priceCents } = input;
+  if (!settings.enableMoneyTracking || settings.maxBudgetCents === null) return null;
+
+  const committed = committedCentsFor(viewerUid, wishes);
+  const contribution =
+    settings.budgetScope === 'person'
+      ? (shareCents ?? priceCents ?? 0)
+      : (priceCents ?? shareCents ?? 0);
+  const projected = (settings.budgetScope === 'person' ? committed : 0) + contribution;
+  const remaining = settings.maxBudgetCents - projected;
+
+  return {
+    limitCents: settings.maxBudgetCents,
+    scope: settings.budgetScope,
+    committedCents: committed,
+    projectedCents: projected,
+    remainingCents: remaining,
+    exceeds: remaining < 0,
+    belowMinimum:
+      settings.budgetScope === 'gift' &&
+      settings.minBudgetCents !== null &&
+      priceCents !== null &&
+      priceCents < settings.minBudgetCents,
+    strict: !isBudgetFlexible(settings),
+  };
+}
+
+/**
+ * Whether the per-card laziness of `private/state` is safe.
+ *
+ * The gift cap (`activeGiftsFor`) and the budget (`committedCentsFor`) are counted over
+ * *every* gift of the group, so a card that has not scrolled in yet would silently shrink
+ * the total and let a reservation through. With a limit in force the feed keeps every
+ * document subscribed, exactly as it did before the laziness; without one the board pays
+ * only for what is on screen.
+ */
+export function needsEveryWishState(settings: GroupSettings | null): boolean {
+  if (!settings) return false;
+  return (
+    settings.maxGifts !== null ||
+    (settings.enableMoneyTracking && settings.maxBudgetCents !== null)
+  );
+}
+
 export function canReserve(input: {
   settings: GroupSettings;
   wish: Wish;
@@ -95,9 +169,17 @@ export function canReserve(input: {
   if (settings.maxGifts !== null && activeGiftsFor(viewerUid, wishes) >= settings.maxGifts) {
     return deny('gift_limit_reached');
   }
-  if (settings.enableMoneyTracking && settings.maxBudgetCents !== null && settings.budgetScope === 'person') {
+  if (settings.enableMoneyTracking && settings.maxBudgetCents !== null) {
     const price = wish.state?.priceCents ?? 0;
-    if (committedCentsFor(viewerUid, wishes) + price > settings.maxBudgetCents) {
+    const projection = projectBudget({
+      settings,
+      viewerUid,
+      wishes,
+      shareCents: price,
+      priceCents: price,
+    });
+    // A flexible range only warns: the balance is allowed to go negative on purpose.
+    if (projection?.exceeds && projection.strict) {
       return deny('budget_exceeded');
     }
   }
@@ -138,8 +220,9 @@ export function canRelease(wish: Wish, viewerUid: string, role: 'owner' | 'admin
   const state = wish.state;
   if (!state) return deny('not_a_buyer_view');
   if (state.status !== 'reserved') return deny('not_reserved');
-  const isBuyer = state.buyers.some((b) => b.uid === viewerUid);
-  if (isBuyer || role === 'owner' || role === 'admin') return ALLOW;
+  // The rule says the same thing (`reservedByUid == uid() || isAdmin`): a co-buyer who joined
+  // somebody else's reservation may change their own share, not empty the whole thing.
+  if (state.reservedByUid === viewerUid || role !== 'member') return ALLOW;
   return deny('not_a_buyer');
 }
 
