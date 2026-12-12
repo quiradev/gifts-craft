@@ -192,6 +192,14 @@ ese importe no existe en ningún otro sitio. Es un hecho, y por eso vive en el R
 - Retención: se pagina; el recorte de grupos muy viejos queda como decisión abierta (§4.5).
 - Los eventos de chat y de equipos llegan con T13 y T25–T27.
 
+### 3.7 Cruce con B2/B4 (anotado 2026-12-12, no construido)
+
+La liberación de una reserva al salir —`reserved → reserved` con un comprador menos— hoy pasa porque la
+regla del estado es permisiva con los campos de la compra. Cuando aterrice el cierre de B2/B4 (la máquina
+de estados estricta de `MODES-AND-VISIBILITY.md §11.5`, **aún sin desplegar**: ningún ruleset en
+producción la lleva), esa transición necesita su propia rama: el que se va quita **su** fila, y sin ella
+su salida fallaría en bloque en cuanto compartiera un regalo.
+
 ## 4. Decisiones abiertas
 
 **Estado (2026-12-12): 1 y 4 las decidió el dueño (arriba); 2, 3 y 5 siguen con la recomendación
