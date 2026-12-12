@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useI18n } from '../../i18n';
 import { leaveGroup, removeMember, setMemberRole } from '../../data/groupAdmin';
+import { successorAfterLeaving } from '../../lib/succession';
 import type { Group, Member } from '../../data/groups';
 
 export function MembersTab({
@@ -55,7 +56,7 @@ export function MembersTab({
   const leave = async () => {
     setLeaving(true);
     try {
-      await leaveGroup(group.id, viewerUid);
+      await leaveGroup(group.id, viewerUid, successorUid);
       onLeft();
     } catch {
       onError(t('error.generic'));
@@ -65,6 +66,15 @@ export function MembersTab({
   };
 
   const viewerIsOwner = group.ownerUid === viewerUid;
+  /**
+   * Si soy el último admin nombrado, el puesto pasa a otro miembro al salir. Se decide aquí (y no
+   * en el batch) porque la vista ya tiene la lista ordenada por antigüedad, y se dice en voz alta
+   * en la confirmación: quien se va debe saber a quién deja el mando.
+   */
+  const successorUid = successorAfterLeaving(members, group, viewerUid);
+  const successorName = successorUid
+    ? (members.find((member) => member.uid === successorUid)?.displayName ?? '')
+    : '';
 
   return (
     <div className="max-w-2xl space-y-4">
@@ -155,6 +165,9 @@ export function MembersTab({
         {frozen ? null : viewerIsOwner ? null : confirmingLeave ? (
           <div className="space-y-2">
             <p className="text-sm font-semibold">{t('members.leaveConfirm', { name: group.name })}</p>
+            {successorName ? (
+              <p className="text-xs text-muted">{t('members.leaveSuccessor', { name: successorName })}</p>
+            ) : null}
             <div className="flex gap-2">
               <button
                 type="button"

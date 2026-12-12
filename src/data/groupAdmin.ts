@@ -1,5 +1,6 @@
 import {
   arrayRemove,
+  arrayUnion,
   collection,
   doc,
   getDoc,
@@ -124,25 +125,43 @@ export async function setMemberRole(
 /**
  * Leaving a group.
  *
- * One batch, because the two halves must not drift: the caller's membership document goes and
- * their uid is the only one removed from `memberUids`, the counter drops by one, and their own
+ * One batch, because the three halves must not drift: the caller's membership document goes,
+ * their uid is the only one removed from `memberUids`, the counter drops by one, their own
  * profile loses the group id (only its owner can tidy a profile document, so this is the only
- * place it can happen). The rules check both directions of it — see firestore.rules — so a
- * client that gets any of it wrong writes nothing.
+ * place it can happen) — and their admin entry goes with them.
  *
- * The owner is excluded by the rules on purpose: there is a single `ownerUid` and no
- * succession, so an ownerless group is not a state this model has. An owner deletes the group
- * instead (`deleteGroupCascade`), which is the deliberate path.
+ * `successorUid` is the other half of that: when the person leaving was the last *named* admin,
+ * the seat is handed to another member in the same batch (`src/lib/succession.ts` decides who,
+ * and the rules only allow it while the person writing is on their way out). Without it, the
+ * group would keep an admin entry nobody can use — and worse, it would paint whoever came back
+ * as an admin the rules would not recognise.
+ *
+ * The owner is excluded by the rules on purpose: there is a single `ownerUid` and no succession,
+ * so an ownerless group is not a state this model has. An owner deletes the group instead
+ * (`deleteGroupCascade`), which is the deliberate path.
  */
-export async function leaveGroup(groupId: string, uid: string): Promise<void> {
+export async function leaveGroup(
+  groupId: string,
+  uid: string,
+  successorUid?: string | null,
+): Promise<void> {
   const firestore = requireDb();
   const batch = writeBatch(firestore);
   batch.delete(doc(firestore, 'groups', groupId, 'members', uid));
   batch.update(doc(firestore, 'groups', groupId), {
     memberUids: arrayRemove(uid),
     memberCount: increment(-1),
+    adminUids: arrayRemove(uid),
     updatedAt: serverTimestamp(),
   });
+  // `arrayUnion` and `arrayRemove` cannot be combined on one field in a single write, so the
+  // handover is a second write to the same document: Firestore applies the batch in order and
+  // the rules judge the final state, so the leaver is out and the successor is in, with a
+  // membership document that now says `admin`.
+  if (successorUid) {
+    batch.update(doc(firestore, 'groups', groupId), { adminUids: arrayUnion(successorUid) });
+    batch.update(doc(firestore, 'groups', groupId, 'members', successorUid), { role: 'admin' });
+  }
   batch.set(doc(firestore, 'users', uid), { groupIds: arrayRemove(groupId) }, { merge: true });
   await batch.commit();
 }

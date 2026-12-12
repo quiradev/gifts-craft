@@ -69,6 +69,7 @@ a chat instruction alone — chat produces rows, rows produce kanban tasks.
 | T21 | Shareable invite link: one link joins a group after sign-in | `default` | T10 | `t_305de2f3` | done |
 | T22 | Leave a group: a member can take themselves out (the owner cannot) | `default` | T10 | `t_67fca5b7` | done |
 | T23 | Remove a member: an admin takes somebody else out | `default` | T10 | `t_947be636` | done |
+| T24 | Leaving as an admin: the seat hands over, and `adminUids` stops keeping ghosts | `default` | T10 | `t_83726d23` | done |
 | T23 | Settings as a screen (gear beside the title) and a home that follows the mode | `designer` | T02, T10 | — | backlog |
 | T24 | Split report/purchase/scope in the rules editor and hide the fields the mode makes irrelevant | `architect` | T23 | — | backlog |
 | T25 | Per-recipient wishlists (`recipientWishes` + `teams`) and assignments outside the group document | `architect` | T24 | — | backlog |
@@ -274,6 +275,40 @@ su perfil limpio y aterriza en un dashboard vacío. Las reglas están desplegada
 expulsar al creador. Un admin que lo haga a mano (SDK) podría dejar la ficha dentro y bajar el
 contador: la ficha huérfana no da acceso a nada, porque la pertenencia exige las dos mitades.
 
+### T24 — El relevo del puesto de admin (done)
+
+Un admin ya podía salir (T22), pero se llevaba dos cosas raras: su uid **se quedaba en
+`adminUids`** — y como la interfaz pinta el rol leyendo esa lista, si volvía aparecía como ADMIN
+aunque su ficha dijera `member` y las reglas no le dieran ningún poder — y el grupo se quedaba
+sin ningún admin *nombrado* (solo el creador, que manda por ser `ownerUid`).
+
+Ahora, al salir un admin: su entrada se va con él, y si era **el último admin nombrado** el
+puesto pasa en el mismo batch al **miembro más antiguo que no sea el creador** (el creador no
+hereda nada porque ya manda), con su ficha puesta en `admin`. La decisión vive en
+`src/lib/succession.ts` (puro y con tests), y la confirmación de salida lo dice en voz alta:
+"«Nombre» pasa a ser admin al salirte."
+
+**Las reglas solo lo permiten en ese momento**, que es el detalle fino: la rama de la ficha dice
+que el que escribe **está saliendo** (`!existsAfter(su ficha)`), que **era admin** y que el
+destinatario no es ni él mismo ni el creador, y solo puede poner `admin` (nunca degradar a
+nadie). En la rama del grupo, `adminUids` puede perder al que se va y ganar como mucho un
+sustituto que esté dentro de `memberUids`. Resultado: un admin que se queda no puede repartir
+puestos (no es el dueño), un miembro normal que se va tampoco —no pierde nada, así que no puede
+ganar nada— y nadie puede nombrar al creador ni a alguien de fuera.
+
+**Verificado:** `npm run verify:rules` **59/59** (los seis casos nuevos: un admin que se va sí
+pasa el puesto; sin irse no puede nombrar a nadie; no puede nombrar al creador ni a alguien de
+fuera del grupo; un miembro normal no reparte puestos; y el puesto queda de verdad en el
+sucesor). 44 tests unitarios (5 de `succession.ts`), `tsc` y build verdes. Y el recorrido en
+navegador: el admin pulsa "Salir del grupo", la confirmación le dice que `member E2E` pasa a ser
+admin, sale y aterriza en un dashboard vacío; Firestore queda con `adminUids` = el sucesor, dos
+fichas y la del sucesor en `admin`; y al entrar el creador, el sucesor aparece como **ADMIN** con
+sus botones de admin. Las reglas están desplegadas.
+
+**Lo que sigue sin existir:** el creador no puede salir. Ceder el *grupo* es una transferencia de
+propiedad, que este modelo (un solo `ownerUid`, sin sucesión) no tiene; si algún día se quiere,
+es esa la decisión que hay que tomar.
+
 ### T20 — Technical mode
 **Why:** the developer needs to see every group and its state to debug, without that panel being
 reachable by accident and without exposing gift details to whoever is looking over their shoulder.
@@ -445,5 +480,7 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-12 | **T23 built: removal.** Leaning on T22's batch shape, an admin (or the owner) removes somebody else from the members tab behind a confirmation. The rule pins the shape — exactly one uid leaves, the caller and the owner stay, the counter drops by one, `adminUids` may only shed a name — and membership became the intersection of the membership document and `memberUids`, so a half-done write grants nothing. `verify:rules` 51/51, and the flow walked with three throwaway accounts in two browsers (the admin removes; the removed screen flips to the notice; "Quitar de mi lista" empties their profile). Rules deployed. |
 | 2026-12-12 | The removal walkthrough cost more than it should have: the first `verify:rules` run died with a bare `permission-denied` **between** checks, because a setup write after the removal tried to demote a membership document that had just been deleted. The script now prints each check as it happens and the setup writes are checks too, so the next failure will name itself. A second diagnostic (`scripts/.diag.mjs`, deleted) is what showed the difference between "the rules refuse it" and "the harness asked the wrong thing". |
 | 2026-12-12 | Second time (see the entry above) that a task was worked with another agent writing to the same tree: this time the dispatcher was idle and it was a *different* feature in flight (reparto/visibilidad: `settings.ts`, `wishes.ts`, `ReserveSheet.tsx`, `GroupRules.tsx`, `rulesSummary.ts`, `i18n`). The lesson is not "coordinate better" but "do not share a working tree": T23 was committed and pushed from a `git worktree` at a clean HEAD, with only its own files and only its own i18n keys, so neither agent's work was touched. Left in place for the next one. |
+| 2026-12-12 | **T24: al salir un admin, el puesto se cubre.** Hasta ahora un admin podía irse pero dejaba su uid en `adminUids` — con la interfaz pintando ADMIN a quien volviera, aunque las reglas no le dieran nada — y el grupo se quedaba sin admin nombrado. Ahora su entrada se va con él y, si era el último, el puesto pasa al miembro más antiguo que no sea el creador, en el mismo batch y con su ficha en `admin`. Las reglas solo permiten ese relevo mientras el que escribe está saliendo: sin irse no se puede nombrar a nadie, no se puede nombrar al creador ni a alguien de fuera, y un miembro normal no reparte puestos. `verify:rules` **59/59** con seis casos nuevos, 44 tests, y el recorrido en navegador (el admin sale, la confirmación dice a quién deja el mando, y el creador ve al sucesor como ADMIN). Reglas desplegadas. |
+| 2026-12-12 | El probe que costó menos de lo que parecía: antes de tocar nada comprobé con dos cuentas desechables qué hacía **hoy** un admin al salir (`adminUids` con un uid que ya no es miembro, contador bien). Sin ese dato habría "arreglado" algo que ya funcionaba y no habría visto el fantasma de `adminUids`. |
 | 2026-12-11 | **Two agents, one working tree.** Claiming the task with `hermes kanban claim` looked like a lock; it is not (no heartbeat), so the dispatcher reclaimed it as stale 16 minutes later and spawned a `default` worker into the same folder — which is who edited `src/lib/invite.ts` mid-task, changing the pending invitation from `localStorage` to `sessionStorage`. The change is right (an invitation opened a week ago should not ambush a later session) and was kept; the duplicate worker was reclaimed and killed, and the rule is now written down in the workflow above. |
 | 2026-12-12 | Design note for the modes: `docs/MODES-AND-VISIBILITY.md` separates the four axes (reparto, compra, alcance, identidad), explains why `maxCollaboratorsPerGift` is a cap and not "todos a todos", and proposes settings as a screen plus a mode-dependent home. While writing it, three gaps were confirmed against the code rather than assumed: the group document carries `assignments` and every member can read it (`firestore.rules:118`), `private/state` hands every non-recipient the buyers' uids even in `hidden` mode (`firestore.rules:232`, `src/lib/wishes.ts:158`), and `mode` changes nothing outside `normalizeSettings` (`src/lib/settings.ts:82`). Declared as T23–T27 (backlog, not mirrored to the board yet); N-to-M stays written down only. |

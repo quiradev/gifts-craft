@@ -167,9 +167,15 @@ service cloud.firestore {
       //
       // The owner is excluded on purpose: there is one `ownerUid` and no succession, so an
       // ownerless group is not a state this model has. An owner deletes the group instead,
-      // which is the deliberate, cascading path (deleteGroupCascade).
+      // which is the deliberate cascading path (deleteGroupCascade).
+      //
+      // An admin may leave, and takes their admin entry with them. If they were the last *named*
+      // admin, the seat travels to another member in the same write set (`adminUids` may lose
+      // the one leaving and gain at most one substitute, who has to be inside `memberUids` — so
+      // a plain member, who loses nothing, can never hand out a seat on their way out). The
+      // membership document of that substitute is set to `admin` by the branch below.
       allow update: if signedIn()
-        && changedKeys().hasOnly(['memberUids', 'memberCount', 'updatedAt'])
+        && changedKeys().hasOnly(['memberUids', 'memberCount', 'adminUids', 'updatedAt'])
         && exists(memberRef(gid, uid()))
         && resource.data.ownerUid != uid()
         && resource.data.memberUids.hasAll([uid()])
@@ -177,7 +183,10 @@ service cloud.firestore {
         && request.resource.data.memberUids.hasAll(resource.data.memberUids.removeAll([uid()]))
         && request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1
         && request.resource.data.memberCount == resource.data.memberCount - 1
-        && !existsAfter(memberRef(gid, uid()));
+        && !existsAfter(memberRef(gid, uid()))
+        && request.resource.data.memberUids.hasAll(request.resource.data.adminUids)
+        && request.resource.data.adminUids.hasAll(resource.data.adminUids.removeAll([uid()]))
+        && request.resource.data.adminUids.size() <= resource.data.adminUids.size();
 
       // Removal by an admin (the owner counts as one). The rule cannot know *which* uid is
       // going, so it pins the shape instead: exactly one uid leaves, the caller and the owner
@@ -217,6 +226,19 @@ service cloud.firestore {
       allow update: if isOwner(gid)
         && changedKeys().hasOnly(['role'])
         && request.resource.data.role in ['admin', 'member'];
+
+      // The handover: an admin on their way out (their membership document disappears in this
+      // same write set) may name another member as admin, and nothing else — not themselves,
+      // not the owner, and never a demotion. Without it the seat would leave with them, and the
+      // group would keep an `adminUids` entry nobody could use.
+      allow update: if signedIn()
+        && exists(memberRef(gid, uid()))
+        && get(memberRef(gid, uid())).data.role == 'admin'
+        && !existsAfter(memberRef(gid, uid()))
+        && memberUid != uid()
+        && memberUid != groupData(gid).ownerUid
+        && changedKeys().hasOnly(['role'])
+        && request.resource.data.role == 'admin';
 
       // Leaving, or being removed by an admin. Nobody can remove the owner (an ownerless
       // group is not a state this model has) and nobody can remove themselves from here —

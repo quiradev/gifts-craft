@@ -63,6 +63,7 @@ const suffix = Date.now().toString(36);
 
 const owner = { email: `giftscraft-owner-${suffix}@example.com`, password: `Test-${suffix}-aA1!` };
 const member = { email: `giftscraft-member-${suffix}@example.com`, password: `Test-${suffix}-bB2!` };
+const guest = { email: `giftscraft-guest-${suffix}@example.com`, password: `Test-${suffix}-cC3!` };
 
 const results = [];
 let failures = 0;
@@ -157,6 +158,7 @@ function makeUser(record, displayName) {
 
 const ownerUser = makeUser(owner, 'Test Owner');
 const memberUser = makeUser(member, 'Test Member');
+const guestUser = makeUser(guest, 'Test Guest');
 
 async function signInAs(record) {
   await signInWithEmailAndPassword(auth, record.email, record.password);
@@ -182,6 +184,8 @@ async function cleanup(groupId, wishId, code) {
     `invites/${code}`,
     `users/${owner.uid}`,
     `users/${member.uid}`,
+    `groups/${groupId}/members/${guest.uid}`,
+    `users/${guest.uid}`,
   ];
   let removed = 0;
   const leftover = [];
@@ -705,6 +709,119 @@ async function main() {
     await batch.commit();
   }, { allow: false });
 
+  // ── el relevo del puesto de admin ───────────────────────────────────────────
+  // Un admin puede irse, y si era el último admin nombrado deja el puesto a otro miembro en el
+  // mismo write set. Esa es la única forma en que un admin escribe el rol de otra persona: sin
+  // irse, no puede nombrar a nadie (y el dueño no cambia de manos nunca).
+  await guestUser.ensure();
+  await signInAs(guest);
+  await check('the guest joins with the invite code', async () => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'groups', groupRef.id, 'members', guest.uid), {
+      uid: guest.uid,
+      displayName: 'Test Guest',
+      photoURL: '',
+      role: 'member',
+      inviteCode: code,
+      joinedAt: serverTimestamp(),
+    });
+    batch.update(groupRef, {
+      memberUids: arrayUnion(guest.uid),
+      memberCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'users', guest.uid), {
+      displayName: 'Test Guest',
+      email: guest.email,
+      photoURL: '',
+      groupIds: [],
+      createdAt: serverTimestamp(),
+      lastSeenAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'invites', code), { uses: increment(1) });
+    await batch.commit();
+  }, { allow: true });
+
+  await signInAs(owner);
+  await check('owner promotes the guest to admin', async () => {
+    const batch = writeBatch(db);
+    batch.update(groupRef, { adminUids: arrayUnion(guest.uid), updatedAt: serverTimestamp() });
+    batch.update(doc(db, 'groups', groupRef.id, 'members', guest.uid), { role: 'admin' });
+    await batch.commit();
+  }, { allow: true });
+
+  await signInAs(member);
+  await check('a plain member CANNOT hand out the admin seat', async () => {
+    const batch = writeBatch(db);
+    batch.update(groupRef, { adminUids: arrayUnion(member.uid), updatedAt: serverTimestamp() });
+    batch.update(doc(db, 'groups', groupRef.id, 'members', member.uid), { role: 'admin' });
+    await batch.commit();
+  }, { allow: false });
+
+  await signInAs(guest);
+  await check('an admin CANNOT name a new admin while staying in the group', async () => {
+    const batch = writeBatch(db);
+    batch.update(groupRef, { adminUids: arrayUnion(member.uid), updatedAt: serverTimestamp() });
+    batch.update(doc(db, 'groups', groupRef.id, 'members', member.uid), { role: 'admin' });
+    await batch.commit();
+  }, { allow: false });
+
+  await check('the admin leaving CAN hand the seat to another member', async () => {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'groups', groupRef.id, 'members', guest.uid));
+    batch.update(groupRef, {
+      memberUids: arrayRemove(guest.uid),
+      memberCount: increment(-1),
+      adminUids: arrayRemove(guest.uid),
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(groupRef, { adminUids: arrayUnion(member.uid) });
+    batch.update(doc(db, 'groups', groupRef.id, 'members', member.uid), { role: 'admin' });
+    batch.set(doc(db, 'users', guest.uid), { groupIds: arrayRemove(groupRef.id) }, { merge: true });
+    await batch.commit();
+  }, { allow: true });
+
+  await signInAs(owner);
+  await check('the seat is now the other member\'s', async () => {
+    const after = await getDoc(groupRef);
+    const data = after.data();
+    if (!data || data.adminUids.length !== 1 || data.adminUids[0] !== member.uid) {
+      throw new Error(`adminUids is ${JSON.stringify(data?.adminUids)}`);
+    }
+    const membership = await getDoc(doc(db, 'groups', groupRef.id, 'members', member.uid));
+    if (membership.data()?.role !== 'admin') throw new Error('the successor is not an admin');
+  }, { allow: true });
+
+  await signInAs(member);
+  await check('an admin leaving CANNOT name the owner as their successor', async () => {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'groups', groupRef.id, 'members', member.uid));
+    batch.update(groupRef, {
+      memberUids: arrayRemove(member.uid),
+      memberCount: increment(-1),
+      adminUids: arrayRemove(member.uid),
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(groupRef, { adminUids: arrayUnion(owner.uid) });
+    batch.update(doc(db, 'groups', groupRef.id, 'members', owner.uid), { role: 'admin' });
+    await batch.commit();
+  }, { allow: false });
+
+  await check('an admin leaving CANNOT name somebody outside the group', async () => {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'groups', groupRef.id, 'members', member.uid));
+    batch.update(groupRef, {
+      memberUids: arrayRemove(member.uid),
+      memberCount: increment(-1),
+      adminUids: arrayRemove(member.uid),
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(groupRef, { adminUids: arrayUnion('some-uid-that-never-joined') });
+    await batch.commit();
+  }, { allow: false });
+
+  await signInAs(owner);
+
   await signInAs(owner);
   await check('owner CAN delete a wish together with its private state', async () => {
     await deleteDoc(doc(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'private', 'state'));
@@ -717,7 +834,7 @@ async function main() {
 
   const cleanupReport = await cleanup(groupRef.id, wishRef.id, code);
 
-  for (const record of [owner, member]) {
+  for (const record of [owner, member, guest]) {
     await signInAs(record);
     await deleteUser(auth.currentUser);
   }

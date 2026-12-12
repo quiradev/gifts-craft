@@ -221,6 +221,7 @@ export const es: Record<keyof typeof en, string> = {
   'members.rolesHint': 'El creador puede nombrar admins. Los admins editan reglas, miembros y sorteo.',
   'members.leave': 'Salir del grupo',
   'members.leaveHint': 'Dejarás de ver sus listas de deseos. Podrás volver cuando quieras con el código de invitación.',
+  'members.leaveSuccessor': '{name} pasa a ser admin al salirte.',
   'members.leaveConfirm': '¿Salir de {name}? Dejarás de ver este grupo y sus listas de deseos.',
   'members.leaveYes': 'Salir del grupo',
   'members.leaveNo': 'Quedarme',

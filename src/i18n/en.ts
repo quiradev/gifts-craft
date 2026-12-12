@@ -217,6 +217,7 @@ export const en = {
   'members.rolesHint': 'The owner can promote people to admin. Admins edit rules, members and the draw.',
   'members.leave': 'Leave the group',
   'members.leaveHint': 'You stop seeing its wish lists. You can come back whenever with the invite code.',
+  'members.leaveSuccessor': '{name} takes over as admin when you leave.',
   'members.leaveConfirm': 'Leave {name}? You will stop seeing this group and its wish lists.',
   'members.leaveYes': 'Leave the group',
   'members.leaveNo': 'Stay',

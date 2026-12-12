@@ -446,7 +446,7 @@ match /groups/{gid} {
   // dueño no es un estado del modelo). `removeAll` obliga a que todos los demás sobrevivan al
   // batch, y `!existsAfter` impide bajar el contador dejándose la ficha de miembro dentro.
   allow update: if signedIn()
-                && changedKeys().hasOnly(['memberUids','memberCount','updatedAt'])
+                && changedKeys().hasOnly(['memberUids','memberCount','adminUids','updatedAt'])
                 && exists(memberRef(gid, uid()))
                 && resource.data.ownerUid != uid()
                 && resource.data.memberUids.hasAll([uid()])
@@ -454,7 +454,12 @@ match /groups/{gid} {
                 && request.resource.data.memberUids.hasAll(resource.data.memberUids.removeAll([uid()]))
                 && request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1
                 && request.resource.data.memberCount == resource.data.memberCount - 1
-                && !existsAfter(memberRef(gid, uid()));
+                && !existsAfter(memberRef(gid, uid()))
+                // El puesto de admin: se va con quien se va, y como mucho entra un sustituto que
+                // ya sea miembro (así un miembro normal, que no pierde nada, no puede repartir).
+                && request.resource.data.memberUids.hasAll(request.resource.data.adminUids)
+                && request.resource.data.adminUids.hasAll(resource.data.adminUids.removeAll([uid()]))
+                && request.resource.data.adminUids.size() <= resource.data.adminUids.size();
 
   // Expulsión por un admin (el dueño cuenta como admin). La regla no puede nombrar a la
   // víctima, así que fija la forma: sale exactamente un uid, quien escribe y el dueño se
@@ -489,6 +494,15 @@ match /groups/{gid}/members/{memberUid} {
                     || request.resource.data.inviteCode == groupData(gid).inviteCode);
   allow update: if isOwner(gid) && changedKeys().hasOnly(['role'])
                 && request.resource.data.role in ['admin','member'];
+
+  // El relevo: un admin que se está yendo (su ficha desaparece en este write set) puede nombrar
+  // admin a otro miembro del grupo — ni a sí mismo, ni al creador, y nunca degradar a nadie.
+  allow update: if signedIn() && exists(memberRef(gid, uid()))
+                && get(memberRef(gid, uid())).data.role == 'admin'
+                && !existsAfter(memberRef(gid, uid()))
+                && memberUid != uid() && memberUid != groupData(gid).ownerUid
+                && changedKeys().hasOnly(['role'])
+                && request.resource.data.role == 'admin';
   allow delete: if signedIn() && (uid() == memberUid || isOwner(gid));
 }
 ```
