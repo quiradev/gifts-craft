@@ -148,6 +148,39 @@ export async function leaveGroup(groupId: string, uid: string): Promise<void> {
 }
 
 /**
+ * Removing somebody else, by an admin or the owner.
+ *
+ * Same batch shape as leaving, with the victim instead of the caller: their membership document
+ * goes, exactly their uid is dropped from `memberUids`, `memberCount` drops and any admin entry
+ * of theirs is cleared. The rules cannot name the victim, so they pin the shape (exactly one uid
+ * leaves, the caller and the owner stay) and `isMember` needs both halves — a half-done removal
+ * grants nothing. Nobody can remove the owner, and nobody can remove themselves: that is
+ * `leaveGroup`.
+ */
+export async function removeMember(groupId: string, victimUid: string): Promise<void> {
+  const firestore = requireDb();
+  const batch = writeBatch(firestore);
+  batch.delete(doc(firestore, 'groups', groupId, 'members', victimUid));
+  batch.update(doc(firestore, 'groups', groupId), {
+    memberUids: arrayRemove(victimUid),
+    memberCount: increment(-1),
+    adminUids: arrayRemove(victimUid),
+    updatedAt: serverTimestamp(),
+  });
+  await batch.commit();
+}
+
+/**
+ * The other side of a removal: the person who was taken out drops the group from their own
+ * list. Their profile document is the only thing left that mentions the group, and only its
+ * owner can tidy it — which is exactly why this runs on the removed client, on its say-so.
+ */
+export async function forgetGroup(groupId: string, uid: string): Promise<void> {
+  const firestore = requireDb();
+  await updateDoc(doc(firestore, 'users', uid), { groupIds: arrayRemove(groupId) });
+}
+
+/**
  * Deletes a group and everything hanging off it.
  *
  * Subcollections are not removed with their parent, and the private wish state is only

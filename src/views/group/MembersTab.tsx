@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useI18n } from '../../i18n';
-import { leaveGroup, setMemberRole } from '../../data/groupAdmin';
+import { leaveGroup, removeMember, setMemberRole } from '../../data/groupAdmin';
 import type { Group, Member } from '../../data/groups';
 
 export function MembersTab({
@@ -8,25 +8,47 @@ export function MembersTab({
   members,
   viewerUid,
   isOwner,
+  canRemove,
+  frozen = false,
   onError,
   onLeft,
+  onRemoved,
 }: {
   group: Group;
   members: Member[];
   viewerUid: string;
   isOwner: boolean;
+  canRemove: boolean;
+  /** Set when the viewer no longer belongs to the group: the list stays, the actions go. */
+  frozen?: boolean;
   onError: (message: string) => void;
   onLeft: () => void;
+  onRemoved: (name: string) => void;
 }) {
   const { t } = useI18n();
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [confirmingUid, setConfirmingUid] = useState<string | null>(null);
+  const [removingUid, setRemovingUid] = useState<string | null>(null);
 
   const change = async (member: Member, makeAdmin: boolean) => {
     try {
       await setMemberRole(group.id, member.uid, makeAdmin ? 'admin' : 'member', group.ownerUid);
     } catch {
       onError(t('error.generic'));
+    }
+  };
+
+  const remove = async (member: Member) => {
+    setRemovingUid(member.uid);
+    try {
+      await removeMember(group.id, member.uid);
+      onRemoved(member.displayName);
+    } catch {
+      onError(t('error.generic'));
+    } finally {
+      setRemovingUid(null);
+      setConfirmingUid(null);
     }
   };
 
@@ -53,33 +75,68 @@ export function MembersTab({
         {members.map((member) => {
           const isOwnerRow = member.uid === group.ownerUid;
           const isAdminRow = isOwnerRow || group.adminUids?.includes(member.uid);
+          const removable = canRemove && !isOwnerRow && member.uid !== viewerUid;
           return (
-            <li
-              key={member.uid}
-              className="flex items-center gap-3 rounded-2xl border border-border bg-surface p-3"
-            >
-              {member.photoURL ? (
-                <img src={member.photoURL} alt="" width={36} height={36} className="size-9 rounded-full" />
-              ) : (
-                <span className="grid size-9 place-items-center rounded-full bg-primary-soft text-sm font-semibold">
-                  {member.displayName.slice(0, 1).toUpperCase()}
+            <li key={member.uid} className="rounded-2xl border border-border bg-surface p-3">
+              <div className="flex items-center gap-3">
+                {member.photoURL ? (
+                  <img src={member.photoURL} alt="" width={36} height={36} className="size-9 rounded-full" />
+                ) : (
+                  <span className="grid size-9 place-items-center rounded-full bg-primary-soft text-sm font-semibold">
+                    {member.displayName.slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                  {member.displayName}
+                  {member.uid === viewerUid ? ` (${t('members.you')})` : ''}
                 </span>
-              )}
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                {member.displayName}
-                {member.uid === viewerUid ? ` (${t('members.you')})` : ''}
-              </span>
-              <span className="rounded-full bg-neutral px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
-                {isOwnerRow ? t('group.role.owner') : isAdminRow ? t('group.role.admin') : t('group.role.member')}
-              </span>
-              {isOwner && !isOwnerRow ? (
-                <button
-                  type="button"
-                  onClick={() => void change(member, !isAdminRow)}
-                  className="touch-target shrink-0 rounded-xl border border-border px-3 text-xs font-semibold text-secondary"
-                >
-                  {isAdminRow ? t('members.removeAdmin') : t('members.makeAdmin')}
-                </button>
+                <span className="rounded-full bg-neutral px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                  {isOwnerRow ? t('group.role.owner') : isAdminRow ? t('group.role.admin') : t('group.role.member')}
+                </span>
+                {isOwner && !isOwnerRow && !frozen ? (
+                  <button
+                    type="button"
+                    onClick={() => void change(member, !isAdminRow)}
+                    className="touch-target shrink-0 rounded-xl border border-border px-3 text-xs font-semibold text-secondary"
+                  >
+                    {isAdminRow ? t('members.removeAdmin') : t('members.makeAdmin')}
+                  </button>
+                ) : null}
+                {removable ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingUid(member.uid === confirmingUid ? null : member.uid)}
+                    className="touch-target shrink-0 rounded-xl border border-danger px-3 text-xs font-semibold text-danger"
+                  >
+                    {t('members.remove')}
+                  </button>
+                ) : null}
+              </div>
+
+              {confirmingUid === member.uid ? (
+                <div className="mt-3 space-y-2 border-t border-border pt-3">
+                  <p className="text-sm font-semibold">
+                    {t('members.removeConfirm', { name: member.displayName, group: group.name })}
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={removingUid === member.uid}
+                      onClick={() => void remove(member)}
+                      className="touch-target flex-1 rounded-xl bg-danger px-4 text-sm font-semibold text-surface disabled:opacity-50"
+                    >
+                      {removingUid === member.uid ? t('members.removing') : t('members.removeYes')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={removingUid === member.uid}
+                      onClick={() => setConfirmingUid(null)}
+                      className="touch-target rounded-xl border border-border px-4 text-sm text-muted"
+                    >
+                      {t('members.removeNo')}
+                    </button>
+                  </div>
+                </div>
               ) : null}
             </li>
           );
@@ -95,7 +152,7 @@ export function MembersTab({
         </div>
 
         {/* The owner's way out is deleting the group, so there is nothing to press here. */}
-        {viewerIsOwner ? null : confirmingLeave ? (
+        {frozen ? null : viewerIsOwner ? null : confirmingLeave ? (
           <div className="space-y-2">
             <p className="text-sm font-semibold">{t('members.leaveConfirm', { name: group.name })}</p>
             <div className="flex gap-2">

@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../i18n';
 import type { TranslationKey } from '../i18n';
 import { useAuth } from '../auth/AuthProvider';
-import { subscribeGroup, subscribeMembers } from '../data/groups';
+import { subscribeGroup, isMemberOf, subscribeMembers } from '../data/groups';
 import type { Group, Member, Role } from '../data/groups';
+import { forgetGroup } from '../data/groupAdmin';
 import { subscribeWishes } from '../data/wishes';
 import { redactFor } from '../lib/wishes';
 import type { Wish } from '../lib/wishes';
@@ -40,6 +41,23 @@ function Toast({ message, tone }: { message: string; tone: 'error' | 'info' }) {
   );
 }
 
+function RemovedNotice({ onForget }: { onForget: () => void }) {
+  const { t } = useI18n();
+  return (
+    <section className="space-y-3 rounded-2xl border border-danger/40 bg-surface p-4">
+      <p className="font-semibold text-danger">{t('group.removed.title')}</p>
+      <p className="text-sm text-muted">{t('group.removed.body')}</p>
+      <button
+        type="button"
+        onClick={onForget}
+        className="touch-target rounded-xl border border-danger px-4 text-sm font-semibold text-danger"
+      >
+        {t('group.removed.action')}
+      </button>
+    </section>
+  );
+}
+
 export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) {
   const { t } = useI18n();
   const { user } = useAuth();
@@ -49,7 +67,25 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showReveal, setShowReveal] = useState(false);
+  const [removed, setRemoved] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'error' | 'info' } | null>(null);
+
+  /**
+   * Being removed from a group (or arriving at one you are not in) is answered by Firestore with
+   * `permission-denied`, which is not a failure to report as one. The screen keeps whatever the
+   * session already had, stops receiving anything new — the listeners are dead — and offers the
+   * one write that is still yours: dropping the group from your own list.
+   */
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    void isMemberOf(groupId, user.uid).then((member) => {
+      if (!cancelled && !member) setRemoved(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [groupId, user]);
 
   useEffect(
     () =>
@@ -59,7 +95,12 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
           setGroup(next);
           setLoaded(true);
         },
-        () => {
+        (code) => {
+          if (code === 'permission-denied') {
+            setRemoved(true);
+            setLoaded(true);
+            return;
+          }
           setLoadError(t('state.loadFailed'));
           setLoaded(true);
         },
@@ -67,7 +108,18 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
     [groupId, t],
   );
 
-  useEffect(() => subscribeMembers(groupId, setMembers, () => setLoadError(t('state.loadFailed'))), [groupId, t]);
+  useEffect(
+    () =>
+      subscribeMembers(
+        groupId,
+        setMembers,
+        (code) => {
+          if (code === 'permission-denied') setRemoved(true);
+          else setLoadError(t('state.loadFailed'));
+        },
+      ),
+    [groupId, t],
+  );
   useEffect(() => subscribeWishes(groupId, setWishes), [groupId]);
 
   useEffect(() => {
@@ -109,6 +161,17 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
     setShowReveal(true);
   }, [recipientUid, drawnAtMillis, groupId]);
 
+  /**
+   * The only write a removed member can still make: their own profile, which is the single
+   * place that still names the group in their account.
+   */
+  const forget = async () => {
+    if (user) {
+      await forgetGroup(groupId, user.uid).catch(() => undefined);
+    }
+    navigate('/');
+  };
+
   const closeReveal = () => {
     try {
       window.localStorage.setItem(revealStorageKey(groupId, drawnAtMillis), '1');
@@ -119,7 +182,16 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
   };
 
   if (!loaded) return <p className="text-muted">{t('state.loading')}</p>;
-  if (!group) return <p className="text-muted">{t('error.generic')}</p>;
+  if (!group) {
+    return (
+      <div className="space-y-5">
+        <a href="#/" className="text-sm text-muted">
+          ← {t('home.title')}
+        </a>
+        {removed ? <RemovedNotice onForget={forget} /> : <p className="text-muted">{t('error.generic')}</p>}
+      </div>
+    );
+  }
 
   const role: Role =
     group.ownerUid === viewerUid ? 'owner' : group.adminUids?.includes(viewerUid) ? 'admin' : 'member';
@@ -143,21 +215,25 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
         </div>
       </header>
 
-      <nav className="flex gap-2 overflow-x-auto border-b border-border pb-2">
-        {TABS.map((entry) => (
-          <button
-            key={entry.id}
-            type="button"
-            onClick={() => navigate(`/g/${groupId}/${entry.id}`)}
-            aria-current={tab === entry.id}
-            className={`touch-target shrink-0 rounded-full px-4 text-sm font-semibold ${
-              tab === entry.id ? 'bg-secondary text-neutral' : 'text-muted hover:text-secondary'
-            }`}
-          >
-            {t(entry.label)}
-          </button>
-        ))}
-      </nav>
+      {removed ? <RemovedNotice onForget={forget} /> : null}
+
+      {removed ? null : (
+        <nav className="flex gap-2 overflow-x-auto border-b border-border pb-2">
+          {TABS.map((entry) => (
+            <button
+              key={entry.id}
+              type="button"
+              onClick={() => navigate(`/g/${groupId}/${entry.id}`)}
+              aria-current={tab === entry.id}
+              className={`touch-target shrink-0 rounded-full px-4 text-sm font-semibold ${
+                tab === entry.id ? 'bg-secondary text-neutral' : 'text-muted hover:text-secondary'
+              }`}
+            >
+              {t(entry.label)}
+            </button>
+          ))}
+        </nav>
+      )}
 
       {loadError ? (
         <p role="alert" className="rounded-xl bg-primary-soft px-4 py-3 text-sm text-danger">
@@ -199,8 +275,11 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
           members={members}
           viewerUid={viewerUid}
           isOwner={role === 'owner'}
+          canRemove={!removed && isAdmin}
+          frozen={removed}
           onError={(message) => setToast({ message, tone: 'error' })}
           onLeft={() => navigate('/')}
+          onRemoved={(name) => setToast({ message: t('members.removedToast', { name }), tone: 'info' })}
         />
       ) : null}
 

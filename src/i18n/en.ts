@@ -31,6 +31,10 @@ export const en = {
   'group.role.member': 'Member',
   'group.emptyWishes': 'Nobody has added a wish yet.',
   'group.emptyMembers': 'This group is just you for now.',
+  'group.removed.title': 'You are no longer in this group',
+  'group.removed.body':
+    'What is on screen is what your session already had; nothing new will arrive. You can drop it from this device.',
+  'group.removed.action': 'Remove it from my list',
 
   'create.title': 'New group',
   'create.nameLabel': 'Group name',
@@ -217,6 +221,12 @@ export const en = {
   'members.leaveYes': 'Leave the group',
   'members.leaveNo': 'Stay',
   'members.leaving': 'Leaving…',
+  'members.remove': 'Remove from the group',
+  'members.removeConfirm': 'Remove {name} from {group}? They will stop seeing the group and its wish lists.',
+  'members.removeYes': 'Remove',
+  'members.removeNo': 'Cancel',
+  'members.removing': 'Removing…',
+  'members.removedToast': '{name} is no longer in the group.',
   'members.ownerCannotLeave':
     'The creator cannot leave: the group would be left with nobody in charge. To end it, delete the group from the rules tab.',
 

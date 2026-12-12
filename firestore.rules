@@ -32,7 +32,13 @@ service cloud.firestore {
     }
 
     function isMember(gid) {
-      return signedIn() && exists(memberRef(gid, uid()));
+      // Membership is the *intersection* of the two halves: the membership document and the
+      // uid in `memberUids`. Requiring both means a half-done removal (the uid dropped but
+      // the document left behind, or the reverse) grants nothing, which is what makes the
+      // admin removal below safe without knowing the victim's uid in the rule.
+      return signedIn()
+        && exists(memberRef(gid, uid()))
+        && uid() in groupData(gid).memberUids;
     }
 
     function isMemberUid(gid, memberUid) {
@@ -173,6 +179,21 @@ service cloud.firestore {
         && request.resource.data.memberCount == resource.data.memberCount - 1
         && !existsAfter(memberRef(gid, uid()));
 
+      // Removal by an admin (the owner counts as one). The rule cannot know *which* uid is
+      // going, so it pins the shape instead: exactly one uid leaves, the caller and the owner
+      // stay, the counter drops by one, and `adminUids` may only lose somebody. The victim's
+      // membership document is deleted in the same batch by the client, and a half-done write
+      // grants nothing anyway because `isMember` now needs both halves.
+      allow update: if isAdmin(gid)
+        && changedKeys().hasOnly(['memberUids', 'memberCount', 'adminUids', 'updatedAt'])
+        && resource.data.memberUids.size() == request.resource.data.memberUids.size() + 1
+        && resource.data.memberUids.removeAll(request.resource.data.memberUids).size() == 1
+        && request.resource.data.memberUids.hasAll([uid()])
+        && request.resource.data.memberUids.hasAll([resource.data.ownerUid])
+        // `adminUids` may only shed a name here: promoting someone is a different branch.
+        && request.resource.data.adminUids.size() <= resource.data.adminUids.size()
+        && request.resource.data.memberCount == resource.data.memberCount - 1;
+
       allow delete: if isOwner(gid);
     }
 
@@ -197,8 +218,14 @@ service cloud.firestore {
         && changedKeys().hasOnly(['role'])
         && request.resource.data.role in ['admin', 'member'];
 
-      // Leaving, or being removed by the owner.
-      allow delete: if signedIn() && (uid() == memberUid || isOwner(gid));
+      // Leaving, or being removed by an admin. Nobody can remove the owner (an ownerless
+      // group is not a state this model has) and nobody can remove themselves from here —
+      // that is `leaveGroup`, which also has to keep the counters honest.
+      allow delete: if signedIn()
+        && (
+             uid() == memberUid
+             || (isAdmin(gid) && memberUid != groupData(gid).ownerUid)
+           );
     }
 
     // ── wishes ─────────────────────────────────────────────────────────────────

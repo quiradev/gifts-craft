@@ -73,12 +73,18 @@ async function check(label, fn, { allow }) {
     await fn();
     const ok = allow;
     if (!ok) failures += 1;
-    results.push(`${ok ? 'ok  ' : 'FAIL'} | ${allow ? 'allowed' : 'DENIED '} | ${label}${ok ? '' : '  ← should have been ' + (allow ? 'allowed' : 'denied')}`);
+    const line = `${ok ? 'ok  ' : 'FAIL'} | ${allow ? 'allowed' : 'DENIED '} | ${label}${ok ? '' : '  ← should have been ' + (allow ? 'allowed' : 'denied')}`;
+    results.push(line);
+    console.log(line);
   } catch (error) {
     const code = error?.code ?? String(error);
     const ok = !allow;
     if (!ok) failures += 1;
-    results.push(`${ok ? 'ok  ' : 'FAIL'} | denied  | ${label} (${code})${ok ? '' : '  ← should have been allowed'}`);
+    const line = `${ok ? 'ok  ' : 'FAIL'} | denied  | ${label} (${code})${ok ? '' : '  ← should have been allowed'}`;
+    results.push(line);
+    // Printed as it happens: a run that dies at the end (or at a setup write) still shows where
+    // it got to, instead of swallowing every result.
+    console.log(line);
   }
 }
 
@@ -582,6 +588,123 @@ async function main() {
   await check('plain member CANNOT rename the invite', () =>
     updateDoc(doc(db, 'invites', code), { groupName: 'hijacked' }), { allow: false });
 
+  // ── removal by an admin ─────────────────────────────────────────────────────
+  // The owner can always remove; a member who is an admin can too. Nobody can remove the owner,
+  // and nobody can remove themselves this way (that is the leave batch, which also keeps the
+  // counters honest). The removed member loses every read at once — `isMember` now needs the
+  // membership document AND the uid in `memberUids` — and can still tidy their own profile,
+  // which is the "drop it from my device" half of the flow.
+  await signInAs(owner);
+  await check('owner promotes the member back to admin', async () => {
+    const batch = writeBatch(db);
+    batch.update(groupRef, { adminUids: arrayUnion(member.uid), updatedAt: serverTimestamp() });
+    batch.update(doc(db, 'groups', groupRef.id, 'members', member.uid), { role: 'admin' });
+    await batch.commit();
+  }, { allow: true });
+
+  await signInAs(member);
+  await check('an admin CANNOT remove the owner', async () => {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'groups', groupRef.id, 'members', owner.uid));
+    batch.update(groupRef, {
+      memberUids: arrayRemove(owner.uid),
+      memberCount: increment(-1),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: false });
+
+  // Removing yourself is, byte for byte, leaving — and leaving is a right (covered above). What
+  // the removal branch must not become is a way to move the counters somewhere else: the
+  // counter is pinned to exactly one less, so a removal cannot inflate it.
+  await check('a removal CANNOT move the counter by anything but one', async () => {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'groups', groupRef.id, 'members', member.uid));
+    batch.update(groupRef, {
+      memberUids: arrayRemove(member.uid),
+      memberCount: increment(2),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: false });
+
+  // …and it cannot be used to grant the remover an admin entry on the way out.
+  await check('a removal CANNOT promote the remover in the same write', async () => {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'groups', groupRef.id, 'members', member.uid));
+    batch.update(groupRef, {
+      memberUids: arrayRemove(member.uid),
+      memberCount: increment(-1),
+      adminUids: arrayUnion(owner.uid),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: false });
+
+  await signInAs(owner);
+  await check('the owner CAN remove a member (membership + counters in one batch)', async () => {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'groups', groupRef.id, 'members', member.uid));
+    batch.update(groupRef, {
+      memberUids: arrayRemove(member.uid),
+      memberCount: increment(-1),
+      adminUids: arrayRemove(member.uid),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: true });
+
+  await signInAs(member);
+  await check('the removed member cannot read the group any more', () => getDoc(groupRef), { allow: false });
+
+  await check('the removed member cannot read the wish list any more', () =>
+    getDocs(collection(db, 'groups', groupRef.id, 'wishes')), { allow: false });
+
+  await check('the removed member CAN drop the group from their own profile', () =>
+    updateDoc(doc(db, 'users', member.uid), { groupIds: arrayRemove(groupRef.id) }), { allow: true });
+
+  // Back inside first (the removal took their membership document with it), then demoted: the
+  // point of the next check is the role, not the absence.
+  await check('the removed member can come back with the invite code', async () => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'groups', groupRef.id, 'members', member.uid), {
+      uid: member.uid,
+      displayName: 'Test Member',
+      photoURL: '',
+      role: 'member',
+      inviteCode: code,
+      joinedAt: serverTimestamp(),
+    });
+    batch.update(groupRef, {
+      memberUids: arrayUnion(member.uid),
+      memberCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'users', member.uid), { groupIds: arrayUnion(groupRef.id) }, { merge: true });
+    batch.update(doc(db, 'invites', code), { uses: increment(1) });
+    await batch.commit();
+  }, { allow: true });
+
+  await signInAs(owner);
+  await check('owner demotes the returning member to a plain member', async () => {
+    const batch = writeBatch(db);
+    batch.update(groupRef, { adminUids: arrayRemove(member.uid), updatedAt: serverTimestamp() });
+    batch.update(doc(db, 'groups', groupRef.id, 'members', member.uid), { role: 'member' });
+    await batch.commit();
+  }, { allow: true });
+
+  await signInAs(member);
+  await check('a plain member CANNOT remove anyone', async () => {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'groups', groupRef.id, 'members', owner.uid));
+    batch.update(groupRef, {
+      memberUids: arrayRemove(owner.uid),
+      memberCount: increment(-1),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: false });
+
   await signInAs(owner);
   await check('owner CAN delete a wish together with its private state', async () => {
     await deleteDoc(doc(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'private', 'state'));
@@ -606,6 +729,11 @@ async function main() {
 }
 
 main().catch((error) => {
+  // Without the stack, a permission-denied thrown *between* checks (a setup write, for instance)
+  // only says "could not run" and names nothing.
   console.error('verification could not run:', error?.code ?? error?.message ?? error);
+  if (error?.stack) {
+    console.error(String(error.stack).split('\n').slice(0, 5).join('\n'));
+  }
   process.exitCode = 2;
 });

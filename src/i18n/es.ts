@@ -34,6 +34,10 @@ export const es: Record<keyof typeof en, string> = {
   'group.role.member': 'Miembro',
   'group.emptyWishes': 'Todavía nadie ha añadido un deseo.',
   'group.emptyMembers': 'Por ahora el grupo solo lo formas tú.',
+  'group.removed.title': 'Ya no perteneces a este grupo',
+  'group.removed.body':
+    'Lo que ves es lo que ya tenía tu sesión; no llegará nada nuevo. Puedes quitarlo de este dispositivo.',
+  'group.removed.action': 'Quitar de mi lista',
 
   'create.title': 'Nuevo grupo',
   'create.nameLabel': 'Nombre del grupo',
@@ -221,6 +225,12 @@ export const es: Record<keyof typeof en, string> = {
   'members.leaveYes': 'Salir del grupo',
   'members.leaveNo': 'Quedarme',
   'members.leaving': 'Saliendo…',
+  'members.remove': 'Quitar del grupo',
+  'members.removeConfirm': '¿Quitar a {name} de {group}? Dejará de ver el grupo y sus listas de deseos.',
+  'members.removeYes': 'Quitar',
+  'members.removeNo': 'Cancelar',
+  'members.removing': 'Quitando…',
+  'members.removedToast': '{name} ya no está en el grupo.',
   'members.ownerCannotLeave':
     'El creador no puede salir: el grupo se quedaría sin nadie al mando. Para terminarlo, borra el grupo desde la pestaña de reglas.',
 
