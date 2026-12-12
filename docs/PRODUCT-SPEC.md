@@ -224,6 +224,18 @@ no por ocultación en UI. Ver `docs/DATA-MODEL.md §4`.
 ✅ Las reglas solo permiten la auto-salida: nadie puede sacar a otro, ni tocar los contadores
 sin borrar su propia ficha de miembro.
 
+**F1c · Echar a alguien de un grupo**
+1. Pestaña **Miembros** → en la fila de la persona, "Quitar del grupo" → confirmación que la
+   nombra y dice el grupo. Solo lo ven el creador y los admins, y nunca en su propia fila ni en
+   la del creador.
+2. El batch va completo: ficha del expulsado, su uid fuera de `memberUids`, contador −1 y su
+   entrada de admin fuera. Un batch a medias no concede acceso porque la pertenencia exige las
+   dos mitades.
+3. **Su terminal se queda como está**: lo que ya tenía en pantalla sigue ahí, no llega nada
+   nuevo y la app le avisa de que ya no pertenece al grupo, con un botón para quitarlo de su
+   lista (lo único que puede escribir: su propio perfil).
+4. Puede volver con el código o el enlace de invitación. El creador no puede ser expulsado.
+
 **F2 · Crear grupo con asistente**
 1. Nombre + preset → pantalla de reglas con valores por defecto del preset.
 2. Reglas inválidas bloquean "Crear" con el motivo concreto.

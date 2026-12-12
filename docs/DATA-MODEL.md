@@ -456,7 +456,26 @@ match /groups/{gid} {
                 && request.resource.data.memberCount == resource.data.memberCount - 1
                 && !existsAfter(memberRef(gid, uid()));
 
+  // Expulsión por un admin (el dueño cuenta como admin). La regla no puede nombrar a la
+  // víctima, así que fija la forma: sale exactamente un uid, quien escribe y el dueño se
+  // quedan, el contador baja uno y `adminUids` solo puede perder nombres.
+  allow update: if isAdmin(gid)
+                && changedKeys().hasOnly(['memberUids','memberCount','adminUids','updatedAt'])
+                && resource.data.memberUids.size() == request.resource.data.memberUids.size() + 1
+                && resource.data.memberUids.removeAll(request.resource.data.memberUids).size() == 1
+                && request.resource.data.memberUids.hasAll([uid()])
+                && request.resource.data.memberUids.hasAll([resource.data.ownerUid])
+                && request.resource.data.adminUids.size() <= resource.data.adminUids.size()
+                && request.resource.data.memberCount == resource.data.memberCount - 1;
+
   allow delete: if isOwner(gid);
+}
+
+// La pertenencia es la intersección de las dos mitades: la ficha y el uid en `memberUids`.
+// Así un batch a medias (uid fuera y ficha dentro, o al revés) no concede nada, que es lo que
+// hace segura una regla de expulsión que solo conoce la forma del batch.
+function isMember(gid) {
+  return signedIn() && exists(memberRef(gid, uid())) && uid() in groupData(gid).memberUids;
 }
 
 match /groups/{gid}/members/{memberUid} {

@@ -68,6 +68,7 @@ a chat instruction alone — chat produces rows, rows produce kanban tasks.
 | T19 | Card reveal: reel of member avatars, confetti and the recipient's list | `default` | T10 | — | done |
 | T21 | Shareable invite link: one link joins a group after sign-in | `default` | T10 | `t_305de2f3` | done |
 | T22 | Leave a group: a member can take themselves out (the owner cannot) | `default` | T10 | `t_67fca5b7` | done |
+| T23 | Remove a member: an admin takes somebody else out | `default` | T10 | `t_947be636` | done |
 | T23 | Settings as a screen (gear beside the title) and a home that follows the mode | `designer` | T02, T10 | — | backlog |
 | T24 | Split report/purchase/scope in the rules editor and hide the fields the mode makes irrelevant | `architect` | T23 | — | backlog |
 | T25 | Per-recipient wishlists (`recipientWishes` + `teams`) and assignments outside the group document | `architect` | T24 | — | backlog |
@@ -243,6 +244,36 @@ and accounts were deleted afterwards.
 group-update rule still cannot shrink `memberUids` on their behalf, so kicking would leave the
 same inconsistency this task removed for the member's own case. Declared, not built.
 
+### T23 — Expulsar a un miembro (done)
+
+Faltaba la otra mitad de T22: cada cual podía salir, pero nadie podía sacar a otro. Ahora un
+**admin** (y el creador, que cuenta como admin) tiene "Quitar del grupo" en cada fila que puede
+tocar — nunca la del creador, nunca la suya — detrás de una confirmación que nombra a la persona.
+
+El batch es el espejo de la salida: se va la ficha del expulsado, sale **exactamente su uid** de
+`memberUids`, baja uno el contador y se limpia su entrada en `adminUids` si la tenía. Las reglas
+no pueden nombrar a la víctima, así que fijan la **forma**: sale uno exacto, el que escribe y el
+creador se quedan, el contador baja justo uno, y `adminUids` solo puede perder nombres (una
+expulsión no es una forma de ascenderse uno mismo). Y la pertenencia pasa a ser la **intersección
+de las dos mitades** (`exists(ficha)` **y** `uid() in memberUids`), así que un batch a medias no
+concede nada — que es lo que hace segura una regla que solo mira la forma.
+
+**El terminal del expulsado**, como en WhatsApp: lo que su sesión ya tenía se queda en pantalla,
+no llega nada nuevo (sus listeners están muertos: Firestore responde `permission-denied` y la
+vista lo lee como expulsión, no como error) y se le ofrece la única escritura que sigue siendo
+suya — quitar el grupo de su propio perfil, que es el último sitio de su cuenta donde aparece.
+
+**Verificado:** `npm run verify:rules` **51/51** con los casos en las dos direcciones (el dueño y
+un admin pueden expulsar; un miembro normal no; al creador no se le puede expulsar; una expulsión
+no puede mover el contador por más de uno ni ascender a quien la ejecuta), 39 tests unitarios,
+`tsc` y build verdes. Y el recorrido en navegador con tres cuentas desechables: el admin expulsa
+desde la pestaña de miembros, la pantalla del expulsado pasa al aviso, y "Quitar de mi lista" deja
+su perfil limpio y aterriza en un dashboard vacío. Las reglas están desplegadas.
+
+**Lo que deliberadamente no lleva:** aprobación de otros dueños antes de expulsar (T17) y poder
+expulsar al creador. Un admin que lo haga a mano (SDK) podría dejar la ficha dentro y bajar el
+contador: la ficha huérfana no da acceso a nada, porque la pertenencia exige las dos mitades.
+
 ### T20 — Technical mode
 **Why:** the developer needs to see every group and its state to debug, without that panel being
 reachable by accident and without exposing gift details to whoever is looking over their shoulder.
@@ -411,5 +442,8 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-12 | T21 + T22 shipped: four commits to `main`, run **48969718666** green on both jobs (Pages and Hosting). Verified in production rather than assumed: both hosts serve the same bundle and it carries the feature (`giftscraft.pendingInvite`, `invite.landing.title`, `#/join/`), the Hosting cache headers are still `no-cache, must-revalidate` on `/`, `/index.html`, `/sw.js` and the manifest, and the real link `https://quiradev.github.io/gifts-craft/#/join/XKWJW3` opens the invitation card with no session. The bundle hash differs from a local build (CI runs Node 22, this machine 24) — same sources, different hasher input. |
 | 2026-12-12 | Decision recorded after the owner asked why a link would expose the group code: **it is meant to**. One anonymous, reusable `invites/{code}` per group, no recipient and no expiry, because the whole point is sending it to whoever you like; `PRODUCT-SPEC` F1.6 and `DATA-MODEL` now say so, so nobody "fixes" it later by adding per-user invitations. |
 | 2026-12-12 | Found while answering that: `allow delete` on `members/{memberUid}` reads `uid() == memberUid || isOwner(gid)`, and the owner branch exists for the delete cascade (one batch takes the group and everyone's membership documents with it). The side effect is that an owner can also wipe a single membership **without** touching `memberUids`, and then the "removed" person keeps reading the group document — the read rule is `uid() in memberUids` — which includes `assignments`. No UI calls it, so it is latent, and T22 says so; closing it means pinning the owner's branch to `!existsAfter(groupRef(gid))` and having the cascade delete the group first. |
+| 2026-12-12 | **T23 built: removal.** Leaning on T22's batch shape, an admin (or the owner) removes somebody else from the members tab behind a confirmation. The rule pins the shape — exactly one uid leaves, the caller and the owner stay, the counter drops by one, `adminUids` may only shed a name — and membership became the intersection of the membership document and `memberUids`, so a half-done write grants nothing. `verify:rules` 51/51, and the flow walked with three throwaway accounts in two browsers (the admin removes; the removed screen flips to the notice; "Quitar de mi lista" empties their profile). Rules deployed. |
+| 2026-12-12 | The removal walkthrough cost more than it should have: the first `verify:rules` run died with a bare `permission-denied` **between** checks, because a setup write after the removal tried to demote a membership document that had just been deleted. The script now prints each check as it happens and the setup writes are checks too, so the next failure will name itself. A second diagnostic (`scripts/.diag.mjs`, deleted) is what showed the difference between "the rules refuse it" and "the harness asked the wrong thing". |
+| 2026-12-12 | Second time (see the entry above) that a task was worked with another agent writing to the same tree: this time the dispatcher was idle and it was a *different* feature in flight (reparto/visibilidad: `settings.ts`, `wishes.ts`, `ReserveSheet.tsx`, `GroupRules.tsx`, `rulesSummary.ts`, `i18n`). The lesson is not "coordinate better" but "do not share a working tree": T23 was committed and pushed from a `git worktree` at a clean HEAD, with only its own files and only its own i18n keys, so neither agent's work was touched. Left in place for the next one. |
 | 2026-12-11 | **Two agents, one working tree.** Claiming the task with `hermes kanban claim` looked like a lock; it is not (no heartbeat), so the dispatcher reclaimed it as stale 16 minutes later and spawned a `default` worker into the same folder — which is who edited `src/lib/invite.ts` mid-task, changing the pending invitation from `localStorage` to `sessionStorage`. The change is right (an invitation opened a week ago should not ambush a later session) and was kept; the duplicate worker was reclaimed and killed, and the rule is now written down in the workflow above. |
 | 2026-12-12 | Design note for the modes: `docs/MODES-AND-VISIBILITY.md` separates the four axes (reparto, compra, alcance, identidad), explains why `maxCollaboratorsPerGift` is a cap and not "todos a todos", and proposes settings as a screen plus a mode-dependent home. While writing it, three gaps were confirmed against the code rather than assumed: the group document carries `assignments` and every member can read it (`firestore.rules:118`), `private/state` hands every non-recipient the buyers' uids even in `hidden` mode (`firestore.rules:232`, `src/lib/wishes.ts:158`), and `mode` changes nothing outside `normalizeSettings` (`src/lib/settings.ts:82`). Declared as T23–T27 (backlog, not mirrored to the board yet); N-to-M stays written down only. |
