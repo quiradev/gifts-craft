@@ -18,6 +18,8 @@ GitHub Pages y Firebase Hosting; el estado y la autorización viven en Firebase.
 ### Dentro
 
 - Login con Google, identidad por `uid`.
+- Ajustes de cuenta: nombre visible, avatar e idioma de la interfaz (el idioma se guarda en el
+  dispositivo y en el perfil, y un dispositivo nuevo lo adopta si nunca eligió uno).
 - Grupos con código/enlace de invitación y tres roles.
 - Configuración de reglas por grupo (presets + granular).
 - Listas de deseos por persona, con extracción de metadatos por URL.
@@ -45,7 +47,9 @@ GitHub Pages y Firebase Hosting; el estado y la autorización viven en Firebase.
 
 Reglas de rol:
 - Un grupo tiene **exactamente un** `owner`. Transferirlo es atómico (batch).
-- `owner` es siempre `admin` por definición; `adminUids` no lo incluye.
+- `owner` es siempre `admin` por definición. El rol vive en `members/{uid}.role`, que es la única
+  autoridad que consultan las reglas; el documento del grupo **no** lleva lista de admins
+  (`adminUids` retirado, decisión M3 en `docs/MODES-AND-VISIBILITY.md §11.4`).
 - El último admin no puede degradarse a sí mismo si es el owner en funciones
   (no aplica: el owner no puede degradarse, solo transferir).
 
@@ -62,6 +66,15 @@ Reglas de rol:
 Cambiar de preset **no borra** datos: `assignments` se conserva pero deja de
 aplicarse si el modo nuevo no lo usa. Se avisa antes de cambiar.
 
+En `all_to_all` la norma del producto es que **todos regalen a todos**, pero no se
+impone: alguien puede quedarse fuera del regalo de una persona, y lo que se compre fuera
+de la app simplemente no se marca. Por eso el preset no fija mínimos de participación;
+lo que sí hace es dejar los topes en `null` para que nadie tenga que pedir permiso para
+apuntarse a un regalo. Todos los presets nacen con `budgetMode: 'flexible'`: el
+presupuesto es una guía y el exceso se muestra como saldo negativo, porque hasta ahora
+nada bloqueaba una reserva y endurecerlo por defecto cambiaría el comportamiento de los
+grupos existentes.
+
 ### 4.2 Matriz de reglas granulares
 
 ```js
@@ -72,6 +85,7 @@ settings: {
   maxBudgetCents: null,            // por regalo, o por persona si budgetScope='person'
   minBudgetCents: null,
   budgetScope: 'gift' | 'person',
+  budgetMode: 'flexible' | 'strict', // flexible: the range is a guide, never a block
   enableMoneyTracking: false,      // activa precios, cuotas y "pagado"
   allowCollaborations: true,
   maxCollaboratorsPerGift: 1,      // 1 = individual estricto; null = ilimitado
@@ -85,6 +99,8 @@ settings: {
 | Si… | entonces |
 |---|---|
 | `enableMoneyTracking === false` | `maxBudgetCents`, `minBudgetCents` y las cuotas se ocultan y se ignoran; `priceCents` de los deseos se guarda pero no se muestra. |
+| `budgetMode === 'flexible'` | El rango es orientativo: pasarse avisa y deja saldo negativo, pero **nunca** bloquea; por debajo del mínimo solo se avisa. Es el valor de todos los presets, porque antes de existir este campo nada bloqueaba. |
+| `budgetMode === 'strict'` | Superar el máximo bloquea la reserva con el importe que sobra; por debajo del mínimo solo avisa. |
 | `allowCollaborations === false` | `maxCollaboratorsPerGift` se fuerza a `1`; el botón de colaborar no se renderiza. |
 | `maxCollaboratorsPerGift === 1` | El flujo de reserva no ofrece reparto: solo "Comprar yo solo". |
 | `wishlistMode === 'strict_list'` | No se puede añadir un deseo a otra persona; solo el dueño de la lista crea items. |
@@ -220,12 +236,10 @@ no por ocultación en UI. Ver `docs/DATA-MODEL.md §4`.
    grupo desaparece de la lista.
 3. El **creador no puede salir** (no hay sucesión: un grupo sin dueño no es un estado del
    modelo); su camino es borrar el grupo desde la pestaña de reglas, y la interfaz se lo dice.
-4. **Si el que se va es un admin**, su puesto no se pierde: sale de `adminUids` con él y, si era
-   el último admin nombrado, pasa al miembro más antiguo que no sea el creador (su ficha queda en
-   `admin`). La confirmación lo dice antes de salir: "«Nombre» pasa a ser admin al salirte.".
-5. Se puede volver cuando se quiera con el código o el enlace de invitación.
-✅ Las reglas solo permiten la auto-salida: nadie puede sacar a otro, ni tocar los contadores
-sin borrar su propia ficha de miembro.
+4. Se puede volver cuando se quiera con el código o el enlace de invitación.
+✅ Las reglas impiden sacar a nadie en el flujo de salida (`memberUids` solo puede perder al que
+escribe) y, en el de expulsión, solo permiten que salga **exactamente un uid** distinto del
+creador y de quien escribe: los contadores no se pueden tocar sin borrar la ficha.
 
 **F1c · Echar a alguien de un grupo**
 1. Pestaña **Miembros** → en la fila de la persona, "Quitar del grupo" → confirmación que la

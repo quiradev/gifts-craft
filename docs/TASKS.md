@@ -52,29 +52,41 @@ a chat instruction alone — chat produces rows, rows produce kanban tasks.
 |---|---|---|---|---|---|
 | T01 | Bootstrap the PWA shell: Vite + TS + Tailwind + installable manifest | `fullstack-dev` | — | `t_fb4ee557` | done |
 | T02 | Spec the group screen and the reserve sheet (mobile, en/es copy) | `designer` | T01 | `t_b277d27c` | blocked |
-| T03 | Firestore rules v1: public/secret split + negative tests | `architect` | T01 | `t_2b82fb82` | blocked |
-| T04 | Wire Google OAuth, App Check and session bootstrap | `fullstack-dev` | T01 | `t_fd741635` | code done · blocked on console |
+| T03 | Firestore rules v1: public/secret split + negative tests | `architect` | T01 | `t_2b82fb82` | done |
+| T04 | Wire Google OAuth, App Check and session bootstrap | `fullstack-dev` | T01 | `t_fd741635` | done · signed in live |
 | T05 | i18n layer: en/es catalogues, persistence, switcher | `fullstack-dev` | T01 | `t_763ec58b` | done |
 | T06 | Draw engine with exclusions, validation and unit tests | `architect` | T01 | `t_1c100666` | done |
-| T07 | Security review: recipient blindness and hidden-mode anonymity | `critique` | T03, T04 | `t_c8ef588a` | blocked |
+| T07 | Security review: recipient blindness and hidden-mode anonymity | `critique` | T03, T04 | `t_c8ef588a` | running |
 | T08 | Verify App Check, PWA install criteria and GitHub Pages limits | `researcher` | — | `t_ec977789` | blocked |
 | T09 | Translate the Phase 0 docs to English and align them with the new stack | `architect` | T01 | `t_4aa637d7` | blocked |
 | T10 | Group pages: wishes, draw, members, rules editor | `default` | T01 | — | done |
 | T11 | Store metadata + multi-store search on wish creation | `default` | T10 | — | done |
-| T12 | Surprise gifts: per-recipient path so the recipient cannot even list them | `architect` | T03 | — | backlog |
-| T13 | Gift lifecycle chats: negotiation thread + per-recipient chat | `fullstack-dev` | T10, T12 | `t_983b496b` | backlog |
+| T12 | Surprise gifts: per-recipient path so the recipient cannot even list them | `fullstack-dev` | T03 | `t_de52b5c4` | blocked · diseño cerrado (T12 mínimo, `MODES §11.3`) |
+| T13 | Gift lifecycle chats: negotiation thread + per-recipient chat | `fullstack-dev` | T10, T12 | `t_983b496b` | blocked |
 | T14 | Live rules verification script with two throwaway accounts | `default` | T03 | — | done |
+| T15 | Firestore data durability: backup and restore plan before opening to the public | `architect` | T03, T14 | `t_942ba715` | blocked · export verified, restore pending |
+| T16 | Per-user rate limiting for writes (rules-validated counter) | `architect` | T03 | `t_39a67f78` | blocked |
+| T17 | Group deletion: deliberate confirmation plus approval by every owner | `architect` | T03, T14 | `t_fe3029eb` | blocked |
 | T18 | Delete a group from the UI, cascading to everything under it | `default` | T10 | — | done |
 | T19 | Card reveal: reel of member avatars, confetti and the recipient's list | `default` | T10 | — | done |
+| T20 | Technical mode: private developer panel, blurred by default | `fullstack-dev` | T03, T14 | `t_ca28a39d` | blocked |
 | T21 | Shareable invite link: one link joins a group after sign-in | `default` | T10 | `t_305de2f3` | done |
 | T22 | Leave a group: a member can take themselves out (the owner cannot) | `default` | T10 | `t_67fca5b7` | done |
-| T23 | Remove a member: an admin takes somebody else out | `default` | T10 | `t_947be636` | done |
-| T24 | Leaving as an admin: the seat hands over, and `adminUids` stops keeping ghosts | `default` | T10 | `t_83726d23` | done |
-| T23 | Settings as a screen (gear beside the title) and a home that follows the mode | `designer` | T02, T10 | — | backlog |
-| T24 | Split report/purchase/scope in the rules editor and hide the fields the mode makes irrelevant | `architect` | T23 | — | backlog |
-| T25 | Per-recipient wishlists (`recipientWishes` + `teams`) and assignments outside the group document | `architect` | T24 | — | backlog |
-| T26 | Real buyer anonymity: identity out of the public state document | `architect` | T25 | — | backlog |
-| T27 | Team chat (only when the gift has more than one buyer) | `fullstack-dev` | T25 | — | backlog |
+| T23 | Settings as a screen (gear beside the title) and a home that follows the mode | `designer` | T02, T10 | `t_969326ca` | blocked |
+| T24 | Split report/purchase/scope in the rules editor and hide the fields the mode makes irrelevant | `architect` | T23 | `t_788f339e` | blocked |
+| T25 | `recipientWishes/{rid}/items` + `teams`: cada miembro solo ve la lista de su asignado | `architect` | T24, T33 | `t_57f27ec9` | blocked · el reparto sale de aquí (`MODES §11.1`) |
+| T26 | Real buyer anonymity: identity out of the public state document | `architect` | T25 | `t_60c0ce3b` | blocked · diseño cerrado (`MODES §11.2`) |
+| T27 | Team chat (only when the gift has more than one buyer) | `fullstack-dev` | T25 | `t_db27ef36` | blocked |
+| T28 | Flexible prices, share-based quotas and the rules dialog every member sees | `default` | T10 | `t_8e928244` | done |
+| T29 | Remove a member: an admin takes somebody else out | `default` | T22 | `t_947be636` | done |
+| T30 | Account panel: display name, avatar and language, moved out of the header | `default` | T05 | — | done |
+| T31 | PWA updates: a new deploy is not announced, and a reload can land on a blank screen | `fullstack-dev` | T01 | `t_c0efe575` | blocked |
+| T32 | Roles without `adminUids`: la insignia y la autoridad salen de `members.role` (M3) | `fullstack-dev` | — | — | backlog · `MODES §11.4` |
+| T33 | Migrar el reparto a `assignments/{giverUid}` y quitarlo del grupo (B1) | `fullstack-dev` | T32 | — | backlog · `MODES §11.1`, `DATA-MODEL §6.1` |
+
+`—` in the Kanban column means the task was delivered in the foreground by the orchestrator,
+so there was never a card to claim: T10, T11, T14, T18 and T19 are execution records in this
+log rather than on the board. Everything else has a card, and the card is the execution record.
 
 ### T18 — Deleting a group (done)
 Owner-only, in the rules tab, behind a two-step confirmation. It is a **cascade**: subcollections
@@ -96,16 +108,13 @@ avatars and lands on their card with confetti, who they give to, and that person
 with a shortcut to it. Pure CSS animations, no dependency. "Already seen" is stored per member
 per **draw**: the key carries the draw timestamp, so re-drawing replays the animation for
 everyone, which is exactly the intent.
-| T15 | Firestore data durability: backup and restore plan before opening to the public | `architect` | T03, T14 | `t_942ba715` | backlog |
-| T16 | Per-user rate limiting for writes (rules-validated counter) | `architect` | T03 | `t_39a67f78` | backlog |
-| T17 | Group deletion: deliberate confirmation plus approval by every owner | `architect` | T03, T14 | `t_fe3029eb` | backlog |
-| T20 | Technical mode: private developer panel, blurred by default | `fullstack-dev` | T03, T14 | `t_ca28a39d` | backlog |
 
 ### T14 — Live rules verification (done)
 `npm run verify:rules` creates two accounts on the real project and asserts both directions of
 every rule: 21 checks, including membership, the wish public/secret split (the recipient is
 denied their own gift's state in read *and* write) and the rules-editing path an admin needs.
-It found two real defects the first time it ran — see the log.
+It found two real defects the first time it ran — see the log. It stands at **51/51** as of
+2026-12-12, the join/leave/removal batches and the collection queries included.
 
 ### T15 — Firestore data durability
 **Why:** a service incident does not lose data; a delete does. On Spark there is no managed backup,
@@ -116,6 +125,14 @@ and a recurring manual export; a tested recursive export (collections *and* subc
 restore path proven against a scratch project or the emulator; and a review of the delete surface the
 rules expose, since that is the real data-loss vector.
 **Output:** `docs/DEPLOYMENT.md` (decision + procedure), any script it needs, log entry.
+
+**Export half verified 2026-12-12:** a recursive walk over the REST API with the Firebase CLI's own
+refreshed token, against `firestore.googleapis.com` **ENFORCED**: 6 collection paths (root
+`groups`, `invites`, `users` plus `groups/{gid}/members`, `groups/{gid}/wishes` and
+`groups/{gid}/wishes/{wid}/private`), 8 documents, ~5 KB of NDJSON. **Restore still theory:**
+`firestore:import` needs Blaze and the emulator needs Java 11+, while this machine has JDK 1.8, so
+the "restored into a scratch project or the emulator" half of the acceptance cannot run here as
+configured. Card `t_942ba715` stays blocked on that one dependency.
 
 ### T16 — Per-user rate limiting
 **Why:** Firestore has no per-user quota — the free limits are per project (50k reads/day). App Check
@@ -152,10 +169,13 @@ is the common case and must stay easy.
 **Output:** `firestore.rules`, `docs/DATA-MODEL.md`, the group admin UI, verification-script cases.
 
 **Punto 3 entregado por T22:** un miembro (y un admin) ya puede salir del grupo con su propia
-confirmación, y salir siendo el último dueño está rechazado por las reglas. Lo que sigue abierto
-aquí es la aprobación por parte de todos los dueños y el "echar" a otra persona, que hoy
-comparte la limitación que T22 quitó para la salida propia (`memberUids` no se puede encoger por
-otro).
+confirmación, y salir siendo el último dueño está rechazado por las reglas.
+
+**El "echar" a otra persona lo entregó T29** (`t_947be636`): un admin puede expulsar a un miembro,
+con la regla fijando la forma del batch (sale exactamente un uid, el que escribe y el dueño se
+quedan) y la pertenencia exigiendo las dos mitades, así que un batch a medias no concede nada.
+Lo único que sigue abierto aquí es la **aprobación por parte de todos los dueños**, que con un
+solo `ownerUid` y sin backend propio no es expresable.
 
 ### T21 — The invite link (done)
 
@@ -240,12 +260,13 @@ pressed "Salir del grupo" and landed on an empty dashboard; Firestore read back 
 `groupIds` empty. The owner's own view shows the explanation and no button. All test documents
 and accounts were deleted afterwards.
 
-**Still open in T17:** approval by every owner before a deletion, and the owner removing
-*someone else* — the delete rule allows an owner to delete another member's document, but the
-group-update rule still cannot shrink `memberUids` on their behalf, so kicking would leave the
-same inconsistency this task removed for the member's own case. Declared, not built.
+**Still open in T17:** approval by every owner before a deletion. The other half that used to be
+listed here — an admin removing *someone else* — was built as **T29**: the group-update rule now
+has a branch that shrinks `memberUids` by exactly one and keeps the caller and the owner, and
+membership became the intersection of the membership document and `memberUids`, so the old
+"owner can delete a membership but not the counter" inconsistency can no longer grant anything.
 
-### T23 — Expulsar a un miembro (done)
+### T29 — Expulsar a un miembro (done · card `t_947be636`)
 
 Faltaba la otra mitad de T22: cada cual podía salir, pero nadie podía sacar a otro. Ahora un
 **admin** (y el creador, que cuenta como admin) tiene "Quitar del grupo" en cada fila que puede
@@ -275,39 +296,29 @@ su perfil limpio y aterriza en un dashboard vacío. Las reglas están desplegada
 expulsar al creador. Un admin que lo haga a mano (SDK) podría dejar la ficha dentro y bajar el
 contador: la ficha huérfana no da acceso a nada, porque la pertenencia exige las dos mitades.
 
-### T24 — El relevo del puesto de admin (done)
+### T31 — Las actualizaciones de la PWA (declarada, `t_c0efe575`)
 
-Un admin ya podía salir (T22), pero se llevaba dos cosas raras: su uid **se quedaba en
-`adminUids`** — y como la interfaz pinta el rol leyendo esa lista, si volvía aparecía como ADMIN
-aunque su ficha dijera `member` y las reglas no le dieran ningún poder — y el grupo se quedaba
-sin ningún admin *nombrado* (solo el creador, que manda por ser `ownerUid`).
+**Síntomas del dueño, con dos cuentas y sobre lo desplegado:** tras un despliegue el otro
+dispositivo siguió con el bundle viejo hasta recargar (una vez «parecía que no había vaciado la
+caché» y hubo que repetirlo), y abrir la app con la página ya cargada antes deja a veces una
+pantalla **en blanco** que se arregla recargando.
 
-Ahora, al salir un admin: su entrada se va con él, y si era **el último admin nombrado** el
-puesto pasa en el mismo batch al **miembro más antiguo que no sea el creador** (el creador no
-hereda nada porque ya manda), con su ficha puesta en `admin`. La decisión vive en
-`src/lib/succession.ts` (puro y con tests), y la confirmación de salida lo dice en voz alta:
-"«Nombre» pasa a ser admin al salirte."
+**Lo medido hoy, para que la tarjeta no empiece de cero:** `dist/sw.js` lleva `skipWaiting`,
+`clientsClaim`, `cleanupOutdatedCaches` y `createHandlerBoundToURL("index.html")`, se registra
+desde `registerSW.js` con scope `./` (`vite.config.ts`: `registerType: 'autoUpdate'`,
+`injectRegister: 'auto'`); **ningún fichero de `src/` escucha** `updatefound`, `waiting` ni
+`controllerchange`, y no hay ningún aviso de versión nueva — el worker se cambia y reclama la
+pestaña en silencio. Y el reparto no es simétrico: `firebase.json` sirve `/`, `/index.html`,
+`/sw.js`, `/registerSW.js` y el manifest con `no-cache, must-revalidate`, pero **GitHub Pages no
+permite cabeceras** y sirve `index.html` con `max-age=600`, así que una recarga recién desplegada
+puede recibir el índice viejo.
 
-**Las reglas solo lo permiten en ese momento**, que es el detalle fino: la rama de la ficha dice
-que el que escribe **está saliendo** (`!existsAfter(su ficha)`), que **era admin** y que el
-destinatario no es ni él mismo ni el creador, y solo puede poner `admin` (nunca degradar a
-nadie). En la rama del grupo, `adminUids` puede perder al que se va y ganar como mucho un
-sustituto que esté dentro de `memberUids`. Resultado: un admin que se queda no puede repartir
-puestos (no es el dueño), un miembro normal que se va tampoco —no pierde nada, así que no puede
-ganar nada— y nadie puede nombrar al creador ni a alguien de fuera.
+**La hipótesis a confirmar o descartar:** una pestaña que aún corre el build anterior pide un chunk
+con hash que el worker nuevo ya no precachea (limpió la caché obsoleta y reclamó la página), y la
+navegación termina en nada — la pantalla en blanco. La aceptación completa está en la tarjeta.
 
-**Verificado:** `npm run verify:rules` **59/59** (los seis casos nuevos: un admin que se va sí
-pasa el puesto; sin irse no puede nombrar a nadie; no puede nombrar al creador ni a alguien de
-fuera del grupo; un miembro normal no reparte puestos; y el puesto queda de verdad en el
-sucesor). 44 tests unitarios (5 de `succession.ts`), `tsc` y build verdes. Y el recorrido en
-navegador: el admin pulsa "Salir del grupo", la confirmación le dice que `member E2E` pasa a ser
-admin, sale y aterriza en un dashboard vacío; Firestore queda con `adminUids` = el sucesor, dos
-fichas y la del sucesor en `admin`; y al entrar el creador, el sucesor aparece como **ADMIN** con
-sus botones de admin. Las reglas están desplegadas.
-
-**Lo que sigue sin existir:** el creador no puede salir. Ceder el *grupo* es una transferencia de
-propiedad, que este modelo (un solo `ownerUid`, sin sucesión) no tiene; si algún día se quiere,
-es esa la decisión que hay que tomar.
+**Qué NO es:** no es un problema de sesión ni de Auth (el login está verificado en vivo), y no se
+toca `NetworkOnly` de Firestore/Auth ni el shell offline.
 
 ### T20 — Technical mode
 **Why:** the developer needs to see every group and its state to debug, without that panel being
@@ -343,6 +354,11 @@ reachable by accident and without exposing gift details to whoever is looking ov
 
 ### T23–T27 — Modos, alcance y visibilidad (diseño)
 
+Cards created 2026-12-12, all `blocked` so the dispatcher leaves them alone until someone unblocks
+one deliberately; the ids are in the table above. None of them is started: the model lives in
+`docs/MODES-AND-VISIBILITY.md`, and T28 already shipped the two pieces that did not need the model
+change (flexible prices and the rules dialog every member sees).
+
 **Why:** `mode` only pre-fills defaults, so every group behaves the same; the wishes tab
 shows every member's list in every mode; and the draw table and buyer uids sit in documents
 every member can read. The product promise ("nadie sabe a quién regalas", "no se sabe quién
@@ -356,18 +372,80 @@ compró") is enforced only by the UI today. Full model in `docs/MODES-AND-VISIBI
   `mode` only presets them. Fields a mode makes irrelevant are hidden, not disabled; the form
   shows a live summary (who sees what, budget per gift). Acceptance: `normalizeSettings`
   remains the single writer; no impossible combination reaches Firestore.
-- **T25** — wishes move to `recipientWishes/{uid}/{items,surprises}` plus
-  `teams/{recipientUid}`; `assignments` move to one document per giver. Acceptance: a member
-  cannot list another recipient's wishes outside their assignment, cannot read the full draw
-  table, and the recipient sees neither their own state nor a surprise; negative cases in
-  `npm run verify:rules`. Absorbs T12.
-- **T26** — public state keeps counts, aliases and `boughtByLabel` only; each buyer's uid,
-  amount and `paid` live in a per-buyer document (self + admin). Acceptance: with
-  `buyersVisibility: 'anonymous'` no uid of a non-recipient buyer appears in any document a
-  member can read; "named" writes the label explicitly.
+- **T25** — `items` move to `recipientWishes/{uid}/items` plus `teams/{recipientUid}`; **el
+  reparto ya no va aquí**: se decidió el 2026-12-12 (`MODES §11.1`) y es T33. Acceptance: a member
+  cannot list another recipient's wishes outside their assignment; negative cases in
+  `npm run verify:rules`. **No absorbe T12**: la sorpresa tiene su propia ruta decidida
+  (`MODES §11.3`) y se implementa aparte.
+- **T26** — diseño cerrado 2026-12-12 (`MODES §11.2`): el `state` se queda con recuentos y
+  etiquetas; cada comprador tiene su fila en `wishes/{id}/buyers/{uid}`, legible por
+  co-compradores y admin y escribible solo por su dueño, y `ledger/{uid}` guarda los compromisos
+  propios. Acceptance: en `hidden`, ningún documento que lea un no comprador contiene un uid de
+  comprador; en `visual`, `boughtByLabel` se escribe explícitamente y solo entonces.
 - **T27** — chat under `teams/{rid}/messages`, readable only by the team; hidden when the gift
   has a single buyer. Acceptance: in `cycle` a non-assigned member is denied; in `free` every
   member except the recipient can write.
+
+### T28 — Flexible prices and the rules on screen (done)
+
+`budgetMode: 'flexible' | 'strict'` on `settings`. **Flexible is the default and the value of
+every preset** because nothing blocked a reservation before the field existed; strict is an
+explicit opt-in, so no group silently starts refusing gifts.
+
+`projectBudget()` (`src/lib/wishes.ts`) is now the single calculation behind every budget
+message and check:
+
+- it consumes the **buyer's share**, not the gift total, so several people can pool an
+  expensive present and still have quota for another one;
+- `remainingCents` may go **negative on purpose**: with flexible prices that is a balance,
+  not an error. Only `strict` turns `exceeds` into `budget_exceeded`; below the minimum it
+  only warns;
+- `canReserve` — dead code until now, the sheet never called it — uses the same projection.
+
+`ReserveSheet` shows limit, committed and what is left, explains the negative balance in
+flexible mode, disables the reserve/join button in strict mode, reports a share over the
+total, and now defaults a join to the even share instead of the full price.
+
+Settings gain the flexibility control and a hint under every block that changes behaviour
+(money, pooling, gift limits, buyer visibility, wishlists), plus a live plain-language
+preview of the result. `RulesSummary` (`src/lib/rulesSummary.ts`) is one pure function that
+both that preview and the member-facing dialog render; a **ⓘ button beside the group title**
+(any member) opens the dialog, which auto-opens once per rules version — the localStorage key
+carries a hash of the settings, so changing a rule brings it back for everybody — and waits
+for the draw reveal when one is on screen.
+
+Verified: `tsc --noEmit` clean, 53 unit tests (budget mode, share vs total, signature
+stability, every summary branch rendered against the real catalogue), production build green.
+
+### T30 — The account panel (done)
+
+The language switch left the header. The header now carries one entry point — the person's
+avatar and name — which opens a panel with **how they appear** (display name, avatar link,
+initial fallback) and their **interface preferences** (language today, room for more).
+
+- `users/{uid}` gains `profileCustomised` and `preferences.locale`. The flag is what makes an
+  edited name survive: `ensureUserDoc` used to write the Google values on every sign-in and
+  would have wiped it a second after it was set.
+- The name is denormalised into every group (`members/{uid}`), so saving fans out one write
+  per group — sequentially, not as a batch, so a single denied group cannot undo the rest —
+  and the panel says how many groups still show the old name.
+- A rules branch lets a member update **their own** `displayName`/`photoURL` and nothing else.
+  Without it the fan-out would be denied everywhere; with it, the header avatar, the members
+  list, the draw card and the buyer list all follow one save.
+- The language is a device preference that is also stored in the profile: a new device adopts
+  it only when it has never chosen one itself, so two devices cannot fight over it.
+- `src/lib/profile.ts` holds the validation (non-empty name, 60 characters, http(s) link) so
+  the panel has no logic of its own, and `Avatar` falls back to the initials when a link is
+  broken instead of showing a torn-image icon.
+
+Verified: `tsc` clean, **62 unit tests**, production build green, and the panel walked in a
+browser against a mock profile — an empty name and a bad link both block the save, a valid save
+reports success, and a dead image link falls back to the initials. Rules deployed
+(`firebase deploy --only firestore:rules`, compiled and released) and `npm run verify:rules`
+green at **58/58** with seven new assertions: a member can rename themselves in a group, cannot
+promote themselves through that door, cannot rename anyone else, cannot write a name past the
+limit, can save the edited name with its flag, can store their language, and cannot smuggle
+another field into their own profile. Cleanup: 8/8 documents deleted.
 
 ### T10 — Group pages (done)
 Four tabs behind `#/g/:id/<tab>`: wishes (per-member sections, add sheet, reserve sheet),
@@ -382,10 +460,13 @@ up behaving like a Kings gift and vice versa. Verified: build + 29 unit tests gr
 an 8s hard timeout, and a manual fallback that never blocks saving. Store search cards for
 Amazon.es, AliExpress, El Corte Inglés, PcComponentes, MediaMarkt and Google Shopping.
 
-### T12 — Surprise gifts (blocked by design work)
-Firestore rejects a whole collection query when any candidate document fails the rule, so
-surprises cannot live beside the recipient's own list items. They need a per-recipient
-path. See the correction note in `docs/DATA-MODEL.md`.
+### T12 — Surprise gifts (diseño cerrado 2026-12-12, `MODES §11.3`)
+Firestore rejects a whole query when any candidate document is denied, so a surprise cannot live
+in `wishes`. Decided shape: one document per surprise at
+`recipientWishes/{rid}/surprises/{wishId}` (face + state together), readable by every member
+except the recipient, writable by any member when `wishlistMode != 'strict_list'`; `audience`
+and `isSurprise` disappear and `createWish` stops writing them. `recipientWishes/{rid}/items`
+arrives with T25, not here. Cost: one lazy query per opened recipient. Not built yet.
 
 ### T13 — Chats
 Negotiation thread per reserved gift (with aliases in `hidden` mode) and the per-recipient
@@ -411,11 +492,27 @@ messages, or `recipientChats/{recipientUid}` about themselves; buyer anonymity h
 `visibility_mode = 'hidden'`; negative cases documented and exercised.
 **Output:** `firestore.rules`, `docs/DATA-MODEL.md` (English), rules test notes.
 
+**Delivered, closed 2026-12-12 (card `t_2b82fb82`):** the split is in the rules and deployed, and
+the negative suite is `npm run verify:rules` — **51/51** today, in both directions, including the
+wish public/secret split, invite gating, the collection queries and the join/leave/removal
+batches. The chat clauses never applied: negotiation threads and `recipientChats` do not exist
+yet (T13, T27), so they get their own cases the day the documents do.
+
 ### T04 — Auth + App Check
 **Acceptance:** `signInWithPopup` with redirect fallback, App Check attached when
 `VITE_FIREBASE_APPCHECK_SITE_KEY` is set, session restored on reload, sign-out clears
 listeners and cache.
 **Output:** `src/firebase.ts`, `src/auth/*`, `.env.example`.
+
+**Delivered, closed 2026-12-12 (card `t_fd741635`):** the wiring came with the T01 shell, and the
+blocker was never code — it was Authentication → Google disabled on `giftscraft-c7c9e`. Re-probed
+today: `accounts:createAuthUri` answers with an `authUri` carrying the project's `client_id`
+instead of `CONFIGURATION_NOT_FOUND`, so the provider is on. App Check for
+`firestore.googleapis.com` is `ENFORCED` with the key present in both deployed bundles, and local
+development attests through the debug token. **Confirmed live by the owner (2026-12-12):** sign-in
+worked with their own account and with a second person's. The one thing that did not behave was
+the client update path (old bundle until a reload, an occasional blank screen) — that is not Auth
+and it is now T31.
 
 ### T05 — i18n layer
 **Acceptance:** typed `en`/`es` catalogues, no hard-coded UI string in components, locale
@@ -480,7 +577,14 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-12 | **T23 built: removal.** Leaning on T22's batch shape, an admin (or the owner) removes somebody else from the members tab behind a confirmation. The rule pins the shape — exactly one uid leaves, the caller and the owner stay, the counter drops by one, `adminUids` may only shed a name — and membership became the intersection of the membership document and `memberUids`, so a half-done write grants nothing. `verify:rules` 51/51, and the flow walked with three throwaway accounts in two browsers (the admin removes; the removed screen flips to the notice; "Quitar de mi lista" empties their profile). Rules deployed. |
 | 2026-12-12 | The removal walkthrough cost more than it should have: the first `verify:rules` run died with a bare `permission-denied` **between** checks, because a setup write after the removal tried to demote a membership document that had just been deleted. The script now prints each check as it happens and the setup writes are checks too, so the next failure will name itself. A second diagnostic (`scripts/.diag.mjs`, deleted) is what showed the difference between "the rules refuse it" and "the harness asked the wrong thing". |
 | 2026-12-12 | Second time (see the entry above) that a task was worked with another agent writing to the same tree: this time the dispatcher was idle and it was a *different* feature in flight (reparto/visibilidad: `settings.ts`, `wishes.ts`, `ReserveSheet.tsx`, `GroupRules.tsx`, `rulesSummary.ts`, `i18n`). The lesson is not "coordinate better" but "do not share a working tree": T23 was committed and pushed from a `git worktree` at a clean HEAD, with only its own files and only its own i18n keys, so neither agent's work was touched. Left in place for the next one. |
-| 2026-12-12 | **T24: al salir un admin, el puesto se cubre.** Hasta ahora un admin podía irse pero dejaba su uid en `adminUids` — con la interfaz pintando ADMIN a quien volviera, aunque las reglas no le dieran nada — y el grupo se quedaba sin admin nombrado. Ahora su entrada se va con él y, si era el último, el puesto pasa al miembro más antiguo que no sea el creador, en el mismo batch y con su ficha en `admin`. Las reglas solo permiten ese relevo mientras el que escribe está saliendo: sin irse no se puede nombrar a nadie, no se puede nombrar al creador ni a alguien de fuera, y un miembro normal no reparte puestos. `verify:rules` **59/59** con seis casos nuevos, 44 tests, y el recorrido en navegador (el admin sale, la confirmación dice a quién deja el mando, y el creador ve al sucesor como ADMIN). Reglas desplegadas. |
-| 2026-12-12 | El probe que costó menos de lo que parecía: antes de tocar nada comprobé con dos cuentas desechables qué hacía **hoy** un admin al salir (`adminUids` con un uid que ya no es miembro, contador bien). Sin ese dato habría "arreglado" algo que ya funcionaba y no habría visto el fantasma de `adminUids`. |
 | 2026-12-11 | **Two agents, one working tree.** Claiming the task with `hermes kanban claim` looked like a lock; it is not (no heartbeat), so the dispatcher reclaimed it as stale 16 minutes later and spawned a `default` worker into the same folder — which is who edited `src/lib/invite.ts` mid-task, changing the pending invitation from `localStorage` to `sessionStorage`. The change is right (an invitation opened a week ago should not ambush a later session) and was kept; the duplicate worker was reclaimed and killed, and the rule is now written down in the workflow above. |
 | 2026-12-12 | Design note for the modes: `docs/MODES-AND-VISIBILITY.md` separates the four axes (reparto, compra, alcance, identidad), explains why `maxCollaboratorsPerGift` is a cap and not "todos a todos", and proposes settings as a screen plus a mode-dependent home. While writing it, three gaps were confirmed against the code rather than assumed: the group document carries `assignments` and every member can read it (`firestore.rules:118`), `private/state` hands every non-recipient the buyers' uids even in `hidden` mode (`firestore.rules:232`, `src/lib/wishes.ts:158`), and `mode` changes nothing outside `normalizeSettings` (`src/lib/settings.ts:82`). Declared as T23–T27 (backlog, not mirrored to the board yet); N-to-M stays written down only. |
+| 2026-12-12 | **T28 built: flexible prices and the rules where people can see them.** `budgetMode` (`flexible` by default, `strict` as an opt-in) turns the budget into a guide: spending above the range warns, the remaining balance goes negative and nothing blocks; strict refuses a reservation over the maximum. `projectBudget()` charges the buyer's **share**, not the gift total, so several people can pool a bigger present and still have quota for another. `ReserveSheet` shows limit/committed/left, the negative balance, the over-split note, and now defaults a join to the even share; `canJoin`/`canReserve` were dead code until now and the sheet still does not run the full rule set (max gifts remains a gap, declared). Settings gained a hint per block and a live plain-language preview, and every member gets a **ⓘ** beside the group title whose dialog opens once per rules version (hash of the settings in the localStorage key) and waits for the draw reveal. Verified: `tsc` clean, 53 tests, build green. |
+| 2026-12-12 | **Board audit: two cards closed, five created, one unblocked.** All 13 `blocked` cards were parked at creation (`initial_status`), never by a dependency — the board's `blocked` means "do not dispatch", not "waiting on something". Closed `t_2b82fb82` (T03) and `t_fd741635` (T04) with their evidence, plus `t_8e928244`, a retrospective card for T28, which had shipped without one. Created the five mode cards that `MODES-AND-VISIBILITY` had declared but never mirrored — T23 `t_969326ca`, T24 `t_788f339e`, T25 `t_57f27ec9`, T26 `t_60c0ce3b`, T27 `t_db27ef36`, all `blocked` — and unblocked T07 (`t_c8ef588a`), whose two parents had just closed, because a security review of rules nobody re-reads is worth more than an idle board. Rules redeployed and `npm run verify:rules` re-run: **51/51 green**, nothing skipped, cleanup 8/8. |
+| 2026-12-12 | **The T15 export is real now; the restore is not.** Ran the recursive export from `DEPLOYMENT.md §9` against the live project (App Check `ENFORCED`, ADC token): 6 collection paths including `groups/{gid}/wishes/{wid}/private`, 8 documents, 5 KB of NDJSON, no rejection — the free path works. The restore half cannot be proven here: `firestore:import` needs Blaze and the emulator needs Java 11+ while this machine has JDK 1.8. Recorded on the card so nobody counts it as done. |
+| 2026-12-12 | **`docs/TASKS.md` was lying and is fixed.** The table had rows T15–T20 stranded *after* two narrative sections, the removal task had been given **T23** — a number the design task already owned, so two rows shared it — and the T17/T22 notes still said eviction was "declared, not built" when `t_947be636` had already shipped it. Renumbered the removal task to **T29**, rebuilt the table in order T01–T29 with every card id, explained what `—` in the Kanban column means, and wrote T29 into T17. `PRODUCT-SPEC` F1b still ended with "las reglas solo permiten la auto-salida: nadie puede sacar a otro", which F1c two lines below contradicts, so that ✅ now states what the two branches actually pin. Also merged the doc half of commit `8d62263` back into this working tree: the card worker had committed its docs from a `git worktree`, so this checkout was missing `DATA-MODEL §4.6` and `PRODUCT-SPEC` F1c while carrying the T28 docs — committing the tree as it stood would have reverted them. |
+| 2026-12-12 | **T04 is signed in for real.** The owner signed in with their own Google account and with a second person's, so the last owed step of `t_fd741635` is done — the card had been closed on the strength of the console probe, and the live walkthrough now backs it. Two behaviours the owner reported instead are *not* auth: a deploy that keeps the old bundle until a reload (and, on one try, needed it twice) and an occasional blank screen when the app was already loaded. Declared as **T31** (card
+`t_c0efe575`), `blocked`. |
+| 2026-12-12 | **T31 declared with the measured starting point, not a hunch.** `dist/sw.js` carries `skipWaiting` + `clientsClaim` + `cleanupOutdatedCaches` + `createHandlerBoundToURL("index.html")`, registered with scope `./` by the injected `registerSW.js` (`registerType: 'autoUpdate'`); nothing in `src/` listens to `updatefound`/`waiting`/`controllerchange`, so the worker swaps and claims the page with no notice. `firebase.json` sets `no-cache` on `/`, `index.html`, `sw.js`, `registerSW.js` and the manifest, but GitHub Pages cannot set headers and serves `index.html` with `max-age=600` (measured on the live host), so a reload right after a deploy can still get the old index. The blank screen hypothesis to prove or refute: an old tab asks for a hashed chunk the new worker no longer precaches. |
+| 2026-12-12 | **T30 built: the account panel.** The language switch left the header; the header now carries the person's avatar and name, and that opens a panel with how they appear (display name, avatar link, initial fallback) and their interface preferences (language today). `users/{uid}` gained `profileCustomised` and `preferences.locale`: without the first one `ensureUserDoc` would have wiped an edited name at the very next sign-in, and without the second a new device could not adopt the language. Saving fans the name out to `members/{uid}` in every group — sequential writes, so one denied group cannot undo the rest — and the panel reports how many groups still show the old name. Two rule branches went with it: a member may update their own `displayName`/`photoURL` (and nothing else) in a membership document, and `profileCustomised`/`preferences` joined the writable keys of `users`. Rules deployed and `npm run verify:rules` green at **58/58** with seven new assertions — rename self yes, promote self no, rename another no, name over the limit no, save the flag yes, store the language yes, smuggle a foreign field no. `tsc` clean, 62 unit tests, build green; panel walked in a browser with a mock profile (validation blocks, save reports, dead image falls back to initials). |
+| 2026-12-12 | **Los cuatro huecos de la ceguera, decididos por escrito** (`t_b3e890e5`, a raíz de la revisión NO APTO). **B1:** el reparto sale a `groups/{gid}/assignments/{giverUid}` (`{recipientUids, drawnAt, seenAt}`), `get` para el giver o un admin y `list`/`write` solo para el owner; el grupo pierde `assignments` y `assignmentsRevealedAt`; **migración con script, no re-sorteo** (un re-sorteo cambia lo que la gente ya vio), desplegando script → reglas → sitio. **B3:** `private/state` se queda sin `recipientUid`, `buyers`, `reservedByUid`, `boughtByUid` ni `isSurprise` —recuentos y etiquetas solo—, cada comprador pasa a `wishes/{id}/buyers/{uid}` (co-compradores y admin lo leen, cada uno escribe **solo su fila**, lo que además cierra B4 por forma) y los compromisos propios van a `ledger/{uid}`, porque sin uids el cliente ya no puede sumar su presupuesto. **B5:** T12 mínimo, `recipientWishes/{rid}/surprises/{wishId}` en un solo documento, legible por todos menos el destinatario; `audience`/`isSurprise` fuera. **M3:** `adminUids` desaparece; el rol sale de `members.role`, que ya era la autoridad de `isAdmin`. Coste por acción y qué rompe a los 50 miembros en `DATA-MODEL §7`; forma de los documentos y reglas en `§2` y `§4.3`; decisión, alternativas descartadas y orden de implementación (M3 → B1 → B3 → B5 → guardas de B2/B4) en `MODES-AND-VISIBILITY §11`. Declaradas T32 (roles) y T33 (migración del reparto); T25 ya no absorbe T12. Nada de esto está implementado: la tarjeta solo tocó docs. |
