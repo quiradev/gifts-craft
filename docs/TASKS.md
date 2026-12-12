@@ -84,7 +84,7 @@ merging them back was a manual job).
 | T04 | Wire Google OAuth, App Check and session bootstrap | `fullstack-dev` | T01 | `t_fd741635` | done · signed in live |
 | T05 | i18n layer: en/es catalogues, persistence, switcher | `fullstack-dev` | T01 | `t_763ec58b` | done |
 | T06 | Draw engine with exclusions, validation and unit tests | `architect` | T01 | `t_1c100666` | done |
-| T07 | Security review: recipient blindness and hidden-mode anonymity | `critique` | T03, T04 | `t_c8ef588a` | running |
+| T07 | Security review: recipient blindness and hidden-mode anonymity | `critique` | T03, T04 | `t_c8ef588a` | done |
 | T08 | Verify App Check, PWA install criteria and GitHub Pages limits | `researcher` | — | `t_ec977789` | blocked |
 | T09 | Translate the Phase 0 docs to English and align them with the new stack | `architect` | T01 | `t_4aa637d7` | blocked |
 | T10 | Group pages: wishes, draw, members, rules editor | `default` | T01 | — | done |
@@ -119,6 +119,11 @@ merging them back was a manual job).
 | T39 | Sorteo: lo ejecuta un admin, y repetirlo vive en la zona peligrosa con doble confirmación | `default` | T10 | `t_34c393ab` | blocked |
 | T40 | Sin sorteo no se ve ninguna lista; en todos-a-todos, todas | `default` | T39 | `t_6de5ecb1` | blocked |
 | T41 | Aplicar de verdad los ajustes que ya existen: regalos por persona y plaza libre | `default` | T10 | `t_7ff908a6` | blocked |
+| T42 | Sheet: real focus trap and the close label from the catalogue (m4) | `critique` | T10 | `t_4e0dc0d0` | done |
+| T43 | RevealOverlay: same focus trap, declared aria-modal until now (m4) | `designer` | T19 | `t_00d2f83a` | done |
+| T44 | Does one Escape close the native select list and the Sheet at once? (platform) | `researcher` | T42 | `t_c41e480a` | done |
+| T45 | Rules: B2, B4, M1, M2 and the minor findings, with negative cases | `critique` | T07 | `t_e407096a` | done |
+| T46 | Decide the blindness gaps in writing: B1, B3, B5, M3 | `architect` | T07 | `t_b3e890e5` | done |
 
 `—` in the Kanban column means the task was delivered in the foreground by the orchestrator,
 so there was never a card to claim: T10, T11, T14, T18 and T19 are execution records in this
