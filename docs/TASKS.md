@@ -46,6 +46,34 @@ where the orchestrator (the `default` profile) decides which agent owns it.
 Rule of thumb: **if it is not in this table, it does not exist.** No agent starts work from
 a chat instruction alone — chat produces rows, rows produce kanban tasks.
 
+**Task numbers are allocated by the supervisor.** Before writing a row, read the highest one
+(`grep -oE '^\| T[0-9]+' docs/TASKS.md | sort -V | tail -1`) and take the next. A worker that
+needs an id asks for one instead of picking it: on 2026-12-12 two rows got T23, two got T30 and
+two got T32/T33, all within a couple of hours, because three agents were numbering rows in the
+same file at once.
+
+## Commits belong to the supervisor
+
+**Only the orchestrator (`default`) commits and pushes.** A worker never runs `git add`,
+`git commit` or `git push`: it leaves its diff in the tree and reports the paths it touched. A
+worker that commits writes an author nobody reviewed, over a tree someone else may be editing —
+it has already cost us twice (`1361af6` + `8d62263` went in from a `git worktree` while the main
+checkout was mid-edit, so the code and its documentation ended up in different copies, and
+merging them back was a manual job).
+
+- **One commit per task**, task id in the subject (`feat(group): … (T29)`) and the numbers that
+  were actually run in the body: `npm test`, `vite build`, `verify:rules N/N`, and what was *not*
+  run.
+- **A task is not done because the code works.** The row flips to `done` and the card closes
+  after the commit exists, not before.
+- **Never commit a tree another agent is writing.** `git status` first, path by path: anything
+  owned by a card that is still `running` stays out of the commit. When it will not separate
+  cleanly, wait for that card or commit from a `git worktree` at the base commit.
+- **Commits that gate work are cards of their own** (`commit: …`, owner `default`, `blocked`
+  until it is worked). A card that writes code depends on the pending-commit card it needs
+  (`hermes kanban link <commit-card> <card>`); while that parent is open the child cannot be
+  promoted. That is the mechanism that stops three features from piling up in one working tree.
+
 ## Tasks
 
 | ID | Title | Owner | Depends on | Kanban | Status |
@@ -83,6 +111,9 @@ a chat instruction alone — chat produces rows, rows produce kanban tasks.
 | T31 | PWA updates: a new deploy is not announced, and a reload can land on a blank screen | `fullstack-dev` | T01 | `t_c0efe575` | blocked |
 | T32 | Roles without `adminUids`: la insignia y la autoridad salen de `members.role` (M3) | `fullstack-dev` | — | — | backlog · `MODES §11.4` |
 | T33 | Migrar el reparto a `assignments/{giverUid}` y quitarlo del grupo (B1) | `fullstack-dev` | T32 | — | backlog · `MODES §11.1`, `DATA-MODEL §6.1` |
+| T36 | Leaving as an admin: the seat hands over, and `adminUids` stops keeping ghosts | `default` | T29 | `t_83726d23` | done |
+| T34 | `commit:` documentación del tablero, revisión de seguridad y T30 (sin código) | `default` | — | `t_05f7be10` | done |
+| T35 | `commit:` el trabajo pendiente del árbol (reglas + reglas de perfiles + documentos) | `default` | — | `t_10c7eb0b` | blocked · compuerta |
 
 `—` in the Kanban column means the task was delivered in the foreground by the orchestrator,
 so there was never a card to claim: T10, T11, T14, T18 and T19 are execution records in this
@@ -319,6 +350,37 @@ navegación termina en nada — la pantalla en blanco. La aceptación completa e
 
 **Qué NO es:** no es un problema de sesión ni de Auth (el login está verificado en vivo), y no se
 toca `NetworkOnly` de Firestore/Auth ni el shell offline.
+
+### T36 — El relevo del puesto de admin (done)
+
+Un admin ya podía salir (T22), pero se llevaba dos cosas raras: su uid **se quedaba en
+`adminUids`** — y como la interfaz pinta el rol leyendo esa lista, si volvía aparecía como ADMIN
+aunque su ficha dijera `member` y las reglas no le dieran ningún poder — y el grupo se quedaba
+sin ningún admin *nombrado* (solo el creador, que manda por ser `ownerUid`).
+
+Ahora, al salir un admin: su entrada se va con él, y si era **el último admin nombrado** el
+puesto pasa en el mismo batch al **miembro más antiguo que no sea el creador** (el creador no
+hereda nada porque ya manda), con su ficha puesta en `admin`. La decisión vive en
+`src/lib/succession.ts` (puro y con tests), y la confirmación de salida lo dice en voz alta:
+"«Nombre» pasa a ser admin al salirte."
+
+**Las reglas solo lo permiten en ese momento**, que es el detalle fino: la rama de la ficha dice
+que el que escribe **está saliendo** (`!existsAfter(su ficha)`), que **era admin** y que el
+destinatario no es ni él mismo ni el creador, y solo puede poner `admin` (nunca degradar a
+nadie). En la rama del grupo, `adminUids` puede perder al que se va y ganar como mucho un
+sustituto que esté dentro de `memberUids`. Resultado: un admin que se queda no puede repartir
+puestos (no es el dueño), un miembro normal que se va tampoco —no pierde nada, así que no puede
+ganar nada— y nadie puede nombrar al creador ni a alguien de fuera.
+
+**Verificado:** `npm run verify:rules` **59/59** (seis casos nuevos); 44 tests unitarios (5 de
+`succession.ts`), `tsc` y build verdes. Y el recorrido en navegador: el admin pulsa "Salir del
+grupo", la confirmación le dice que `member E2E` pasa a ser admin, sale y aterriza en un dashboard
+vacío; Firestore queda con `adminUids` = el sucesor, dos fichas y la del sucesor en `admin`; y al
+entrar el creador, el sucesor aparece como **ADMIN** con sus botones de admin. Reglas desplegadas.
+
+**Lo que sigue sin existir:** el creador no puede salir. Ceder el *grupo* es una transferencia de
+propiedad, que este modelo (un solo `ownerUid`, sin sucesión) no tiene; si algún día se quiere,
+es esa la decisión que hay que tomar.
 
 ### T20 — Technical mode
 **Why:** the developer needs to see every group and its state to debug, without that panel being
@@ -588,3 +650,6 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-12 | **T31 declared with the measured starting point, not a hunch.** `dist/sw.js` carries `skipWaiting` + `clientsClaim` + `cleanupOutdatedCaches` + `createHandlerBoundToURL("index.html")`, registered with scope `./` by the injected `registerSW.js` (`registerType: 'autoUpdate'`); nothing in `src/` listens to `updatefound`/`waiting`/`controllerchange`, so the worker swaps and claims the page with no notice. `firebase.json` sets `no-cache` on `/`, `index.html`, `sw.js`, `registerSW.js` and the manifest, but GitHub Pages cannot set headers and serves `index.html` with `max-age=600` (measured on the live host), so a reload right after a deploy can still get the old index. The blank screen hypothesis to prove or refute: an old tab asks for a hashed chunk the new worker no longer precaches. |
 | 2026-12-12 | **T30 built: the account panel.** The language switch left the header; the header now carries the person's avatar and name, and that opens a panel with how they appear (display name, avatar link, initial fallback) and their interface preferences (language today). `users/{uid}` gained `profileCustomised` and `preferences.locale`: without the first one `ensureUserDoc` would have wiped an edited name at the very next sign-in, and without the second a new device could not adopt the language. Saving fans the name out to `members/{uid}` in every group — sequential writes, so one denied group cannot undo the rest — and the panel reports how many groups still show the old name. Two rule branches went with it: a member may update their own `displayName`/`photoURL` (and nothing else) in a membership document, and `profileCustomised`/`preferences` joined the writable keys of `users`. Rules deployed and `npm run verify:rules` green at **58/58** with seven new assertions — rename self yes, promote self no, rename another no, name over the limit no, save the flag yes, store the language yes, smuggle a foreign field no. `tsc` clean, 62 unit tests, build green; panel walked in a browser with a mock profile (validation blocks, save reports, dead image falls back to initials). |
 | 2026-12-12 | **Los cuatro huecos de la ceguera, decididos por escrito** (`t_b3e890e5`, a raíz de la revisión NO APTO). **B1:** el reparto sale a `groups/{gid}/assignments/{giverUid}` (`{recipientUids, drawnAt, seenAt}`), `get` para el giver o un admin y `list`/`write` solo para el owner; el grupo pierde `assignments` y `assignmentsRevealedAt`; **migración con script, no re-sorteo** (un re-sorteo cambia lo que la gente ya vio), desplegando script → reglas → sitio. **B3:** `private/state` se queda sin `recipientUid`, `buyers`, `reservedByUid`, `boughtByUid` ni `isSurprise` —recuentos y etiquetas solo—, cada comprador pasa a `wishes/{id}/buyers/{uid}` (co-compradores y admin lo leen, cada uno escribe **solo su fila**, lo que además cierra B4 por forma) y los compromisos propios van a `ledger/{uid}`, porque sin uids el cliente ya no puede sumar su presupuesto. **B5:** T12 mínimo, `recipientWishes/{rid}/surprises/{wishId}` en un solo documento, legible por todos menos el destinatario; `audience`/`isSurprise` fuera. **M3:** `adminUids` desaparece; el rol sale de `members.role`, que ya era la autoridad de `isAdmin`. Coste por acción y qué rompe a los 50 miembros en `DATA-MODEL §7`; forma de los documentos y reglas en `§2` y `§4.3`; decisión, alternativas descartadas y orden de implementación (M3 → B1 → B3 → B5 → guardas de B2/B4) en `MODES-AND-VISIBILITY §11`. Declaradas T32 (roles) y T33 (migración del reparto); T25 ya no absorbe T12. Nada de esto está implementado: la tarjeta solo tocó docs. |
+| 2026-12-12 | **T36: al salir un admin, el puesto se cubre.** Un admin podía irse (T22) pero dejaba su uid en `adminUids` — con la interfaz pintando ADMIN a quien volviera, aunque las reglas no le dieran nada — y el grupo se quedaba sin admin nombrado. Ahora su entrada se va con él y, si era el último, el puesto pasa al miembro más antiguo que no sea el creador, en el mismo batch y con su ficha en `admin`. Las reglas solo permiten ese relevo mientras el que escribe está saliendo: sin irse no se puede nombrar a nadie, ni al creador, ni a alguien de fuera, y un miembro normal no reparte puestos. `verify:rules` **59/59** con seis casos nuevos, 44 tests, y el recorrido en navegador (el admin sale, la confirmación dice a quién deja el mando, el creador ve al sucesor como ADMIN). Reglas desplegadas; `main` = `3003558`. |
+| 2026-12-12 | El probe que costó menos de lo que parecía: antes de tocar nada comprobé con dos cuentas desechables qué hacía **hoy** un admin al salir (`adminUids` con un uid que ya no es miembro, contador bien). Sin ese dato habría "arreglado" algo que ya funcionaba y no habría visto el fantasma de `adminUids`. |
+| 2026-12-12 | **El relevo se replicó al árbol compartido.** El commit salió desde un worktree propio, así que el árbol de trabajo seguía con copias viejas de `firestore.rules`, `groupAdmin.ts`, `MembersTab.tsx`, los catálogos y el script de verificación: un `git add -A` desde ahí habría revertido el relevo sin que nadie lo notara. Ahora está replicado (ediciones dirigidas, sin tocar lo del otro agente), y en el árbol convive con su reescritura de `verify-rules.mjs` (modo emulador) y su renumeración del tablero. |

@@ -236,7 +236,10 @@ no por ocultación en UI. Ver `docs/DATA-MODEL.md §4`.
    grupo desaparece de la lista.
 3. El **creador no puede salir** (no hay sucesión: un grupo sin dueño no es un estado del
    modelo); su camino es borrar el grupo desde la pestaña de reglas, y la interfaz se lo dice.
-4. Se puede volver cuando se quiera con el código o el enlace de invitación.
+4. **Si el que se va es un admin**, su puesto no se pierde: sale de `adminUids` con él y, si era
+   el último admin nombrado, pasa al miembro más antiguo que no sea el creador (su ficha queda en
+   `admin`). La confirmación lo dice antes de salir: "«Nombre» pasa a ser admin al salirte.".
+5. Se puede volver cuando se quiera con el código o el enlace de invitación.
 ✅ Las reglas impiden sacar a nadie en el flujo de salida (`memberUids` solo puede perder al que
 escribe) y, en el de expulsión, solo permiten que salga **exactamente un uid** distinto del
 creador y de quien escribe: los contadores no se pueden tocar sin borrar la ficha.

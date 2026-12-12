@@ -10,6 +10,7 @@ export const PRESETS = {
     mode: 'secret_santa',
     maxGifts: 1, minGifts: 1,
     maxBudgetCents: null, minBudgetCents: null, budgetScope: 'gift',
+    budgetMode: 'flexible',
     enableMoneyTracking: true,
     allowCollaborations: false, maxCollaboratorsPerGift: 1,
     visibilityMode: 'hidden',
@@ -19,6 +20,7 @@ export const PRESETS = {
     mode: 'all_to_all',
     maxGifts: null, minGifts: null,
     maxBudgetCents: null, minBudgetCents: null, budgetScope: 'gift',
+    budgetMode: 'flexible',
     enableMoneyTracking: true,
     allowCollaborations: true, maxCollaboratorsPerGift: null,
     visibilityMode: 'visual',
@@ -28,6 +30,7 @@ export const PRESETS = {
     mode: 'custom',
     maxGifts: null, minGifts: null,
     maxBudgetCents: null, minBudgetCents: null, budgetScope: 'gift',
+    budgetMode: 'flexible',
     enableMoneyTracking: false,
     allowCollaborations: true, maxCollaboratorsPerGift: 2,
     visibilityMode: 'visual',
@@ -49,6 +52,9 @@ límite 3, `secret_santa` con 2 regalos por persona).
 export function normalizeSettings(input) {
   const s = { ...PRESETS.custom, ...PRESETS[input.mode ?? 'custom'], ...input };
 
+  if (s.budgetMode !== 'strict' && s.budgetMode !== 'flexible') {
+    s.budgetMode = 'flexible';       // groups stored before the field existed never blocked
+  }
   if (!input.enableMoneyTracking) {
     s.maxBudgetCents = null;
     s.minBudgetCents = null;
@@ -103,12 +109,17 @@ Funciones puras que usan las vistas **y** el formulario; nunca condicionales sue
 el DOM.
 
 ```js
-export function canReserve({ settings, wish, viewerUid, activeGiftsByViewer }) {
+export function canReserve({ settings, wish, viewerUid, activeGiftsByViewer, wishes }) {
   if (!wish) return deny('missing_wish');
   if (wish.recipientUid === viewerUid) return deny('own_gift');
-  if (wish.status !== 'available') return deny('not_available');
-  if (settings.maxGifts !== null && activeGiftsByViewer >= settings.maxGifts)
+  if (wish.state?.status !== 'available') return deny('not_available');
+  if (settings.maxGifts !== null && activeGiftsByViewer >= settings.maxGifts) {
     return deny('gift_limit_reached');
+  }
+  if (settings.enableMoneyTracking && settings.maxBudgetCents !== null) {
+    const projection = projectBudget({ settings, viewerUid, wishes, priceCents: wish.state.priceCents });
+    if (projection.exceeds && projection.strict) return deny('budget_exceeded');
+  }
   return { ok: true };
 }
 
@@ -130,6 +141,23 @@ export function canSeeBuyers({ settings, wish, viewerUid }) {
 
 `deny(code)` devuelve `{ ok: false, code }`. La vista traduce el código; el dominio no
 sabe qué decir en pantalla.
+
+### 4.1 Presupuesto flexible
+
+`projectBudget()` es la única cuenta que decide si una compra cabe. Devuelve
+`{ limitCents, scope, committedCents, projectedCents, remainingCents, exceeds, strict }`,
+donde `remainingCents` **puede ser negativo** y eso es el producto, no un error: con
+precios flexibles el exceso queda como saldo a favor del grupo y no bloquea nada. La
+cuota que se consume es **la parte del comprador**, nunca el total del regalo, que es lo
+que permite juntarse varios para un regalo caro y seguir teniendo cuota para otro.
+
+- `budgetScope: 'person'` → `projected = lo ya comprometido + mi parte`.
+- `budgetScope: 'gift'` → `projected = precio del regalo`.
+- Solo `budgetMode: 'strict'` convierte `exceeds` en un bloqueo (`budget_exceeded`).
+  Por debajo del mínimo se avisa, nunca se bloquea.
+- La reserva y el "apuntarme" comprueban la proyección **antes** de escribir; el diálogo
+  deshabilita el botón en modo estricto y muestra el saldo negativo en el flexible.
+
 
 ## 5. Sorteo con exclusiones
 
