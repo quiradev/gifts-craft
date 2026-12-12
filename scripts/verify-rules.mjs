@@ -18,8 +18,9 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { initializeApp } from 'firebase/app';
-import { createUserWithEmailAndPassword, deleteUser, getAuth, signInWithEmailAndPassword } from 'firebase/auth';
+import { createUserWithEmailAndPassword, deleteUser, getAuth, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import {
+  arrayRemove,
   arrayUnion,
   collection,
   deleteDoc,
@@ -81,6 +82,54 @@ async function check(label, fn, { allow }) {
   }
 }
 
+/**
+ * An admin access token, refreshed from the Firebase CLI's stored refresh token.
+ *
+ * The CLI only refreshes `access_token` when the CLI itself runs, so the copy on disk is
+ * usually expired: the cleanup below then deleted nothing and left the throwaway profile
+ * documents behind without saying so.
+ */
+const FIREBASE_CLI_OAUTH = {
+  // Public identifiers that ship inside firebase-tools; they identify the CLI, not the user.
+  clientId: '563584335869-fgrhgmd47bqnekij5i8b5pr03ho849e6.apps.googleusercontent.com',
+  clientSecret: 'j9iVZfS8kkCEFUPaAeJV0sAi',
+};
+
+async function adminToken() {
+  let store = null;
+  try {
+    store = JSON.parse(
+      readFileSync(join(homedir(), '.config', 'configstore', 'firebase-tools.json'), 'utf8'),
+    );
+  } catch {
+    return null;
+  }
+
+  const refreshToken = store?.tokens?.refresh_token;
+  if (refreshToken) {
+    try {
+      const response = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: FIREBASE_CLI_OAUTH.clientId,
+          client_secret: FIREBASE_CLI_OAUTH.clientSecret,
+          refresh_token: refreshToken,
+          grant_type: 'refresh_token',
+        }),
+      });
+      if (response.ok) {
+        const fresh = await response.json();
+        if (fresh.access_token) return fresh.access_token;
+      }
+    } catch {
+      /* fall through to whatever is on disk */
+    }
+  }
+
+  return store?.tokens?.access_token ?? null;
+}
+
 function makeUser(record, displayName) {
   const credentials = { email: record.email, password: record.password };
   return {
@@ -112,17 +161,10 @@ async function signInAs(record) {
 }
 
 async function cleanup(groupId, wishId, code) {
-  const token = (() => {
-    try {
-      const store = JSON.parse(
-        readFileSync(join(homedir(), '.config', 'configstore', 'firebase-tools.json'), 'utf8'),
-      );
-      return store?.tokens?.access_token ?? null;
-    } catch {
-      return null;
-    }
-  })();
-  if (!token) return 'skipped (no admin token to bypass rules)';
+  const token = await adminToken();
+  if (!token) {
+    return 'SKIPPED — no admin credentials in ~/.config/configstore/firebase-tools.json; run `firebase login` to let the script tidy up after itself';
+  }
 
   const base = `https://firestore.googleapis.com/v1/projects/${env.VITE_FIREBASE_PROJECT_ID}/databases/(default)/documents`;
   const paths = [
@@ -136,11 +178,19 @@ async function cleanup(groupId, wishId, code) {
     `users/${member.uid}`,
   ];
   let removed = 0;
+  const leftover = [];
   for (const path of paths) {
     const response = await fetch(`${base}/${path}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
     if (response.ok) removed += 1;
+    // Firestore answers a delete idempotently (200 even when the document is already gone,
+    // which is the normal case for the group, the invite and the wish this run removed
+    // itself). Anything else — 401 on a stale token, 403 — means documents survived, and
+    // they are named: an orphan profile document used to vanish into a silent "0/8".
+    else leftover.push(`${path} (HTTP ${response.status})`);
   }
-  return `${removed}/${paths.length} documents deleted`;
+  return leftover.length
+    ? `${removed}/${paths.length} documents deleted, LEFT BEHIND: ${leftover.join(', ')}`
+    : `${removed}/${paths.length} documents deleted`;
 }
 
 async function main() {
@@ -149,6 +199,16 @@ async function main() {
   const groupRef = doc(collection(db, 'groups'));
   const code = `${suffix.slice(-6).toUpperCase()}`.padEnd(6, 'X');
   const wishRef = doc(collection(db, 'groups', groupRef.id, 'wishes'));
+
+  // ── the shared invite link, signed out ──────────────────────────────────────
+  // The link shows a plain sign-in card before it names the group, and that is only honest
+  // if an anonymous client really cannot resolve the code: the invite index must stay shut,
+  // or anyone could enumerate codes and walk into groups.
+  await signOut(auth);
+  await check('signed-out client cannot resolve an invite code', () =>
+    getDoc(doc(db, 'invites', code)), { allow: false });
+
+  await signInAs(owner);
 
   // ── identity ────────────────────────────────────────────────────────────────
   await check('user creates their own profile document', () =>
@@ -204,6 +264,20 @@ async function main() {
 
   await check('stranger cannot read the invite list', () => getDocs(collection(db, 'invites')), { allow: false });
 
+  // The two reads the invite link makes once there is a session, from a stranger's seat:
+  // the code resolves (and names the group, which is what the confirm card shows)…
+  await check('stranger resolves an invite code and reads the group name', async () => {
+    const invite = await getDoc(doc(db, 'invites', code));
+    if (!invite.exists() || invite.data().groupName !== 'Rules check') {
+      throw new Error('the invite did not resolve to its group');
+    }
+  }, { allow: true });
+
+  // …and asking "am I already in this group?" is answered with a denial the app reads as
+  // "not a member" (isMemberOf swallows permission-denied on purpose).
+  await check('non-member is denied their own membership document', () =>
+    getDoc(doc(db, 'groups', groupRef.id, 'members', member.uid)), { allow: false });
+
   await check('stranger cannot read another user profile', () => getDoc(doc(db, 'users', owner.uid)), { allow: false });
 
   await check('stranger cannot overwrite another user profile', () =>
@@ -241,6 +315,11 @@ async function main() {
     batch.update(doc(db, 'invites', code), { uses: increment(1) });
     await batch.commit();
   }, { allow: true });
+
+  // Opening the same link again: the app probes membership first and goes straight to the
+  // group instead of offering to join twice.
+  await check('member opening the link again can read their own membership', () =>
+    getDoc(doc(db, 'groups', groupRef.id, 'members', member.uid)), { allow: true });
 
   await check('joiner without a valid code cannot add themselves', async () => {
     const otherRef = doc(collection(db, 'groups'));
@@ -296,6 +375,96 @@ async function main() {
 
   await check('members list loads', () => getDocs(collection(db, 'groups', groupRef.id, 'members')), { allow: true });
   await check('wishes list loads', () => getDocs(collection(db, 'groups', groupRef.id, 'wishes')), { allow: true });
+
+  // ── leaving a group ─────────────────────────────────────────────────────────
+  // Mirrors src/data/groupAdmin.ts leaveGroup: one batch with the caller's membership document
+  // and the counters. The owner is refused (there is one ownerUid and no succession), nobody
+  // can take anyone else out, and the counters cannot be shrunk while the membership document
+  // stays behind.
+  await signInAs(member);
+  await check('member creates their own profile document (the leave batch updates it)', () =>
+    setDoc(doc(db, 'users', member.uid), {
+      displayName: 'Test Member',
+      email: member.email,
+      photoURL: '',
+      groupIds: [],
+      createdAt: serverTimestamp(),
+      lastSeenAt: serverTimestamp(),
+    }), { allow: true });
+
+  await check('a member CANNOT shrink the counters without deleting their membership', async () => {
+    const batch = writeBatch(db);
+    batch.update(groupRef, {
+      memberUids: arrayRemove(member.uid),
+      memberCount: increment(-1),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: false });
+
+  await check('a member CANNOT take someone else out with them', async () => {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'groups', groupRef.id, 'members', owner.uid));
+    batch.update(groupRef, {
+      memberUids: arrayRemove(owner.uid),
+      memberCount: increment(-1),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: false });
+
+  await check('the owner CANNOT leave their own group', async () => {
+    await signInAs(owner);
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'groups', groupRef.id, 'members', owner.uid));
+    batch.update(groupRef, {
+      memberUids: arrayRemove(owner.uid),
+      memberCount: increment(-1),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: false });
+
+  await check('a member CAN leave (own membership document + counters + own profile)', async () => {
+    await signInAs(member);
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'groups', groupRef.id, 'members', member.uid));
+    batch.update(groupRef, {
+      memberUids: arrayRemove(member.uid),
+      memberCount: increment(-1),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'users', member.uid), { groupIds: arrayRemove(groupRef.id) }, { merge: true });
+    await batch.commit();
+  }, { allow: true });
+
+  await check('the group is unreadable to the member who just left', async () => {
+    const after = await getDoc(groupRef);
+    if (after.exists()) throw new Error('the group was still readable after leaving');
+  }, { allow: false });
+
+  await check('the leaver can come back with the invite code', async () => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'groups', groupRef.id, 'members', member.uid), {
+      uid: member.uid,
+      displayName: 'Test Member',
+      photoURL: '',
+      role: 'member',
+      inviteCode: code,
+      joinedAt: serverTimestamp(),
+    });
+    batch.update(groupRef, {
+      memberUids: arrayUnion(member.uid),
+      memberCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'users', member.uid), { groupIds: arrayUnion(groupRef.id) }, { merge: true });
+    batch.update(doc(db, 'invites', code), { uses: increment(1) });
+    await batch.commit();
+  }, { allow: true });
+
+  // The wishes section below acts as the owner again.
+  await signInAs(owner);
 
   // ── wishes: the public/secret split ─────────────────────────────────────────
   await check('owner creates a wish for themselves + its private state', async () => {
@@ -390,6 +559,28 @@ async function main() {
     }), { allow: true });
 
   await check('admin CANNOT delete the group (owner only)', () => deleteDoc(groupRef), { allow: false });
+
+  // ── renaming keeps the invitation card honest ──────────────────────────────
+  // The invite document carries a copy of the name because the card has to name the group to
+  // a signed-in stranger, who cannot read the group. One batch, or the card lies.
+  await check('admin renames the group and its invite in one batch', async () => {
+    const batch = writeBatch(db);
+    batch.update(groupRef, { name: 'Rules check renamed', updatedAt: serverTimestamp() });
+    batch.update(doc(db, 'invites', code), { groupName: 'Rules check renamed' });
+    await batch.commit();
+    const invite = await getDoc(doc(db, 'invites', code));
+    if (invite.data()?.groupName !== 'Rules check renamed') {
+      throw new Error('the invite kept the old name');
+    }
+  }, { allow: true });
+
+  // Back to a plain member to prove the rename is an admin privilege.
+  await signInAs(owner);
+  await updateDoc(groupRef, { adminUids: arrayRemove(member.uid), updatedAt: serverTimestamp() });
+  await updateDoc(doc(db, 'groups', groupRef.id, 'members', member.uid), { role: 'member' });
+  await signInAs(member);
+  await check('plain member CANNOT rename the invite', () =>
+    updateDoc(doc(db, 'invites', code), { groupName: 'hijacked' }), { allow: false });
 
   await signInAs(owner);
   await check('owner CAN delete a wish together with its private state', async () => {
