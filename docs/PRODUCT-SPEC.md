@@ -239,7 +239,7 @@ no por ocultación en UI. Ver `docs/DATA-MODEL.md §4`.
    resta uno a `memberCount` y limpia el `groupId` del propio perfil. Vuelve al inicio y el
    grupo desaparece de la lista.
 3. El **creador no puede salir** (no hay sucesión: un grupo sin dueño no es un estado del
-   modelo); su camino es borrar el grupo desde la pestaña de reglas, y la interfaz se lo dice.
+   modelo); su camino es borrar el grupo desde los ajustes del grupo, y la interfaz se lo dice.
 4. **Si el que se va es un admin**, su puesto no se pierde: sale de `adminUids` con él y, si era
    el último admin nombrado, pasa al miembro más antiguo que no sea el creador (su ficha queda en
    `admin`). La confirmación lo dice antes de salir: "«Nombre» pasa a ser admin al salirte.".

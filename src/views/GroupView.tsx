@@ -10,6 +10,7 @@ import type { WishFeed } from '../data/wishes';
 import { needsEveryWishState, redactFor } from '../lib/wishes';
 import type { Wish } from '../lib/wishes';
 import { navigate } from '../app/router';
+import { resolveTab, visibleTabs } from '../app/groupTabs';
 import type { GroupTab } from '../app/router';
 import { WishesTab } from './group/WishesTab';
 import { DrawTab } from './group/DrawTab';
@@ -29,12 +30,12 @@ function rulesStorageKey(groupId: string, signature: string): string {
   return `giftscraft.rules.${groupId}.${signature}`;
 }
 
-const TABS: { id: GroupTab; label: TranslationKey }[] = [
-  { id: 'wishes', label: 'tab.wishes' },
-  { id: 'draw', label: 'tab.draw' },
-  { id: 'members', label: 'tab.members' },
-  { id: 'settings', label: 'tab.settings' },
-];
+const TAB_LABELS: Record<GroupTab, TranslationKey> = {
+  wishes: 'tab.wishes',
+  draw: 'tab.draw',
+  members: 'tab.members',
+  settings: 'tab.settings',
+};
 
 function Toast({ message, tone }: { message: string; tone: 'error' | 'info' }) {
   return (
@@ -244,6 +245,8 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
     group.ownerUid === viewerUid ? 'owner' : group.adminUids?.includes(viewerUid) ? 'admin' : 'member';
   const isAdmin = role !== 'member';
   const viewerName = namesByUid.get(viewerUid) ?? user?.displayName ?? '';
+  const tabs = visibleTabs(group.settings.mode);
+  const activeTab = resolveTab(tab, group.settings.mode);
 
   return (
     <div className="space-y-5">
@@ -253,6 +256,15 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
         </a>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2">
+            <a
+              href={`#/g/${groupId}/settings`}
+              aria-label={t('tab.settings')}
+              aria-current={activeTab === 'settings'}
+              title={t('tab.settings')}
+              className="touch-target flex shrink-0 items-center rounded-full px-2 text-lg text-muted hover:text-secondary"
+            >
+              ⚙
+            </a>
             <RulesButton onClick={() => setRulesOpen(true)} />
             <h1 className="font-display truncate text-2xl font-bold">{group.name}</h1>
           </div>
@@ -269,17 +281,17 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
 
       {removed ? null : (
         <nav className="flex gap-2 overflow-x-auto border-b border-border pb-2">
-          {TABS.map((entry) => (
+          {tabs.map((id) => (
             <button
-              key={entry.id}
+              key={id}
               type="button"
-              onClick={() => navigate(`/g/${groupId}/${entry.id}`)}
-              aria-current={tab === entry.id}
+              onClick={() => navigate(`/g/${groupId}/${id}`)}
+              aria-current={activeTab === id}
               className={`touch-target shrink-0 rounded-full px-4 text-sm font-semibold ${
-                tab === entry.id ? 'bg-secondary text-neutral' : 'text-muted hover:text-secondary'
+                activeTab === id ? 'bg-secondary text-neutral' : 'text-muted hover:text-secondary'
               }`}
             >
-              {t(entry.label)}
+              {t(TAB_LABELS[id])}
             </button>
           ))}
         </nav>
@@ -293,7 +305,7 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
 
       {toast ? <Toast message={toast.message} tone={toast.tone} /> : null}
 
-      {tab === 'wishes' ? (
+      {activeTab === 'wishes' ? (
         <WishesTab
           groupId={groupId}
           settings={group.settings}
@@ -308,7 +320,7 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
         />
       ) : null}
 
-      {tab === 'draw' ? (
+      {activeTab === 'draw' ? (
         <DrawTab
           group={group}
           members={members}
@@ -320,7 +332,7 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
         />
       ) : null}
 
-      {tab === 'members' ? (
+      {activeTab === 'members' ? (
         <MembersTab
           group={group}
           members={members}
@@ -334,7 +346,7 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
         />
       ) : null}
 
-      {tab === 'settings' ? (
+      {activeTab === 'settings' ? (
         <SettingsTab
           group={group}
           isAdmin={isAdmin}
