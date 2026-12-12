@@ -690,7 +690,15 @@ match /groups/{gid} {
                 && request.resource.data.memberUids.hasAll(resource.data.memberUids.removeAll([uid()]))
                 && request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1
                 && request.resource.data.memberCount == resource.data.memberCount - 1
-                && !existsAfter(memberRef(gid, uid()));
+                // La ficha se marca (nunca se borra: es el registro) y el grupo conserva gobierno:
+                // creador dentro después del write, o al menos un admin. El creador que se va puede
+                // sentar a uno en su lugar; los demás, al irse, solo pueden perder el puesto.
+                && getAfter(memberRef(gid, uid())).data.get('leftAt', null) != null
+                && (request.resource.data.adminUids.size() <= resource.data.adminUids.size()
+                    || (resource.data.ownerUid == uid()
+                      && request.resource.data.adminUids.size() <= resource.data.adminUids.size() + 1))
+                && (request.resource.data.memberUids.hasAll([resource.data.ownerUid])
+                    || request.resource.data.adminUids.size() >= 1);
 
   // Expulsión por un admin (el dueño cuenta como admin). La regla no puede nombrar a la
   // víctima, así que fija la forma: sale exactamente un uid, quien escribe y el dueño se

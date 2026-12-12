@@ -402,7 +402,7 @@ async function main() {
       lastSeenAt: serverTimestamp(),
     }), { allow: true });
 
-  await check('a member CANNOT shrink the counters without deleting their membership', async () => {
+  await check('a member CANNOT shrink the counters without marking their own record as left', async () => {
     const batch = writeBatch(db);
     batch.update(groupRef, {
       memberUids: arrayRemove(member.uid),
@@ -423,10 +423,13 @@ async function main() {
     await batch.commit();
   }, { allow: false });
 
-  await check('the owner CANNOT leave their own group', async () => {
+  // El creador **sí** puede irse (esa puerta se prueba al final, con el relevo). Lo que no puede es
+  // irse dejando el grupo sin nadie al mando: aquí marca su ficha y sale sin nombrar a nadie, y en
+  // este punto del guion `adminUids` está vacío, así que el grupo quedaría sin gobierno.
+  await check('the creator CANNOT walk out leaving the group with nobody at the helm', async () => {
     await signInAs(owner);
     const batch = writeBatch(db);
-    batch.delete(doc(db, 'groups', groupRef.id, 'members', owner.uid));
+    batch.update(doc(db, 'groups', groupRef.id, 'members', owner.uid), { leftAt: serverTimestamp() });
     batch.update(groupRef, {
       memberUids: arrayRemove(owner.uid),
       memberCount: increment(-1),
@@ -435,10 +438,10 @@ async function main() {
     await batch.commit();
   }, { allow: false });
 
-  await check('a member CAN leave (own membership document + counters + own profile)', async () => {
+  await check('a member CAN leave (record marked, counters, own profile)', async () => {
     await signInAs(member);
     const batch = writeBatch(db);
-    batch.delete(doc(db, 'groups', groupRef.id, 'members', member.uid));
+    batch.update(doc(db, 'groups', groupRef.id, 'members', member.uid), { leftAt: serverTimestamp() });
     batch.update(groupRef, {
       memberUids: arrayRemove(member.uid),
       memberCount: increment(-1),
@@ -448,11 +451,30 @@ async function main() {
     await batch.commit();
   }, { allow: true });
 
+  // Nada sobre la salida borra: la ficha se queda como registro de quién pasó por el grupo, y es lo
+  // que permitirá nombrar a quien se fue sin duplicar el nombre. El acceso, en cambio, se fue.
+  await check("the leaver's record survives, marked as left", async () => {
+    await signInAs(owner);
+    const record = await getDoc(doc(db, 'groups', groupRef.id, 'members', member.uid));
+    if (!record.exists()) throw new Error('the membership record was deleted');
+    if (!record.data()?.leftAt) throw new Error('the record is not marked as left');
+    if (!record.data()?.displayName) throw new Error('the record lost the name it had');
+  }, { allow: true });
+
+  await check('a membership CANNOT be marked as left without leaving memberUids', async () => {
+    await signInAs(owner);
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'groups', groupRef.id, 'members', owner.uid), { leftAt: serverTimestamp() });
+    await batch.commit();
+  }, { allow: false });
+
+  await signInAs(member);
   await check('the group is unreadable to the member who just left', async () => {
     const after = await getDoc(groupRef);
     if (after.exists()) throw new Error('the group was still readable after leaving');
   }, { allow: false });
 
+  await signInAs(member);
   await check('the leaver can come back with the invite code', async () => {
     const batch = writeBatch(db);
     batch.set(doc(db, 'groups', groupRef.id, 'members', member.uid), {
@@ -646,9 +668,9 @@ async function main() {
   }, { allow: false });
 
   await signInAs(owner);
-  await check('the owner CAN remove a member (membership + counters in one batch)', async () => {
+  await check('the owner CAN remove a member (record marked + counters in one batch)', async () => {
     const batch = writeBatch(db);
-    batch.delete(doc(db, 'groups', groupRef.id, 'members', member.uid));
+    batch.update(doc(db, 'groups', groupRef.id, 'members', member.uid), { removedAt: serverTimestamp() });
     batch.update(groupRef, {
       memberUids: arrayRemove(member.uid),
       memberCount: increment(-1),
@@ -768,7 +790,7 @@ async function main() {
 
   await check('the admin leaving CAN hand the seat to another member', async () => {
     const batch = writeBatch(db);
-    batch.delete(doc(db, 'groups', groupRef.id, 'members', guest.uid));
+    batch.update(doc(db, 'groups', groupRef.id, 'members', guest.uid), { leftAt: serverTimestamp() });
     batch.update(groupRef, {
       memberUids: arrayRemove(guest.uid),
       memberCount: increment(-1),
@@ -830,7 +852,41 @@ async function main() {
 
   await check('owner CAN retire the invite code', () => deleteDoc(doc(db, 'invites', code)), { allow: true });
 
-  await check('owner deletes the group', () => deleteDoc(groupRef), { allow: true });
+  // ── el creador sale y el grupo sigue vivo (T37) ─────────────────────────────
+  // El corazón del cambio: se va el creador, deja el puesto a otro miembro en el mismo write set, y
+  // el grupo ni se queda sin gobierno ni sin puerta para cerrarse. Su uid sigue en `ownerUid` — es el
+  // fundador histórico — pero fuera del grupo no lee, no gobierna y no borra.
+  await signInAs(owner);
+  await check('the creator CAN leave, handing the seat to another member', async () => {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'groups', groupRef.id, 'members', owner.uid), { leftAt: serverTimestamp() });
+    batch.update(groupRef, {
+      memberUids: arrayRemove(owner.uid),
+      memberCount: increment(-1),
+      adminUids: arrayUnion(member.uid),
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'groups', groupRef.id, 'members', member.uid), { role: 'admin' });
+    batch.set(doc(db, 'users', owner.uid), { groupIds: arrayRemove(groupRef.id) }, { merge: true });
+    await batch.commit();
+  }, { allow: true });
+
+  await check('the group is unreadable to the creator who just left', () => getDoc(groupRef), { allow: false });
+
+  await check('the creator who left CANNOT delete the group they founded', () => deleteDoc(groupRef), { allow: false });
+
+  await check('an adminUids seat CANNOT be handed to somebody outside the group', async () => {
+    const batch = writeBatch(db);
+    batch.update(groupRef, { adminUids: arrayUnion('some-uid-that-never-joined') });
+    await batch.commit();
+  }, { allow: false });
+
+  await signInAs(member);
+  await check('the member who inherited CAN govern: renaming the group', () =>
+    updateDoc(groupRef, { name: 'Grupo heredado', updatedAt: serverTimestamp() }), { allow: true });
+
+  await check('the group can still be closed with no creator inside (an admin does it)', () =>
+    deleteDoc(groupRef), { allow: true });
 
   const cleanupReport = await cleanup(groupRef.id, wishRef.id, code);
 

@@ -62,7 +62,7 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
   const { t } = useI18n();
   const { user } = useAuth();
   const [group, setGroup] = useState<Group | null>(null);
-  const [members, setMembers] = useState<Member[]>([]);
+  const [memberRecords, setMemberRecords] = useState<Member[]>([]);
   const [wishes, setWishes] = useState<Wish[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -112,7 +112,7 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
     () =>
       subscribeMembers(
         groupId,
-        setMembers,
+        setMemberRecords,
         (code) => {
           if (code === 'permission-denied') setRemoved(true);
           else setLoadError(t('state.loadFailed'));
@@ -128,10 +128,20 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  /**
+   * La ficha de miembro ya no se borra al salir (es el registro de quién pasó por el grupo), así que
+   * «los miembros» y «las fichas» dejan de ser lo mismo: quien manda es `memberUids`. Los nombres, en
+   * cambio, se resuelven contra todas las fichas — un regalo ya comprado para quien se fue sigue
+   * teniendo nombre.
+   */
   const viewerUid = user?.uid ?? '';
+  const members = useMemo(
+    () => memberRecords.filter((record) => (group?.memberUids ?? []).includes(record.uid)),
+    [memberRecords, group],
+  );
   const namesByUid = useMemo(
-    () => new Map(members.map((member) => [member.uid, member.displayName])),
-    [members],
+    () => new Map(memberRecords.map((member) => [member.uid, member.displayName])),
+    [memberRecords],
   );
 
   /**

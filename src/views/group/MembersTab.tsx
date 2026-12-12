@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useI18n } from '../../i18n';
 import { leaveGroup, removeMember, setMemberRole } from '../../data/groupAdmin';
-import { successorAfterLeaving } from '../../lib/succession';
+import { successorAfterLeaving, wouldLeaveGroupUngoverned } from '../../lib/succession';
 import type { Group, Member } from '../../data/groups';
 
 export function MembersTab({
@@ -65,13 +65,19 @@ export function MembersTab({
     }
   };
 
-  const viewerIsOwner = group.ownerUid === viewerUid;
   /**
    * Si soy el último admin nombrado, el puesto pasa a otro miembro al salir. Se decide aquí (y no
    * en el batch) porque la vista ya tiene la lista ordenada por antigüedad, y se dice en voz alta
    * en la confirmación: quien se va debe saber a quién deja el mando.
    */
   const successorUid = successorAfterLeaving(members, group, viewerUid);
+  /**
+   * El único caso en el que salir no se puede ofrecer: el grupo se quedaría sin nadie dentro y sin
+   * ningún admin. La puerta para el creador solo es borrar el grupo (pestaña de reglas).
+   */
+  const alone = wouldLeaveGroupUngoverned(group, viewerUid, members.length);
+  /** El sorteo nombraba a quien se va: sale invalidado y habrá que repetirlo. */
+  const drawInvalidated = Object.keys(group.assignments ?? {}).length > 0;
   const successorName = successorUid
     ? (members.find((member) => member.uid === successorUid)?.displayName ?? '')
     : '';
@@ -157,16 +163,20 @@ export function MembersTab({
         <div>
           <p className="text-sm font-semibold">{t('members.leave')}</p>
           <p className="mt-1 text-xs text-muted">
-            {viewerIsOwner ? t('members.ownerCannotLeave') : t('members.leaveHint')}
+            {alone ? t('members.leaveAlone') : t('members.leaveHint')}
           </p>
         </div>
 
-        {/* The owner's way out is deleting the group, so there is nothing to press here. */}
-        {frozen ? null : viewerIsOwner ? null : confirmingLeave ? (
+        {/* La salida del creador ya es una salida normal: lo único que no se ofrece es abandonar un
+            grupo en el que no quedaría nadie (ahí la puerta es borrar el grupo). */}
+        {frozen || alone ? null : confirmingLeave ? (
           <div className="space-y-2">
             <p className="text-sm font-semibold">{t('members.leaveConfirm', { name: group.name })}</p>
             {successorName ? (
               <p className="text-xs text-muted">{t('members.leaveSuccessor', { name: successorName })}</p>
+            ) : null}
+            {drawInvalidated ? (
+              <p className="text-xs text-muted">{t('members.leaveDrawReset')}</p>
             ) : null}
             <div className="flex gap-2">
               <button

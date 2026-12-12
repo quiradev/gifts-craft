@@ -217,6 +217,9 @@ export const en = {
   'members.rolesHint': 'The owner can promote people to admin. Admins edit rules, members and the draw.',
   'members.leave': 'Leave the group',
   'members.leaveHint': 'You stop seeing its wish lists. You can come back whenever with the invite code.',
+  'members.leaveAlone':
+    'You are the only person in the group: if you go, nobody is left. To end it, delete the group.',
+  'members.leaveDrawReset': 'The draw is invalidated when somebody leaves: it will have to be redone.',
   'members.leaveSuccessor': '{name} takes over as admin when you leave.',
   'members.leaveConfirm': 'Leave {name}? You will stop seeing this group and its wish lists.',
   'members.leaveYes': 'Leave the group',
@@ -228,9 +231,6 @@ export const en = {
   'members.removeNo': 'Cancel',
   'members.removing': 'Removing…',
   'members.removedToast': '{name} is no longer in the group.',
-  'members.ownerCannotLeave':
-    'The creator cannot leave: the group would be left with nobody in charge. To end it, delete the group from the rules tab.',
-
   'preset.secret_santa': 'Secret Santa',
   'preset.all_to_all': 'Three Kings gift',
   'preset.custom': 'Custom',
