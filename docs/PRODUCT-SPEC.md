@@ -206,6 +206,11 @@ no por ocultación en UI. Ver `docs/DATA-MODEL.md §4`.
    **redirige al grupo**. "Ahora no" descarta la invitación y va al inicio.
 5. Código inválido o caducado → error visible, sin crear nada. Si ya es miembro, el enlace
    lleva directamente al grupo.
+6. **La invitación es anónima por diseño**: un único documento `invites/{code}` por grupo, que
+   se puede reenviar a cualquiera y sirve todas las veces que haga falta (`uses` es solo un
+   contador). No hay invitaciones dirigidas a un usuario ni caducidad, y que el enlace exponga
+   el código de grupo es el precio de que se pueda compartir: quien lo tiene, entra. Retirar el
+   código (borrar el documento) es la forma de cerrar la puerta.
 ✅ Un usuario nunca ve grupos a los que no pertenece (regla + query filtrada).
 
 **F1b · Salir de un grupo**

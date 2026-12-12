@@ -68,6 +68,11 @@ a chat instruction alone — chat produces rows, rows produce kanban tasks.
 | T19 | Card reveal: reel of member avatars, confetti and the recipient's list | `default` | T10 | — | done |
 | T21 | Shareable invite link: one link joins a group after sign-in | `default` | T10 | `t_305de2f3` | done |
 | T22 | Leave a group: a member can take themselves out (the owner cannot) | `default` | T10 | `t_67fca5b7` | done |
+| T23 | Settings as a screen (gear beside the title) and a home that follows the mode | `designer` | T02, T10 | — | backlog |
+| T24 | Split report/purchase/scope in the rules editor and hide the fields the mode makes irrelevant | `architect` | T23 | — | backlog |
+| T25 | Per-recipient wishlists (`recipientWishes` + `teams`) and assignments outside the group document | `architect` | T24 | — | backlog |
+| T26 | Real buyer anonymity: identity out of the public state document | `architect` | T25 | — | backlog |
+| T27 | Team chat (only when the gift has more than one buyer) | `fullstack-dev` | T25 | — | backlog |
 
 ### T18 — Deleting a group (done)
 Owner-only, in the rules tab, behind a two-step confirmation. It is a **cascade**: subcollections
@@ -270,6 +275,34 @@ reachable by accident and without exposing gift details to whoever is looking ov
    registry does not list — so no separate build is needed unless that changes.
 **Output:** `docs/DATA-MODEL.md`, `firestore.rules`, the technical-mode route, panel UI.
 
+### T23–T27 — Modos, alcance y visibilidad (diseño)
+
+**Why:** `mode` only pre-fills defaults, so every group behaves the same; the wishes tab
+shows every member's list in every mode; and the draw table and buyer uids sit in documents
+every member can read. The product promise ("nadie sabe a quién regalas", "no se sabe quién
+compró") is enforced only by the UI today. Full model in `docs/MODES-AND-VISIBILITY.md`.
+
+- **T23** — settings leave the tab bar and live at `#/g/:id/settings` behind a gear beside the
+  title; the group home renders the block that belongs to the mode (cycle: "you gift X" + X's
+  list; free: member index) and nothing else. Acceptance: no tab bar; back link keeps the
+  group; the draw entry exists only in `cycle`; no dead field on screen.
+- **T24** — `topology` / `purchase` / `scope` / `buyersVisibility` become the four knobs;
+  `mode` only presets them. Fields a mode makes irrelevant are hidden, not disabled; the form
+  shows a live summary (who sees what, budget per gift). Acceptance: `normalizeSettings`
+  remains the single writer; no impossible combination reaches Firestore.
+- **T25** — wishes move to `recipientWishes/{uid}/{items,surprises}` plus
+  `teams/{recipientUid}`; `assignments` move to one document per giver. Acceptance: a member
+  cannot list another recipient's wishes outside their assignment, cannot read the full draw
+  table, and the recipient sees neither their own state nor a surprise; negative cases in
+  `npm run verify:rules`. Absorbs T12.
+- **T26** — public state keeps counts, aliases and `boughtByLabel` only; each buyer's uid,
+  amount and `paid` live in a per-buyer document (self + admin). Acceptance: with
+  `buyersVisibility: 'anonymous'` no uid of a non-recipient buyer appears in any document a
+  member can read; "named" writes the label explicitly.
+- **T27** — chat under `teams/{rid}/messages`, readable only by the team; hidden when the gift
+  has a single buyer. Acceptance: in `cycle` a non-assigned member is denied; in `free` every
+  member except the recipient can write.
+
 ### T10 — Group pages (done)
 Four tabs behind `#/g/:id/<tab>`: wishes (per-member sections, add sheet, reserve sheet),
 draw (veto matrix + draw + assignments), members (roles), rules (full settings editor).
@@ -375,4 +408,8 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-11 | Two bugs the browser run of T22 caught: the confirm button was labelled "Salir", exactly like the header's sign-out, so the first attempt "left" the group by signing out of the app (now "Salir del grupo"); and a member whose account carries no `displayName` (possible with email/password, never with Google) showed up in the members list as an empty name — the join now falls back to the email, like the invite card already did. |
 | 2026-12-11 | `docs/DATA-MODEL.md §4.6` still showed the Phase-0 rules for groups, members and invites (no `getAfter` join, no `get`-only invites, and an `ownerUid` transfer that was never built). Rewritten from the deployed file, with the two `allow update` branches for the group — join and leave — side by side, and the reason `read` is a condition over the document instead of `isMember()`. |
 | 2026-12-11 | The invite card was announcing a stale name. `invites/{code}.groupName` is a copy written when the group was created, and renaming the group left it behind — the owner's own group already had it (`QuiRa-Friends` vs `QuiRa & Friends`), so the first real user would have seen the old name on the card. `updateGroupName` now writes the group and its invite in one batch, the rules gain a `groupName` branch restricted to admins (separate from the `uses` branch the join needs), `verify:rules` covers both directions (40/40), and the real invite was corrected by hand. |
+| 2026-12-12 | T21 + T22 shipped: four commits to `main`, run **48969718666** green on both jobs (Pages and Hosting). Verified in production rather than assumed: both hosts serve the same bundle and it carries the feature (`giftscraft.pendingInvite`, `invite.landing.title`, `#/join/`), the Hosting cache headers are still `no-cache, must-revalidate` on `/`, `/index.html`, `/sw.js` and the manifest, and the real link `https://quiradev.github.io/gifts-craft/#/join/XKWJW3` opens the invitation card with no session. The bundle hash differs from a local build (CI runs Node 22, this machine 24) — same sources, different hasher input. |
+| 2026-12-12 | Decision recorded after the owner asked why a link would expose the group code: **it is meant to**. One anonymous, reusable `invites/{code}` per group, no recipient and no expiry, because the whole point is sending it to whoever you like; `PRODUCT-SPEC` F1.6 and `DATA-MODEL` now say so, so nobody "fixes" it later by adding per-user invitations. |
+| 2026-12-12 | Found while answering that: `allow delete` on `members/{memberUid}` reads `uid() == memberUid || isOwner(gid)`, and the owner branch exists for the delete cascade (one batch takes the group and everyone's membership documents with it). The side effect is that an owner can also wipe a single membership **without** touching `memberUids`, and then the "removed" person keeps reading the group document — the read rule is `uid() in memberUids` — which includes `assignments`. No UI calls it, so it is latent, and T22 says so; closing it means pinning the owner's branch to `!existsAfter(groupRef(gid))` and having the cascade delete the group first. |
 | 2026-12-11 | **Two agents, one working tree.** Claiming the task with `hermes kanban claim` looked like a lock; it is not (no heartbeat), so the dispatcher reclaimed it as stale 16 minutes later and spawned a `default` worker into the same folder — which is who edited `src/lib/invite.ts` mid-task, changing the pending invitation from `localStorage` to `sessionStorage`. The change is right (an invitation opened a week ago should not ambush a later session) and was kept; the duplicate worker was reclaimed and killed, and the rule is now written down in the workflow above. |
+| 2026-12-12 | Design note for the modes: `docs/MODES-AND-VISIBILITY.md` separates the four axes (reparto, compra, alcance, identidad), explains why `maxCollaboratorsPerGift` is a cap and not "todos a todos", and proposes settings as a screen plus a mode-dependent home. While writing it, three gaps were confirmed against the code rather than assumed: the group document carries `assignments` and every member can read it (`firestore.rules:118`), `private/state` hands every non-recipient the buyers' uids even in `hidden` mode (`firestore.rules:232`, `src/lib/wishes.ts:158`), and `mode` changes nothing outside `normalizeSettings` (`src/lib/settings.ts:82`). Declared as T23–T27 (backlog, not mirrored to the board yet); N-to-M stays written down only. |

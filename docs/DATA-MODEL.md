@@ -27,6 +27,11 @@ Consecuencia de diseño: cada deseo son **dos documentos** (o tres, si es sorpre
 
 ### `invites/{code}` — índice de invitaciones
 
+**Anónima y reutilizable:** no tiene destinatario ni caducidad, y `uses` es un contador, no
+un cupo. El enlace `#/join/{code}` expone el código a quien lo recibe, que es exactamente
+lo que se quiere: compartir el grupo con quien quieras sin darlo de alta antes. `revoked`
+existe en el modelo pero el camino real de cierre es borrar el documento (el dueño).
+
 Necesario porque un no-miembro debe poder resolver un código sin leer `groups` (que
 está cerrado a miembros). Documento plano, `code` = 6 caracteres `A-Z0-9` sin
 ambigüedad (`0/O`, `1/I` excluidos).
