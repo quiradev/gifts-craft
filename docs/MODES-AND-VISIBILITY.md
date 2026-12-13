@@ -306,6 +306,11 @@ groups/{gid}/teams/{rid}/messages/{msgId}   // read/write if isGifter(rid)
 | Presupuesto | por regalo | por persona (n−1 regalos) | por persona, repartido |
 | Participación mínima | 1 regalo | 0 | 1 por persona |
 
+Estos modos describen **el reparto** (quién da a quién y con qué reglas). El día de abrir los
+regalos es un cuarto eje, ortogonal a los tres: **`docs/GIFT-REVEAL-MODE.md`** (T65–T68), donde el
+grupo se congela y todos los móviles miran la misma pantalla. Solo el amigo invisible, que esconde
+al regalante, admite la variante de adivinar quién regaló.
+
 ## 8. Lo que falta para que la lista sea útil
 
 - **Guardar un deseo para luego.** Hoy "añadir" es crear en la lista de alguien. Guardar
