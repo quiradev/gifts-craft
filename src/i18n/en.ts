@@ -125,6 +125,7 @@ export const en = {
   'wishes.status.unknown': '—',
   'wishes.booked': 'Reserved',
   'wishes.buyers': '{count} buyer(s)',
+  'wishes.priority': 'Priority {n} of 5',
   'wishes.you': 'you',
   'wishes.reserve': 'I will get this',
   'wishes.join': 'Join this gift',
@@ -169,6 +170,10 @@ export const en = {
   'wishForm.deleteNo': 'Keep it',
   'wishForm.priceEditable': 'You can change it whenever; empty means “no price”.',
   'wishForm.priceUnknown': 'Your list does not show the price. Type one only if you want to change it.',
+  'wishForm.priority': 'Priority',
+  'wishForm.priorityHint':
+    '1 is “I would like it”, 5 is “I really want it”. Everyone who can see the wish sees it.',
+  'wishForm.priorityNone': 'No priority',
   'wishForm.edited': 'Wish updated.',
   'wishForm.deleted': 'Wish deleted.',
 

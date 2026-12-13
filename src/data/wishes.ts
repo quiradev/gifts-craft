@@ -10,7 +10,7 @@ import {
 } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
 import { db } from '../firebase';
-import { isSurpriseWish, nextAlias, wishDocPath } from '../lib/wishes';
+import { isSurpriseWish, nextAlias, normalizePriority, wishDocPath } from '../lib/wishes';
 import type { Buyer, Wish, WishPrivate, WishPublic } from '../lib/wishes';
 import { AppError } from './groups';
 
@@ -54,6 +54,8 @@ export type WishDraft = {
   imageUrl: string | null;
   storeName: string | null;
   priceCents: number | null;
+  /** 1..5, or null when the person did not rank it. */
+  priority: number | null;
   recipientUid: string;
   createdByUid: string;
 };
@@ -153,7 +155,10 @@ export function subscribeWishes(
       (snapshot) => {
         const bucket = new Map<string, WishPublic>();
         for (const entry of snapshot.docs) {
-          bucket.set(entry.id, { id: entry.id, ...(entry.data() as Omit<WishPublic, 'id'>) });
+          const raw = entry.data() as Omit<WishPublic, 'id'>;
+          // Documents written before priority existed carry no field at all; the UI treats
+          // `null` as "not ranked", so the missing value has to become null here, once.
+          bucket.set(entry.id, { id: entry.id, ...raw, priority: normalizePriority(raw.priority) });
         }
         if (!eager && !warned && snapshot.size > MAX_WATCHED_WISHES) {
           warned = true;
@@ -219,6 +224,9 @@ export async function createWish(groupId: string, draft: WishDraft): Promise<str
     url: draft.url,
     imageUrl: draft.imageUrl,
     storeName: draft.storeName,
+    // Normalised here, not trusted from the caller: the rules validate the range too, and a value
+    // outside it would be a form the server rejects.
+    priority: normalizePriority(draft.priority),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -411,7 +419,7 @@ export async function releaseWish(input: { groupId: string; wish: WishRef }): Pr
 export async function updateWishDetails(
   groupId: string,
   wish: WishRef,
-  patch: Partial<Pick<WishPublic, 'title' | 'description' | 'category' | 'url' | 'imageUrl' | 'storeName'>>,
+  patch: Partial<Pick<WishPublic, 'title' | 'description' | 'category' | 'url' | 'imageUrl' | 'storeName' | 'priority'>>,
 ): Promise<void> {
   const firestore = requireDb();
   await updateDoc(faceRef(firestore, groupId, wish), {

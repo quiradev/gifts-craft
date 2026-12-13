@@ -143,6 +143,20 @@ export function WishCard({
               </span>
             ) : null}
             {store ? <span className="truncate">{store}</span> : null}
+            {wish.priority !== null ? (
+              <span
+                className="inline-flex items-center gap-0.5"
+                aria-label={t('wishes.priority', { n: wish.priority })}
+                title={t('wishes.priority', { n: wish.priority })}
+              >
+                {[1, 2, 3, 4, 5].map((mark) => (
+                  <span
+                    key={mark}
+                    className={`size-1.5 rounded-full ${mark <= wish.priority! ? 'bg-secondary' : 'bg-border'}`}
+                  />
+                ))}
+              </span>
+            ) : null}
           </span>
 
           {!blind && loaded && buyers.length > 0 ? (

@@ -6,7 +6,7 @@ import type { Member } from '../data/groups';
 import { canCreateSurprises, createWish, deleteWish, updateWishDetails, updateWishPrice } from '../data/wishes';
 import { fetchMetadata, storeSearchLinks } from '../lib/metadata';
 import { parsePriceToCents, priceEdit } from '../lib/money';
-import { canDeleteWish } from '../lib/wishes';
+import { canDeleteWish, normalizePriority } from '../lib/wishes';
 import type { ViewerRole, Wish } from '../lib/wishes';
 
 /**
@@ -56,6 +56,11 @@ export function WishSheet({
   const [url, setUrl] = useState(wish?.url ?? '');
   const [description, setDescription] = useState(wish?.description ?? '');
   const [category, setCategory] = useState(wish?.category ?? '');
+  /**
+   * 1..5, or null. It is the recipient's own ranking, so the card and the wish page show it to
+   * everybody; the rules pin the range at the write.
+   */
+  const [priority, setPriority] = useState<number | null>(wish?.priority ?? null);
   const [price, setPrice] = useState(
     wish?.state?.priceCents != null ? (wish.state.priceCents / 100).toFixed(2) : '',
   );
@@ -147,6 +152,7 @@ export function WishSheet({
           url: url.trim() || null,
           imageUrl,
           storeName,
+          priority: normalizePriority(priority),
         });
         const edit = priceEdit({ typed: price, visible: wish.state !== null });
         if (edit.write) await updateWishPrice({ groupId, wish, priceCents: edit.cents });
@@ -159,6 +165,7 @@ export function WishSheet({
           imageUrl,
           storeName,
           priceCents: parsePriceToCents(price),
+          priority: normalizePriority(priority),
           // With the selector withdrawn there is nothing to choose: the item is for the viewer.
           recipientUid: surprisesAllowed === false ? viewerUid : recipientUid,
           createdByUid: viewerUid,
@@ -339,6 +346,37 @@ export function WishSheet({
               </span>
             </label>
           ) : null}
+
+          <div>
+            <p className="text-sm font-semibold">{t('wishForm.priority')}</p>
+            <p className="mt-0.5 text-xs text-muted">{t('wishForm.priorityHint')}</p>
+            <div className="mt-2 flex gap-1.5" role="group" aria-label={t('wishForm.priority')}>
+              {[1, 2, 3, 4, 5].map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={priority === value}
+                  onClick={() => setPriority((current) => (current === value ? null : value))}
+                  className={`h-9 w-9 rounded-lg border text-sm font-semibold tabular-nums ${
+                    priority !== null && priority >= value
+                      ? 'border-secondary bg-secondary text-white'
+                      : 'border-border text-muted'
+                  }`}
+                >
+                  {value}
+                </button>
+              ))}
+              {priority !== null ? (
+                <button
+                  type="button"
+                  onClick={() => setPriority(null)}
+                  className="touch-target ml-1 rounded-lg px-2 text-xs text-muted underline"
+                >
+                  {t('wishForm.priorityNone')}
+                </button>
+              ) : null}
+            </div>
+          </div>
 
           <label className="block text-sm font-semibold">
             {t('wishForm.description')}

@@ -114,6 +114,13 @@ service cloud.firestore {
       return value == null || (value is int && value >= 1 && value <= 20);
     }
 
+    // A wish's priority is 1..5 or absent. Pinned at the write because the card paints it as a
+    // scale: a 9 would be a fifth mark that does not exist, and a string would break the sort the
+    // member page is going to add.
+    function validPriority(value) {
+      return value == null || (value is int && value >= 1 && value <= 5);
+    }
+
     // The one budget clause Firestore can actually decide: the price of a single wish against a
     // ceiling that is per gift (or per recipient pot). A per-giver total is an aggregate over the
     // collection and rules cannot add documents up, so that half stays a client transaction
@@ -446,7 +453,8 @@ service cloud.firestore {
             || request.resource.data.recipientUid == uid())
         && request.resource.data.title is string
         && request.resource.data.title.size() > 0
-        && request.resource.data.title.size() <= 200;
+        && request.resource.data.title.size() <= 200
+        && validPriority(request.resource.data.get('priority', null));
 
       // A wish belongs to its recipient and to whoever created it — and to nobody else, admins
       // included. An admin moderates by *deleting* the item (the group cascade in T18 leans on
@@ -458,8 +466,9 @@ service cloud.firestore {
         && (uid() == resource.data.recipientUid
           || uid() == resource.data.createdByUid)
         && changedKeys().hasOnly([
-             'title', 'description', 'category', 'url', 'imageUrl', 'storeName', 'updatedAt',
-           ]);
+             'title', 'description', 'category', 'url', 'imageUrl', 'storeName', 'priority', 'updatedAt',
+           ])
+        && validPriority(request.resource.data.get('priority', null));
 
       allow delete: if isMember(gid)
         && (uid() == resource.data.recipientUid || isAdmin(gid));
@@ -644,7 +653,8 @@ service cloud.firestore {
         && wishSetting(gid, 'wishlistMode', 'flexible') != 'strict_list'
         && request.resource.data.title is string
         && request.resource.data.title.size() > 0
-        && request.resource.data.title.size() <= 200;
+        && request.resource.data.title.size() <= 200
+        && validPriority(request.resource.data.get('priority', null));
 
       // Its author rewrites it — an admin does not rewrite somebody else's list (T49) — and the
       // field whitelist is the same as a normal item's: no price, no recipient.
@@ -652,8 +662,9 @@ service cloud.firestore {
         && uid() != rid
         && uid() == resource.data.createdByUid
         && changedKeys().hasOnly([
-             'title', 'description', 'category', 'url', 'imageUrl', 'storeName', 'updatedAt',
-           ]);
+             'title', 'description', 'category', 'url', 'imageUrl', 'storeName', 'priority', 'updatedAt',
+           ])
+        && validPriority(request.resource.data.get('priority', null));
 
       // The author can take their own surprise back, and an admin can moderate. The list's owner
       // cannot: they cannot even read it.

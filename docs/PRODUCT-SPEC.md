@@ -130,7 +130,12 @@ settings: {
 ### 5.1 Anatomía de un deseo
 
 Obligatorio: destinatario, título. Opcional: descripción, categoría, URL, imagen,
-tienda, precio.
+tienda, precio y **prioridad (1–5)**.
+
+La prioridad la declara quien tiene la lista y la ve cualquier miembro (también el
+homenajeado, es suya): 1 es «me gustaría», 5 es «lo quiero». Sin valor significa «sin
+prioridad», que no es lo mismo que 1. Las reglas la limitan al rango: un 0, un 6 o un texto
+se rechazan al guardar (`settingsValid` no interviene: es el campo `priority` del deseo).
 
 - `isSurprise: true` → creado por alguien **distinto** del destinatario (solo
   permitido en `flexible` o `free_ideas`). El destinatario **no recibe el documento**: no es un

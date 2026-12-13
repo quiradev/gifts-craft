@@ -10,11 +10,13 @@ cuando esté todo.
 
 | Qué | Estado |
 |---|---|
-| Reglas de Firestore | **Publicadas** el 2026-12-13 a las 21:04 UTC desde el árbol de `main`; el release en producción es byte a byte el `firestore.rules` del commit (sha256 `8d92cabd…`), no una copia vieja. |
-| `npm run verify:rules` | **133/133 en verde**, en la misma pasada del despliegue. Limpieza 14/14 documentos. |
-| Bundle (sitio) | **Publicado**: al subir `T57` a `main` (commit `987fba2`, 2026-12-13 21:06Z) el workflow `Deploy` lo construyó y publicó en los dos hosts. El `index-4mozR5s1.js` que sirve Pages ya contiene las tres anclas y `maxSpendPerGiverCents`. |
+| Reglas de Firestore | **Publicadas** el 2026-12-13 a las 21:35Z (release `ea2ca412…`, sha256 `ce4e71cf…`), iguales al `firestore.rules` del commit. Incluyen la prioridad 1–5 (T60) además de lo de T57, T37 y T12. |
+| `npm run verify:rules` | **138/138 en verde** en la pasada del despliegue de T60. Limpieza 14/14 documentos. |
+| Bundle (sitio) | **Parcial**: lo que sirve Pages es la build de `T57` (`987fba2`, 21:06Z). `main` va **3 commits por delante** (documentación, T58 y T60): el arreglo del aviso y el selector de prioridad **no están publicados**. |
 | Documentación | Queda **un commit local** (`docs(pending,tasks)`) con este fichero y el registro del task; el código y las reglas que describe ya están en `origin/main`. |
 | Aviso de versión (T58) | **Arreglado en local, sin publicar**: el registro del service worker no fijaba `updateViaCache` y Pages sirve `sw.js` con `max-age=600`, así que la comprobación se resolvía desde la caché y la pulsación recargaba la misma build. Falta confirmarlo en tu dispositivo con un despliegue real. |
+| Prioridad 1–5 (T60) | **Reglas publicadas**; el selector y la escala de la tarjeta van en el bundle, que aún no está subido. |
+| Lo que viene | Lista negra (T59), página de miembro (T61) e ideas «solo yo» (T62): especificados en `docs/MEMBER-PAGE-AND-PREFERENCES.md`, sin construir. |
 | Paseo de dos cuentas | **No hecho** por el agente (requiere tu navegador y dos sesiones). Es el único hueco que queda en la interfaz. |
 
 ## 1. Qué acaba de entrar en producción (reglas)
@@ -32,6 +34,8 @@ la salida del creador y el relevo (`leftAt`, `removedAt`, `governs`, T37), ni la
   siendo una guía y no bloquea. El **total por pagador** (ancla `person` y el freno) es una suma sobre
   la colección: no se puede comprobar en reglas y se queda en la transacción del cliente
   (`RULES-ENGINE.md §6.4`).
+- **`validPriority()`** — la prioridad de un deseo es 1..5 o falta; un 0, un 6 o un texto se rechazan
+  al crear y al editar, en las dos rutas (lista propia y sorpresa).
 
 **Si alguna vez hay que repetirlo** (la fuente es el repo, nunca la consola):
 

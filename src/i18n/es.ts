@@ -129,6 +129,7 @@ export const es: Record<keyof typeof en, string> = {
   'wishes.status.unknown': '—',
   'wishes.booked': 'Guardado',
   'wishes.buyers': '{count} comprador(es)',
+  'wishes.priority': 'Prioridad {n} de 5',
   'wishes.you': 'tú',
   'wishes.reserve': 'Lo compro yo',
   'wishes.join': 'Apuntarme a este regalo',
@@ -173,6 +174,10 @@ export const es: Record<keyof typeof en, string> = {
   'wishForm.deleteNo': 'Dejarlo',
   'wishForm.priceEditable': 'Se puede cambiar cuando quieras; vacío significa «sin precio».',
   'wishForm.priceUnknown': 'Tu lista no muestra el precio. Escribe uno solo si quieres cambiarlo.',
+  'wishForm.priority': 'Prioridad',
+  'wishForm.priorityHint':
+    '1 es «me gustaría» y 5 es «lo quiero mucho». Lo ve todo el que puede ver el deseo.',
+  'wishForm.priorityNone': 'Sin prioridad',
   'wishForm.edited': 'Deseo actualizado.',
   'wishForm.deleted': 'Deseo borrado.',
 

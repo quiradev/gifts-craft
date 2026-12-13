@@ -12,6 +12,7 @@ import {
   committedCentsFor,
   effectiveStatus,
   needsEveryWishState,
+  normalizePriority,
   projectBudget,
   redactFor,
   visibleBuyers,
@@ -32,6 +33,7 @@ function wish(overrides: Partial<Wish> = {}, stateOverrides: Partial<NonNullable
     url: null,
     imageUrl: null,
     storeName: null,
+    priority: null,
     state: {
       recipientUid: 'marta',
       status: 'available',
@@ -46,6 +48,19 @@ function wish(overrides: Partial<Wish> = {}, stateOverrides: Partial<NonNullable
     ...overrides,
   };
 }
+
+describe('priority', () => {
+  it('keeps a rank from 1 to 5 and turns anything else into “not ranked”', () => {
+    expect(normalizePriority(1)).toBe(1);
+    expect(normalizePriority(5)).toBe(5);
+    expect(normalizePriority(3.4)).toBe(3);
+    expect(normalizePriority(0)).toBeNull();
+    expect(normalizePriority(6)).toBeNull();
+    expect(normalizePriority(Number.NaN)).toBeNull();
+    expect(normalizePriority(null)).toBeNull();
+    expect(normalizePriority(undefined)).toBeNull();
+  });
+});
 
 describe('recipient blindness', () => {
   it('strips the private state for the recipient', () => {

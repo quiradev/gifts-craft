@@ -855,6 +855,48 @@ async function main() {
   await check('the recipient CAN rewrite their own wish', () =>
     updateDoc(wishRef, { url: 'https://example.com/cafetera' }), { allow: true });
 
+  // ── priority: a rank from 1 to 5, and nothing else ───────────────────────────────────
+  // It is the recipient's own declaration and it is painted as a five-mark scale, so the range is
+  // pinned at the write instead of being trusted from the form.
+  await check('the recipient CAN rank their wish', () =>
+    updateDoc(wishRef, { priority: 5, updatedAt: serverTimestamp() }), { allow: true });
+  await check('the recipient CANNOT rank it 6', () =>
+    updateDoc(wishRef, { priority: 6, updatedAt: serverTimestamp() }), { allow: false });
+  await check('the recipient CANNOT rank it with a word', () =>
+    updateDoc(wishRef, { priority: 'alta', updatedAt: serverTimestamp() }), { allow: false });
+
+  await check('a wish CAN be born with a rank', () =>
+    setDoc(doc(collection(db, 'groups', groupRef.id, 'wishes')), {
+      recipientUid: owner.uid,
+      createdByUid: owner.uid,
+      audience: 'group',
+      title: 'Prioridad tres',
+      description: null,
+      category: null,
+      url: null,
+      imageUrl: null,
+      storeName: null,
+      priority: 3,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  await check('a wish CANNOT be born with rank 6', () =>
+    setDoc(doc(collection(db, 'groups', groupRef.id, 'wishes')), {
+      recipientUid: owner.uid,
+      createdByUid: owner.uid,
+      audience: 'group',
+      title: 'Prioridad imposible',
+      description: null,
+      category: null,
+      url: null,
+      imageUrl: null,
+      storeName: null,
+      priority: 6,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+
   // ── B4: the state machine and the money ───────────────────────────────────────────────
   // The wish above is `reserved` by the member. A purchase is confirmed by a buyer, and after
   // that the reservation is not something the group gets to empty.

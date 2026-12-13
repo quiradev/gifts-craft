@@ -177,6 +177,7 @@ escribe aquí**: si alguien propone un regalo para otro, es una sorpresa y va a
   url: string | null,
   imageUrl: string | null,
   storeName: string | null,
+  priority: number | null,         // 1..5 o null; lo declara el destinatario y lo ve el grupo
   createdAt: Timestamp,
   updatedAt: Timestamp
 }

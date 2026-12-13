@@ -35,7 +35,22 @@ export type WishPublic = {
   url: string | null;
   imageUrl: string | null;
   storeName: string | null;
+  /**
+   * How much this person wants it, 1..5, or null when nobody ranked it. It is the recipient's own
+   * declaration, so everybody who can read the wish reads it — the buyer's space is a different
+   * document and this is not part of it.
+   */
+  priority: number | null;
 };
+
+/** The top of the priority scale. Anything outside 1..5 is not a rank, so it becomes null. */
+export const PRIORITY_MAX = 5;
+
+export function normalizePriority(value: number | null | undefined): number | null {
+  if (value === null || value === undefined || !Number.isFinite(value)) return null;
+  const rounded = Math.round(value);
+  return rounded >= 1 && rounded <= PRIORITY_MAX ? rounded : null;
+}
 
 export type WishPrivate = {
   recipientUid: string;
