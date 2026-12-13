@@ -154,6 +154,8 @@ export const en = {
   'wishForm.searchHint': 'Type a name to get one-click searches.',
   'wishForm.save': 'Add to the list',
   'wishForm.titleRequired': 'Give it a name.',
+  'wishForm.surprisesUnavailable':
+    'This deployment does not accept surprise gifts yet (the new Firestore rules are missing), so here you can only add to your own list.',
   'wishForm.rulesStale':
     'Not saved: this deployment does not accept this change yet (the new Firestore rules are missing).',
   'wishForm.editTitle': 'Edit wish',

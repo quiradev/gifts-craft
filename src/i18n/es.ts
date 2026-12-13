@@ -158,6 +158,8 @@ export const es: Record<keyof typeof en, string> = {
   'wishForm.searchHint': 'Escribe un nombre para tener búsquedas de un clic.',
   'wishForm.save': 'Añadir a la lista',
   'wishForm.titleRequired': 'Ponle un nombre.',
+  'wishForm.surprisesUnavailable':
+    'Este despliegue todavía no admite regalos sorpresa (faltan las reglas nuevas de Firestore), así que aquí solo puedes añadir a tu propia lista.',
   'wishForm.rulesStale':
     'No se ha guardado: este despliegue todavía no admite este cambio (faltan las reglas nuevas de Firestore).',
   'wishForm.editTitle': 'Editar deseo',

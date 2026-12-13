@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useI18n } from '../i18n';
 import { Sheet, inputClass } from './Sheet';
 import type { GroupSettings } from '../lib/settings';
 import type { Member } from '../data/groups';
-import { createWish, deleteWish, updateWishDetails, updateWishPrice } from '../data/wishes';
+import { canCreateSurprises, createWish, deleteWish, updateWishDetails, updateWishPrice } from '../data/wishes';
 import { fetchMetadata, storeSearchLinks } from '../lib/metadata';
 import { parsePriceToCents, priceEdit } from '../lib/money';
 import { canDeleteWish } from '../lib/wishes';
@@ -65,6 +65,12 @@ export function WishSheet({
   const [reading, setReading] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  /**
+   * `null` until the probe answers. While it is unknown the form behaves as before; when it comes
+   * back false, the recipient selector is withdrawn and the reason is said outright instead of
+   * letting the person fill a form the server is going to reject.
+   */
+  const [surprisesAllowed, setSurprisesAllowed] = useState<boolean | null>(null);
 
   const editing = wish !== null;
   const canGiftOthers = settings.wishlistMode !== 'strict_list';
@@ -88,6 +94,25 @@ export function WishSheet({
     setStoreName(null);
     setNote(null);
   };
+
+  useEffect(() => {
+    if (!open || editing || !canGiftOthers) {
+      setSurprisesAllowed(null);
+      return;
+    }
+    const probe = members.find((member) => member.uid !== viewerUid)?.uid;
+    if (!probe) {
+      setSurprisesAllowed(true);
+      return;
+    }
+    let cancelled = false;
+    void canCreateSurprises(groupId, probe).then((allowed) => {
+      if (!cancelled) setSurprisesAllowed(allowed);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, editing, canGiftOthers, groupId, members, viewerUid]);
 
   const readLink = async () => {
     if (!url.trim()) return;
@@ -134,7 +159,8 @@ export function WishSheet({
           imageUrl,
           storeName,
           priceCents: parsePriceToCents(price),
-          recipientUid,
+          // With the selector withdrawn there is nothing to choose: the item is for the viewer.
+          recipientUid: surprisesAllowed === false ? viewerUid : recipientUid,
           createdByUid: viewerUid,
         });
         // The create sheet stays mounted, so it clears itself for the next wish.
@@ -224,6 +250,10 @@ export function WishSheet({
           {editing ? (
             <p className="text-sm font-semibold">
               {t('wishForm.recipient')}: <span className="font-normal">{recipientName}</span>
+            </p>
+          ) : canGiftOthers && surprisesAllowed === false ? (
+            <p className="rounded-xl bg-primary-soft px-3 py-2 text-xs text-warning">
+              {t('wishForm.surprisesUnavailable')}
             </p>
           ) : canGiftOthers ? (
             <label className="block text-sm font-semibold">

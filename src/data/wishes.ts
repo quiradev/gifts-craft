@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDocs,
   onSnapshot,
   runTransaction,
   serverTimestamp,
@@ -239,6 +240,28 @@ export async function createWish(groupId: string, draft: WishDraft): Promise<str
 
   await batch.commit();
   return wishRef.id;
+}
+
+/**
+ * Whether this deployment's ruleset knows the surprise path yet.
+ *
+ * The client and the ruleset ship separately (`firebase deploy --only firestore:rules` is not part
+ * of the site deploy), and while they disagree every surprise write is answered with
+ * `permission-denied` — which the person reads as "the app is broken". A single *read* of an empty
+ * bucket settles it before the form offers the option: a ruleset without the path denies that query,
+ * one with it answers "no documents".
+ */
+export async function canCreateSurprises(groupId: string, probeRecipientUid: string): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await getDocs(collection(db, 'groups', groupId, 'recipientWishes', probeRecipientUid, 'surprises'));
+    return true;
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if (code === 'permission-denied') return false;
+    // Anything else (offline, quota) is not a verdict about the rules; do not take the feature away.
+    return true;
+  }
 }
 
 export async function reserveWish(input: {

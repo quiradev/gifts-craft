@@ -48,6 +48,19 @@ export function UpdatePrompt() {
     [],
   );
 
+  /**
+   * The attempt counter is about *consecutive* failures. Once this page is running a build with
+   * nothing waiting, those failures are history: without this reset the second update of the day in
+   * the same tab would jump straight to the hard reset and empty the precache for nothing.
+   */
+  useEffect(() => {
+    if (needRefresh) return;
+    const timer = window.setTimeout(() => {
+      if (!registration.current?.waiting) writeUpdateAttempts(0);
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [needRefresh]);
+
   const reload = useCallback(() => {
     const attempt = readUpdateAttempts() + 1;
     writeUpdateAttempts(attempt);
