@@ -476,6 +476,16 @@ service cloud.firestore {
           && isAdmin(gid)
           && changedKeys().hasOnly(['priceCents', 'isSurprise', 'updatedAt']);
 
+        // The price belongs to the list, not to an admin: whoever may edit the item may set what
+        // it costs, at any time (owner's decision, 2026-12-13 — the form used to say "fixed at
+        // creation", which was wrong). One field only. The recipient is deliberately not excluded:
+        // they cannot read this document, but they typed the price and they may change it.
+        allow update: if isMember(gid)
+          && (uid() == wishRecipient(gid, wishId)
+              || uid() == get(wishRef(gid, wishId)).data.createdByUid)
+          && changedKeys().hasOnly(['priceCents', 'updatedAt'])
+          && (request.resource.data.priceCents == null || request.resource.data.priceCents is int);
+
         // The same pair that may delete the public face: the recipient, or an admin. Leaving
         // it admin-only left an unreadable orphan behind every wish its owner deleted.
         allow delete: if isMember(gid)
@@ -649,6 +659,14 @@ service cloud.firestore {
           && uid() != rid
           && isAdmin(gid)
           && changedKeys().hasOnly(['priceCents', 'isSurprise', 'updatedAt']);
+
+        // Same rule under the surprise path: its author sets the price. The list's owner cannot
+        // even read this document, so they are not part of it.
+        allow update: if isMember(gid)
+          && uid() != rid
+          && uid() == get(surpriseRef(gid, rid, wishId)).data.createdByUid
+          && changedKeys().hasOnly(['priceCents', 'updatedAt'])
+          && (request.resource.data.priceCents == null || request.resource.data.priceCents is int);
 
         // The same pair that may delete the public face: the recipient, or an admin. Leaving
         // it admin-only left an unreadable orphan behind every wish its owner deleted.

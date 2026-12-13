@@ -167,8 +167,8 @@ export const es: Record<keyof typeof en, string> = {
   'wishForm.deleteUndo': 'Se borran el deseo y su parte privada a la vez.',
   'wishForm.deleteYes': 'Sí, borrarlo',
   'wishForm.deleteNo': 'Dejarlo',
-  'wishForm.priceFixed': 'El precio se fija al crear el deseo: aquí se editan los datos.',
-  'wishForm.priceBlind': 'Tu propia lista no muestra precios, así que aquí no hay ninguno que editar.',
+  'wishForm.priceEditable': 'Se puede cambiar cuando quieras; vacío significa «sin precio».',
+  'wishForm.priceUnknown': 'Tu lista no muestra el precio. Escribe uno solo si quieres cambiarlo.',
   'wishForm.edited': 'Deseo actualizado.',
   'wishForm.deleted': 'Deseo borrado.',
 

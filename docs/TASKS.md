@@ -130,6 +130,9 @@ merging them back was a manual job).
 | T50 | El botón "Recargar" del aviso de versión no hacía nada: recarga siempre, y a la segunda pulsación se lleva el worker por delante | `default` | T31 | — | review · reproducido y arreglado en local, falta el dispositivo del dueño |
 | T51 | Tocar un deseo lo abre en detalle: la tarjeta es un botón y la hoja enseña notas, categoría y enlace | `default` | T48 | — | review · marcado verificado con SSR, falta el paseo con datos reales |
 | T52 | Elegir un deseo al azar entre los libres, y pasar de uno a otro sin cerrar la hoja | `default` | T51 | — | blocked · idea del dueño, faltan tres decisiones |
+| T53 | El precio se edita cuando quieras, no solo al crear | `default` | T48 | — | review · regla escrita, despliegue pendiente |
+| T54 | Colaborar por defecto: una reserva nace abierta a que entre alguien | `default` | — | — | blocked · falta una decisión |
+| T55 | Vista de deudas: quién le debe cuánto a quién, regalo por regalo | `default` | T26 | — | blocked · diseño, necesita T26 |
 
 `—` in the Kanban column means the task was delivered in the foreground by the orchestrator,
 so there was never a card to claim: T10, T11, T14, T18, T19 and T48 are execution records in this
@@ -489,8 +492,9 @@ que un snapshot nuevo del mismo deseo no borra lo que se está escribiendo.
   mover un deseo a otra lista es crear otro.
 - **El precio no se edita.** `priceCents` vive en `private/state`, de él salen todas las cuotas y
   B4 lo dejó fijo al crear (`DATA-MODEL §4.2`). La hoja lo enseña en solo lectura y, en la lista
-  propia, ni eso: el destinatario es ciego a su parte privada, así que no hay valor que enseñar y
-  se dice con `wishForm.priceBlind` en vez de dejar un hueco que parezca un fallo.
+  propio, ni eso: el destinatario es ciego a su parte privada, así que el campo empieza vacío y se
+  dice con `wishForm.priceUnknown` en vez de dejar un hueco que parezca un fallo. **(Cambiado por
+  T53: el precio ya se edita; aquel «no se puede» era una decisión mía, y el dueño la corrigió.)**
 
 **Borrar** lo pueden el destinatario de la lista o un admin —nunca el autor de una sorpresa, que
 vive en la lista de otra persona—; la confirmación nombra el deseo y avisa cuando ya hay alguien
@@ -621,6 +625,68 @@ Lo que sí:
 Nada construido: primero las tres respuestas, luego una función pura (`pickRandomReservable`) con
 sus casos — ninguno libre, uno solo, el propio excluido — y la hoja pasando de uno a otro con
 botones anterior/siguiente.
+
+### T53 — El precio se edita cuando quieras (review)
+
+**La corrección del dueño:** «el precio siempre se puede editar; sale un mensaje de que no se puede
+solo al crear, eso no funciona así». Tenía razón y el mensaje era mío: leí el «inmutable después de
+crear (B4)» de `DATA-MODEL §4.2` como una decisión cerrada cuando era el modelo *objetivo* de la
+reescritura que aún no existe, y la regla desplegada ya dejaba a un admin cambiar el precio.
+
+**Construido:** el campo de precio de la hoja de edición es un campo, no una línea de solo lectura.
+Se escribe en **su propio documento y su propia rama de regla** (`priceCents` + `updatedAt`, y nada
+más), y lo puede cambiar **quien puede editar el deseo** — su dueño o su autor, no un admin (T49).
+La rama de admin se queda: sigue sirviendo para corregir un precio en un regalo que ya tiene gente
+dentro.
+
+**La sutileza, en `priceEdit` (`src/lib/money.ts`) con tests:** un campo **vacío** significa dos
+cosas distintas según quién mira. Si el valor llegó relleno, vaciarlo es «sin precio». En la lista
+propia el destinatario **no lee** su parte privada, así que el campo empieza vacío y vacío tiene que
+significar «no lo toques» — si no, cambiar el título borraría un precio que nadie puede ver. Es la
+misma regla que protege la ceguera, aplicada al formulario.
+
+**Verificado:** `tsc` limpio, **108 tests** (3 nuevos de `priceEdit`), build verde. **La regla no está
+desplegada** (sin `.env` ni Java aquí), así que hasta que se libere el servidor rechaza el cambio de
+precio de un autor normal: la hoja ya lo ofrece.
+
+### T54 — Colaborar por defecto (blocked: falta una decisión)
+
+**Lo que pide el dueño:** «cuando alguien reserva un deseo de otra persona puede ser en modo
+colaborativo siempre; si no lo reserva para cogerlo, otra persona puede decidir entrar para que salga
+más barato».
+
+Hoy la reserva nace **cerrada**: `openForMoreCollaborators` es `false` salvo que quien reserva marque
+«dejar una plaza libre», y `canJoin` exige ese campo. Lo que falta decidir es una sola cosa, y cambia
+el diseño:
+
+1. **¿Quien reserva puede cerrar el regalo a los demás?** Si sí, «siempre» es «abierto por defecto y
+   se puede cerrar» (dos líneas: el valor por defecto y la copia). Si no, el selector «Yo solo / Con
+   más gente» pierde la mitad de su sentido y hay que rehacer la hoja.
+2. **¿Cuenta contra `allowCollaborations` del grupo?** Lo razonable es que sí: un grupo que apagó las
+   colaboraciones no las enciende porque alguien reserve.
+
+### T55 — La vista de deudas (blocked: diseño, y necesita T26)
+
+**Lo que pide el dueño:** «lo que aporta cada uno puede ser más tarde, porque alguien lo compra y pone
+el importe, entonces a las otras personas que estuvieran en colaboración les marcaría las deudas que
+tienen para cada regalo, en otra vista o pestaña».
+
+Hay una parte que **ya existe** y conviene no duplicar: cada comprador tiene su importe
+(`amountCents`) y su bandera `paid`, y la hoja del regalo ya los enseña y los deja tocar. Lo que falta
+es la vista **por persona**: «en este regalo pones 12,50 y no has pagado; en este otro, 8 y sí».
+
+Diseño mínimo, cuando toque:
+
+- Una pestaña o sección `#/g/:id/deudas` que, para el que mira, liste sus filas: regalo, su parte, si
+  está pagada, y a quién le corresponde el dinero (el que reservó). Los regalos `bought` son los que
+  importan; los `available`/`reserved` son una previsión y deben verse distintos.
+- **No** se puede calcular «cuánto debe cada uno» sin las filas por comprador, y hoy `buyers` vive
+  dentro de `private/state`, que cualquier miembro no destinatario lee entero: sumar de ahí ya se
+  puede, pero enseñar los importes de otro es justo lo que `visibilityMode: hidden` promete no hacer.
+  Por eso depende de **T26** (`wishes/{id}/buyers/{uid}`, cada uno lee su fila y el admin las todas).
+- Decisiones que necesitará: si la deuda se marca a mano («ya te lo he dado») o solo se lee de
+  `paid`; y si el que reservó puede ver lo que debe cada colaborador (hoy lo ve, y es lo que hace
+  falta para cobrar).
 
 ### T20 — Technical mode
 **Why:** the developer needs to see every group and its state to debug, without that panel being
@@ -941,3 +1007,4 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-13 | **T50: el botón de recargar ya recarga.** El dueño lo reportó sobre lo desplegado: el aviso de versión nueva sale, «Ahora no» funciona y **«Recargar» no hace nada**; a mano, dos o tres recargas y entonces sí. La causa estaba en el atajo: `updateServiceWorker(true)` del plugin recarga **solo** desde `controllerchange`, y si el evento se pierde (worker que se activó solo, pestaña nunca controlada, instalación que no llegó a `waiting`) el clic se queda sin nada que hacer; encima, con `prompt` la navegación la sirve el worker viejo, que es por lo que hacen falta varias. Ahora `applyUpdate()` (`src/lib/pwa.ts`) pide `SKIP_WAITING`, espera el relevo con **tope de 1,5 s** y **recarga siempre**; sin worker en espera recarga y ya; y a la **segunda pulsación** en la misma pestaña se lleva el worker por delante (`unregister` + borrar cachés), que es exactamente lo que el dueño hacía a mano. Contador en `sessionStorage`, botón deshabilitado con `pwa.update.working` y liberado a los 3 s si la navegación no ocurre. Verificado con un banco local de dos builds consecutivos en `localhost`: reproduce el aviso, clic real, recarga al bundle nuevo en los dos caminos; `tsc` limpio, **101 tests** (6 nuevos) y build verde. Falta el dispositivo del dueño, y ojo: el arreglo viaja en el bundle, así que la primera actualización posterior hay que hacerla todavía a mano. |
 | 2026-12-13 | **T51: el deseo entero, en una hoja.** El dueño lo dijo simple: «no permite hacer clic en un deseo para ver las notas o toda la información… el enlace que ha puesto». Era literal — `line-clamp-2` en las notas, sin categoría, el enlace metido en un `<button>` — y el destinatario no podía abrir **nada**. Ahora **la tarjeta entera es un botón** (`wishes.openLabel`) y `ReserveSheet` pasa a **`WishDetailSheet`**: una sola hoja que enseña miniatura, título completo, categoría, notas enteras (`whitespace-pre-line`) y el enlace de la tienda, y que conserva el ciclo de vida entero. Se va el botón «Lo compro yo» de la tarjeta (era una segunda puerta, etiquetada antes de leer qué era) y `common.edit` entra en el pie de la hoja. De paso, un fallo que solo se veía al poder abrir tu propia lista: el bloque de dinero salía vacío delante del destinatario; ahora va con `!blind`. `reserve.title` muere. Verificado con `react-dom/server` en cuatro configuraciones, `tsc` limpio, **101 tests** y build verde; falta el paseo con datos reales. Queda registrada **T52** (azar entre los libres + deslizar entre deseos) con las tres decisiones que necesita, sin construir nada. |
 | 2026-12-13 | **T12: la sorpresa se muda, y el dueño de la lista deja de verla.** El dueño lo cazó en producción: «he agregado un deseo en otra lista y se ha publicado». No era la interfaz — el deseo se escribía en `wishes`, la colección que el destinatario lista, y Firestore tira **la consulta entera** si un candidato no pasa la regla, así que «todos menos él» no cabe como campo. Ahora una sorpresa vive en `groups/{gid}/recipientWishes/{rid}/surprises/{id}` con su `private/state` debajo, con `match` propio: lee todo miembro salvo `rid`, escribe y edita su autor (ni un admin, T49), borra su autor o un admin. `wishDocPath`/`isSurpriseWish` son puras y con tests; `createWish` elige la ruta, las funciones de estado reciben el deseo en vez del id, y el feed abre **un bucket por cada otro miembro y nunca el propio**. La cascada de T18 borra también esos buckets. **105 tests** (5 nuevos), `tsc` y build verdes. **Las reglas no están desplegadas** y `verify:rules` no se ha corrido (sin `.env` ni Java aquí): desplegar **antes** de crear otra sorpresa, y el deseo ya publicado se borra y se vuelve a añadir (no hay script de migración a propósito). Sigue pendiente acotar la lectura al que regala en `secret_santa`, que necesita T33. |
+| 2026-12-13 | **T53: el precio se edita, y el mensaje que lo negaba era mío.** «El precio siempre se puede editar», dijo el dueño, y tenía razón: leí el «inmutable después de crear (B4)» de `DATA-MODEL §4.2` como decisión cerrada cuando era el modelo objetivo de la reescritura que aún no existe — y la regla desplegada ya dejaba a un admin cambiarlo. Ahora el campo es un campo, se escribe en su propio documento con su rama de regla (`priceCents` y nada más), y lo cambia quien puede editar el deseo (dueño o autor; la rama de admin se queda para corregir un regalo que ya tiene gente). La sutileza vive en `priceEdit` con tests: un campo vacío es «sin precio» cuando el valor llegó relleno y «no lo toques» en la lista propia, donde el destinatario no lee su parte privada y vaciarlo borraría un precio invisible. `tsc` limpio, **108 tests**, build verde; regla **sin desplegar**. Y de la misma frase quedan registradas **T54** (que una reserva nazca abierta a colaboradores, con la decisión que falta) y **T55** (la vista de deudas por persona, que depende de T26) — sin construir, con el diseño escrito. |

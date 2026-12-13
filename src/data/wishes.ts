@@ -397,6 +397,19 @@ export async function updateWishDetails(
   });
 }
 
+/** The price, on its own path: the same document the rules branch guards with a one-field whitelist. */
+export async function updateWishPrice(input: {
+  groupId: string;
+  wish: WishRef;
+  priceCents: number | null;
+}): Promise<void> {
+  const firestore = requireDb();
+  await updateDoc(stateRef(firestore, input.groupId, input.wish), {
+    priceCents: input.priceCents,
+    updatedAt: serverTimestamp(),
+  });
+}
+
 export async function deleteWish(groupId: string, wish: WishRef): Promise<void> {
   const firestore = requireDb();
   // One batch, so a failure cannot leave half a wish behind: the old code ignored a failed

@@ -163,8 +163,8 @@ export const en = {
   'wishForm.deleteUndo': 'The list item and its buyer space go together.',
   'wishForm.deleteYes': 'Yes, delete it',
   'wishForm.deleteNo': 'Keep it',
-  'wishForm.priceFixed': 'The price is fixed when the wish is created: this form edits the details.',
-  'wishForm.priceBlind': 'Your own list never shows prices, so there is none to edit here.',
+  'wishForm.priceEditable': 'You can change it whenever; empty means “no price”.',
+  'wishForm.priceUnknown': 'Your list does not show the price. Type one only if you want to change it.',
   'wishForm.edited': 'Wish updated.',
   'wishForm.deleted': 'Wish deleted.',
 

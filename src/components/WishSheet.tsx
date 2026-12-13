@@ -3,9 +3,9 @@ import { useI18n } from '../i18n';
 import { Sheet, inputClass } from './Sheet';
 import type { GroupSettings } from '../lib/settings';
 import type { Member } from '../data/groups';
-import { createWish, deleteWish, updateWishDetails } from '../data/wishes';
+import { createWish, deleteWish, updateWishDetails, updateWishPrice } from '../data/wishes';
 import { fetchMetadata, storeSearchLinks } from '../lib/metadata';
-import { formatMoney, parsePriceToCents } from '../lib/money';
+import { parsePriceToCents, priceEdit } from '../lib/money';
 import { canDeleteWish } from '../lib/wishes';
 import type { ViewerRole, Wish } from '../lib/wishes';
 
@@ -48,7 +48,7 @@ export function WishSheet({
   onSaved?: () => void;
   onDeleted?: () => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   // Initialised from the props, not from an effect: the sheet is remounted per wish by its `key`
   // in `WishesTab`, so a live snapshot can never wipe what somebody is typing.
   const [recipientUid, setRecipientUid] = useState(wish?.recipientUid ?? viewerUid);
@@ -70,7 +70,6 @@ export function WishSheet({
   const canGiftOthers = settings.wishlistMode !== 'strict_list';
   const canDelete = wish !== null && canDeleteWish(wish, viewerUid, role).ok;
   const money = settings.enableMoneyTracking;
-  const priceCents = wish?.state?.priceCents ?? null;
   /** Nobody has money on it yet, so deleting one breaks no split and the confirm may say so. */
   const deletionIsQuiet = !wish?.state || wish.state.status === 'available';
   const searchLinks = storeSearchLinks(title);
@@ -114,7 +113,8 @@ export function WishSheet({
     setBusy(true);
     try {
       if (wish) {
-        // Exactly the rule's field whitelist: neither the price nor the recipient is here.
+        // The face first (its own field whitelist, no price and no recipient), then the price on
+        // its own document: two writes because they are two rules, not one.
         await updateWishDetails(groupId, wish, {
           title: title.trim(),
           description: description.trim() || null,
@@ -123,6 +123,8 @@ export function WishSheet({
           imageUrl,
           storeName,
         });
+        const edit = priceEdit({ typed: price, visible: wish.state !== null });
+        if (edit.write) await updateWishPrice({ groupId, wish, priceCents: edit.cents });
       } else {
         await createWish(groupId, {
           title,
@@ -289,20 +291,19 @@ export function WishSheet({
           </div>
 
           {money && editing ? (
-            <div className="rounded-xl bg-neutral px-3 py-2">
-              <p className="text-sm font-semibold">{t('wishForm.price')}</p>
-              {wish?.state ? (
-                <>
-                  <p className="numeric mt-1 text-sm">
-                    {priceCents === null ? t('wishes.noPrice') : formatMoney(priceCents, locale)}
-                  </p>
-                  <p className="mt-1 text-xs text-muted">{t('wishForm.priceFixed')}</p>
-                </>
-              ) : (
-                // The recipient of a wish never receives its buyer space, price included.
-                <p className="mt-1 text-xs text-muted">{t('wishForm.priceBlind')}</p>
-              )}
-            </div>
+            <label className="block text-sm font-semibold">
+              {t('wishForm.price')}
+              <input
+                value={price}
+                onChange={(event) => setPrice(event.target.value)}
+                inputMode="decimal"
+                placeholder="39,90"
+                className={`numeric mt-1 ${inputClass}`}
+              />
+              <span className="mt-1 block text-xs font-normal text-muted">
+                {wish?.state ? t('wishForm.priceEditable') : t('wishForm.priceUnknown')}
+              </span>
+            </label>
           ) : null}
 
           <label className="block text-sm font-semibold">

@@ -167,10 +167,12 @@ a punto de comprar.
 - **Campos**: título, notas, categoría, enlace, imagen y tienda — exactamente la whitelist de la
   regla. El destinatario se **muestra, no se elige**: `recipientUid` no está en esa whitelist, así
   que mover un deseo a otra lista es crear otro.
-- **Precio: no se edita.** Vive en `private/state`, de él salen todas las cuotas y B4 lo dejó fijo
-  al crear (`docs/DATA-MODEL.md §4.2`). La hoja lo enseña en solo lectura (`wishForm.priceFixed`);
-  en la **lista propia** ni eso, porque el destinatario es ciego a su parte privada y no hay valor
-  que enseñar (`wishForm.priceBlind`).
+- **Precio: se puede editar cuando quieras** (decisión del dueño, 2026-12-13: «el precio siempre se
+  puede editar»), y lo cambia quien puede editar el deseo — su dueño o su autor, no un admin (T49).
+  Vive en `private/state` y se escribe con su propia rama de regla (`priceCents` y nada más). Un
+  campo vacío significa «sin precio» cuando el valor llegó relleno, y «no lo toques» en la **lista
+  propia**, donde el destinatario es ciego a su parte privada y el campo no puede venir relleno
+  (`priceEdit`, `src/lib/money.ts`).
 - **Borrar**: el destinatario de la lista o un admin — **nunca el autor de una sorpresa**: el deseo
   vive en la lista de otra persona y quitarlo es decisión de su dueña. La confirmación nombra el
   deseo y avisa cuando ya hay alguien dentro, porque la reserva se va con él.

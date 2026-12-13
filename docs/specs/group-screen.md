@@ -103,8 +103,10 @@ so the only honest thing a tap can do is show the whole item. It holds no links 
 **Editing an existing item** (`WishSheet.tsx` with `wish` set, opened from the pencil or from the
 detail sheet's `common.edit`) is the same form that creates one, with two differences the server
 dictates: the recipient is shown, not chosen (`recipientUid` is outside the rule's field whitelist),
-and the price is read-only — `wishForm.priceFixed` with the stored value, or `wishForm.priceBlind`
-on the viewer's own list, whose buyer space is never read. `wishForm.delete` turns the footer into
+and the price is **editable at any time** (owner's decision, 2026-12-13; it used to be fixed at
+creation, and the form said so — that was wrong). An empty field means "no price" when the value
+arrived prefilled, and "leave it alone" on the viewer's own list, whose buyer space is never read
+(`priceEdit` in `src/lib/money.ts`). `wishForm.delete` turns the footer into
 `wishForm.deleteYes` / `wishForm.deleteNo`, and it is only offered where `canDeleteWish` agrees:
 the list owner, or an admin — not the author of a surprise.
 
@@ -426,8 +428,8 @@ compile; placeholders are `{name}`-style and are interpolated by the provider.
 | `wishForm.deleteUndo` | The list item and its buyer space go together. | Se borran el deseo y su parte privada a la vez. |
 | `wishForm.deleteYes` | Yes, delete it | Sí, borrarlo |
 | `wishForm.deleteNo` | Keep it | Dejarlo |
-| `wishForm.priceFixed` | The price is fixed when the wish is created: this form edits the details. | El precio se fija al crear el deseo: aquí se editan los datos. |
-| `wishForm.priceBlind` | Your own list never shows prices, so there is none to edit here. | Tu propia lista no muestra precios, así que aquí no hay ninguno que editar. |
+| `wishForm.priceEditable` | You can change it whenever; empty means “no price”. | Se puede cambiar cuando quieras; vacío significa «sin precio». |
+| `wishForm.priceUnknown` | Your list does not show the price. Type one only if you want to change it. | Tu lista no muestra el precio. Escribe uno solo si quieres cambiarlo. |
 | `wishForm.edited` | Wish updated. | Deseo actualizado. |
 | `wishForm.deleted` | Wish deleted. | Deseo borrado. |
 | `reveal.title` | Dealing the cards… | Repartiendo las tarjetas… |
