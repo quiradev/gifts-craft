@@ -79,6 +79,57 @@ service cloud.firestore {
       return groupData(gid).get('settings', {}).get(key, fallback);
     }
 
+    // ── settings shape ────────────────────────────────────────────────────────
+    // The settings object feeds almost every other rule in this file, and nothing checked its
+    // contents: a preset name nobody knows, or a string where cents belong, flowed into each
+    // branch and its fallback turned it into a permissive default. Known fields are validated
+    // when present; unknown keys stay allowed on purpose, so a later client field does not need a
+    // rules release to be savable, and absent fields keep the client's defaults.
+    function settingsValid() {
+      let s = request.resource.data.get('settings', {});
+      return s.get('mode', 'custom') in ['secret_santa', 'all_to_all', 'custom']
+        && s.get('budgetScope', 'gift') in ['gift', 'person', 'recipient']
+        && s.get('budgetMode', 'flexible') in ['strict', 'flexible']
+        && s.get('visibilityMode', 'visual') in ['visual', 'hidden']
+        && s.get('wishlistMode', 'flexible') in ['strict_list', 'flexible', 'free_ideas']
+        && s.get('enableMoneyTracking', false) is bool
+        && s.get('allowCollaborations', false) is bool
+        && optionalCents(s.get('maxBudgetCents', null))
+        && optionalCents(s.get('minBudgetCents', null))
+        && optionalCents(s.get('maxSpendPerGiverCents', null))
+        && optionalGiftCount(s.get('maxGifts', null))
+        && optionalGiftCount(s.get('minGifts', null))
+        && optionalCollaborators(s.get('maxCollaboratorsPerGift', null));
+    }
+
+    function optionalCents(value) {
+      return value == null || (value is int && value >= 0 && value <= 100000000);
+    }
+
+    function optionalGiftCount(value) {
+      return value == null || (value is int && value >= 0 && value <= 50);
+    }
+
+    function optionalCollaborators(value) {
+      return value == null || (value is int && value >= 1 && value <= 20);
+    }
+
+    // The one budget clause Firestore can actually decide: the price of a single wish against a
+    // ceiling that is per gift (or per recipient pot). A per-giver total is an aggregate over the
+    // collection and rules cannot add documents up, so that half stays a client transaction
+    // (docs/RULES-ENGINE.md §6.4). With flexible prices the amount is a guide, so nothing is
+    // enforced there — and the optional brake (`maxSpendPerGiverCents`) is an aggregate too.
+    function priceWithinCeiling(gid, priceCents) {
+      let s = groupData(gid).get('settings', {});
+      let ceiling = s.get('maxBudgetCents', null);
+      return ceiling == null
+        || s.get('enableMoneyTracking', false) != true
+        || s.get('budgetMode', 'flexible') != 'strict'
+        || (s.get('budgetScope', 'gift') in ['gift', 'recipient']) == false
+        || priceCents == null
+        || priceCents <= ceiling;
+    }
+
     function isOwner(gid) {
       // The creator counts as such only *while inside*: the field is the historical founder, so a
       // creator who left is a stranger to this group — no read, no governance, no deletion.
@@ -187,14 +238,18 @@ service cloud.firestore {
         && request.resource.data.name.size() <= 80
         && request.resource.data.adminUids == []
         && request.resource.data.exclusions == []
-        && request.resource.data.assignments == {};
+        && request.resource.data.assignments == {}
+        // The rule matrix it is born with must be one this file understands: `settings` is read by
+        // the wish and price branches below, so a malformed one would not fail anywhere near here.
+        && settingsValid();
 
       // Owner and admins may rewrite the rule matrix, exclusions and assignments.
       allow update: if isAdmin(gid)
         && changedKeys().hasOnly([
              'settings', 'exclusions', 'assignments', 'adminUids',
              'name', 'inviteCode', 'updatedAt',
-           ]);
+           ])
+        && settingsValid();
 
       // Self-service join: the caller may add exactly themselves to memberUids and bump
       // memberCount by one. Nothing else about the group changes.
@@ -434,7 +489,10 @@ service cloud.firestore {
           && request.resource.data.status == 'available'
           && request.resource.data.buyers == []
           && request.resource.data.buyerUids == []
-          && request.resource.data.get('reservedByUid', null) == null;
+          && request.resource.data.get('reservedByUid', null) == null
+          // A gift cannot be born above the group's own ceiling (strict per-gift / per-recipient
+          // budgets only; the client refuses the same value, this is the half that holds).
+          && priceWithinCeiling(gid, request.resource.data.get('priceCents', null));
 
         // The state machine of PRODUCT-SPEC §6, and nothing else:
         //   available → reserved   the caller is the one and only first buyer
@@ -546,7 +604,9 @@ service cloud.firestore {
         allow update: if isMember(gid)
           && uid() != wishRecipient(gid, wishId)
           && isAdmin(gid)
-          && changedKeys().hasOnly(['priceCents', 'isSurprise', 'updatedAt']);
+          && changedKeys().hasOnly(['priceCents', 'isSurprise', 'updatedAt'])
+          && (!('priceCents' in changedKeys())
+              || priceWithinCeiling(gid, request.resource.data.get('priceCents', null)));
 
         // The price belongs to the list, not to an admin: whoever may edit the item may set what
         // it costs, at any time (owner's decision, 2026-12-13 — the form used to say "fixed at
@@ -556,7 +616,8 @@ service cloud.firestore {
           && (uid() == wishRecipient(gid, wishId)
               || uid() == get(wishRef(gid, wishId)).data.createdByUid)
           && changedKeys().hasOnly(['priceCents', 'updatedAt'])
-          && (request.resource.data.priceCents == null || request.resource.data.priceCents is int);
+          && (request.resource.data.priceCents == null || request.resource.data.priceCents is int)
+          && priceWithinCeiling(gid, request.resource.data.get('priceCents', null));
 
         // The same pair that may delete the public face: the recipient, or an admin. Leaving
         // it admin-only left an unreadable orphan behind every wish its owner deleted.
@@ -618,7 +679,10 @@ service cloud.firestore {
           && request.resource.data.status == 'available'
           && request.resource.data.buyers == []
           && request.resource.data.buyerUids == []
-          && request.resource.data.get('reservedByUid', null) == null;
+          && request.resource.data.get('reservedByUid', null) == null
+          // A gift cannot be born above the group's own ceiling (strict per-gift / per-recipient
+          // budgets only; the client refuses the same value, this is the half that holds).
+          && priceWithinCeiling(gid, request.resource.data.get('priceCents', null));
 
         // The state machine of PRODUCT-SPEC §6, and nothing else:
         //   available → reserved   the caller is the one and only first buyer
@@ -730,7 +794,9 @@ service cloud.firestore {
         allow update: if isMember(gid)
           && uid() != rid
           && isAdmin(gid)
-          && changedKeys().hasOnly(['priceCents', 'isSurprise', 'updatedAt']);
+          && changedKeys().hasOnly(['priceCents', 'isSurprise', 'updatedAt'])
+          && (!('priceCents' in changedKeys())
+              || priceWithinCeiling(gid, request.resource.data.get('priceCents', null)));
 
         // Same rule under the surprise path: its author sets the price. The list's owner cannot
         // even read this document, so they are not part of it.
@@ -738,7 +804,8 @@ service cloud.firestore {
           && uid() != rid
           && uid() == get(surpriseRef(gid, rid, wishId)).data.createdByUid
           && changedKeys().hasOnly(['priceCents', 'updatedAt'])
-          && (request.resource.data.priceCents == null || request.resource.data.priceCents is int);
+          && (request.resource.data.priceCents == null || request.resource.data.priceCents is int)
+          && priceWithinCeiling(gid, request.resource.data.get('priceCents', null));
 
         // The same pair that may delete the public face: the recipient, or an admin. Leaving
         // it admin-only left an unreadable orphan behind every wish its owner deleted.

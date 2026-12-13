@@ -119,6 +119,24 @@ describe('permissions', () => {
     expect(canReserve({ settings: budgeted, wish: wish(), viewerUid: 'ana', wishes: [spent] }).ok).toBe(false);
   });
 
+  it('enforces the brake even when prices are flexible', () => {
+    const capped = normalizeSettings({
+      ...DEFAULT_PRESETS.all_to_all,
+      enableMoneyTracking: true,
+      budgetScope: 'gift',
+      maxBudgetCents: 5000,
+      maxSpendPerGiverCents: 3000,
+    });
+    const spent = wish({ id: 'w0' }, {
+      status: 'reserved',
+      buyers: [{ uid: 'ana', alias: '#1', amountCents: 2500, paid: false }],
+    });
+    expect(canReserve({ settings: capped, wish: wish(), viewerUid: 'ana', wishes: [spent] })).toEqual({
+      ok: false,
+      code: 'budget_exceeded',
+    });
+  });
+
   it('lets flexible prices go over the budget and reports a negative balance', () => {
     const flexible = normalizeSettings({
       ...DEFAULT_PRESETS.all_to_all,

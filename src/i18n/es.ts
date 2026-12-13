@@ -210,6 +210,31 @@ export const es: Record<keyof typeof en, string> = {
   'settings.budget': 'Presupuesto por {scope}',
   'settings.scope.gift': 'regalo',
   'settings.scope.person': 'persona',
+  'settings.scope.recipient': 'receptor',
+  'settings.anchor': 'Qué limita el importe',
+  'settings.anchorHint':
+    'El dinero puede anclarse en tres sitios. Elige uno; la cantidad de regalos lo multiplica.',
+  'settings.anchor.giver': 'Por persona que paga',
+  'settings.anchor.giverHint': 'Cada persona gasta como máximo esto en total.',
+  'settings.anchor.recipient': 'Por persona que recibe',
+  'settings.anchor.recipientHint': 'Cada persona recibe un bote de este importe.',
+  'settings.anchor.gift': 'Por regalo',
+  'settings.anchor.giftHint': 'Ningún regalo cuesta más que esto.',
+  'settings.giftsPerGiver': 'Regalos por persona',
+  'settings.giftsPerGiverHint':
+    'El multiplicador: con 3 regalos, un tope de 5 € por regalo son 15 € de cada bolsillo.',
+  'settings.cap': 'Tope de gasto total por persona',
+  'settings.capHint':
+    'Un freno opcional sobre la regla de arriba. Bloquea siempre, aunque los precios sean flexibles.',
+  'settings.capAmount': 'Máximo total por persona',
+  'settings.simulator': 'Así queda el reparto',
+  'settings.simulator.perGift': 'Máximo por regalo: {amount}',
+  'settings.simulator.perRecipient': 'Bote por receptor: {amount}',
+  'settings.simulator.perGiver': 'Máximo por persona que compra: {amount}',
+  'settings.simulator.multiplier': '{gifts} regalo(s) por persona',
+  'settings.simulator.capped':
+    'El freno deja a cada persona en {amount}: {gifts} regalo(s) a {perGift} serían {raw}.',
+  'settings.simulator.none': 'Sin importe: las reglas dicen quién regala a quién, no cuánto.',
   'settings.giftLimits': 'Regalos por persona',
   'settings.collaborations': 'Regalos conjuntos',
   'settings.maxCollaborators': 'Compradores por regalo',
@@ -264,6 +289,7 @@ export const es: Record<keyof typeof en, string> = {
     'Nadie ve el estado de su propia lista: si te han comprado algo, no lo sabrás hasta el día.',
   'rules.budget.off': 'El dinero está desactivado: no se ven precios, cuotas ni pagos.',
   'rules.budget.none': 'Los precios se ven, pero el grupo no ha fijado presupuesto.',
+  'rules.cap': 'Cada persona que compra queda topada en {amount} en total, haga lo que haga la regla de arriba.',
   'rules.budget.flexible.range':
     'Presupuesto orientativo: {min}–{max} por {scope}. Salirse solo avisa: el exceso queda en negativo y nunca bloquea.',
   'rules.budget.flexible.max':
@@ -372,6 +398,9 @@ export const es: Record<keyof typeof en, string> = {
   'issue.too_few_members': 'Este modo necesita al menos {min} personas; hay {current}.',
   'issue.collaborators_exceed_members': 'Como mucho {max} colaborador(es) por regalo en este grupo.',
   'issue.strict_list_needs_own_wishes': 'Una lista cerrada no puede exigir además un mínimo de regalos.',
+  'issue.cap_below_minimum': 'El tope ({cap}) no da para {gifts} regalo(s) al mínimo ({needed}).',
+  'issue.cap_below_gift':
+    'El tope ({cap}) está por debajo del precio de un solo regalo ({max}): ese límite por regalo nunca se podría cumplir.',
   'issue.name_required': 'Ponte un nombre: es lo que ve el resto del grupo.',
   'issue.name_too_long': 'El nombre no puede pasar de {max} caracteres.',
   'issue.photo_invalid': 'Ese enlace de imagen no es una URL válida (tiene que empezar por http).',

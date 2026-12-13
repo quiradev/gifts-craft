@@ -9,8 +9,9 @@ export const PRESETS = {
   secret_santa: {
     mode: 'secret_santa',
     maxGifts: 1, minGifts: 1,
-    maxBudgetCents: null, minBudgetCents: null, budgetScope: 'gift',
-    budgetMode: 'flexible',
+    maxBudgetCents: null, minBudgetCents: null,
+    budgetScope: 'person',
+    budgetMode: 'flexible', maxSpendPerGiverCents: null,
     enableMoneyTracking: true,
     allowCollaborations: false, maxCollaboratorsPerGift: 1,
     visibilityMode: 'hidden',
@@ -19,8 +20,9 @@ export const PRESETS = {
   all_to_all: {
     mode: 'all_to_all',
     maxGifts: null, minGifts: null,
-    maxBudgetCents: null, minBudgetCents: null, budgetScope: 'gift',
-    budgetMode: 'flexible',
+    maxBudgetCents: null, minBudgetCents: null,
+    budgetScope: 'gift',
+    budgetMode: 'flexible', maxSpendPerGiverCents: null,
     enableMoneyTracking: true,
     allowCollaborations: true, maxCollaboratorsPerGift: null,
     visibilityMode: 'visual',
@@ -29,8 +31,9 @@ export const PRESETS = {
   custom: {
     mode: 'custom',
     maxGifts: null, minGifts: null,
-    maxBudgetCents: null, minBudgetCents: null, budgetScope: 'gift',
-    budgetMode: 'flexible',
+    maxBudgetCents: null, minBudgetCents: null,
+    budgetScope: 'gift',
+    budgetMode: 'flexible', maxSpendPerGiverCents: null,
     enableMoneyTracking: false,
     allowCollaborations: true, maxCollaboratorsPerGift: 2,
     visibilityMode: 'visual',
@@ -41,6 +44,42 @@ export const PRESETS = {
 
 `maxCollaboratorsPerGift: null` = ilimitado. `enabled: false` en cualquier regla
 opcional = `null`.
+
+## 1.1 Las tres anclas y el multiplicador
+
+El importe (`maxBudgetCents`) no significa nada sin decir **a qué se ancla**, y el número
+de regalos lo multiplica. Son tres anclas posibles, y ninguna equivale a otra en cuanto
+hay más de un regalo por persona:
+
+| Ancla (`budgetScope`) | Qué fija el importe | Plantilla donde nace | Ejemplo |
+|---|---|---|---|
+| `person` (pagador) | lo que gasta **cada persona que compra**, en total | Amigo invisible | 15 € por persona → un regalo de 15 € |
+| `recipient` | lo que recibe **cada persona homenajeada** (el bote) | Cumpleaños, homenaje | bote de 60 € entre 6 = 10 € por persona |
+| `gift` | lo que cuesta **cada regalo** | Reyes, todos-a-todos | 5 € por regalo |
+
+El tercer factor es la cantidad: `maxGifts` es **cuántos regalos compra cada persona**, y
+por eso se edita junto al ancla y no en otra pantalla. Con `gift` y 3 regalos, un tope de
+5 € son **15 € de cada bolsillo**; la interfaz lo dice con `estimateBudget()` mientras se
+escribe (`src/lib/settings.ts`), no después de guardar.
+
+```js
+estimateBudget(settings)
+// { scope, giftsPerGiver, perGiftCents, perRecipientCents, perGiverCents,
+//   capCents, effectivePerGiverCents, capped }
+```
+
+- `gift` → `perGift = maxBudgetCents ?? minBudgetCents`, `perGiver = perGift × regalos`.
+- `recipient` → `perRecipient = importe`, `perGiver = importe × regalos`.
+- `person` → `perGiver = importe`, `perGift = floor(importe / regalos)`.
+
+**El freno (`maxSpendPerGiverCents`)** es un cuarto número, opcional, y no compite con el
+ancla: es un techo de gasto total por persona que se aplica *encima* de la regla
+principal. Solo tiene sentido con el ancla en `gift` o `recipient`; con `person` repetiría
+la regla y se normaliza a `null`. A diferencia del importe flexible, **el freno bloquea
+siempre** (es un tope que el grupo enciende a propósito). Dos combinaciones imposibles se
+avisan en la pantalla y se quedan en aviso rojo, no guardadas como si fuesen válidas:
+`cap_below_minimum` (el freno no da para los regalos mínimos) y `cap_below_gift` (el freno
+está por debajo del precio de un solo regalo).
 
 ## 2. Normalización de settings
 
@@ -337,6 +376,23 @@ export function validateCustomSplit(totalCents, amounts) {
   personalizados ya marcados como `paid: true` no se tocan.
 - `paid` se escribe desde `wishes/{id}/private/state` en transacción; solo el propio
   participante o un admin.
+
+### 6.4 Qué decide el servidor y qué no
+
+`firestore.rules` comprueba lo que cabe en un documento:
+
+- la **forma** del mapa `settings` (`settingsValid()`): los enums (`mode`, las tres anclas,
+  `budgetMode`, `visibilityMode`, `wishlistMode`), los booleanos, los enteros de céntimos y
+  los límites de regalos y colaboradores. Un valor que el cliente no conoce no se guarda;
+- el **techo de un solo deseo** (`priceWithinCeiling()`): con `budgetMode: 'strict'` y
+  ancla `gift` o `recipient`, un deseo no puede nacer ni repreciarse por encima de
+  `maxBudgetCents`. Con precios flexibles el importe es una guía y no se aplica.
+
+Lo que no puede decidir: **el total por pagador** (ancla `person` y el freno
+`maxSpendPerGiverCents`), porque es una suma sobre la colección de deseos y las reglas no
+suman documentos. Esa mitad vive en las transacciones de cliente (`projectBudget`,
+`canReserve`) y es una garantía blanda, igual que el resto de agregados
+(DATA-MODEL §5).
 
 ## 7. Máquina de estados
 

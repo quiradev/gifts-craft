@@ -207,6 +207,31 @@ export const en = {
   'settings.budget': 'Budget per {scope}',
   'settings.scope.gift': 'gift',
   'settings.scope.person': 'person',
+  'settings.scope.recipient': 'recipient',
+  'settings.anchor': 'What the amount limits',
+  'settings.anchorHint':
+    'The money can be anchored in three places. Pick one; the gift count multiplies it.',
+  'settings.anchor.giver': 'Per person paying',
+  'settings.anchor.giverHint': 'Each giver spends up to this in total.',
+  'settings.anchor.recipient': 'Per person receiving',
+  'settings.anchor.recipientHint': 'Each person gets a pot of this much.',
+  'settings.anchor.gift': 'Per gift',
+  'settings.anchor.giftHint': 'No single present costs more than this.',
+  'settings.giftsPerGiver': 'Gifts per person',
+  'settings.giftsPerGiverHint':
+    'The multiplier: with 3 gifts, a 5 € per-gift limit is 15 € out of each pocket.',
+  'settings.cap': 'Cap the total per giver',
+  'settings.capHint':
+    'An optional brake on top of the rule above. It always blocks, even with flexible prices.',
+  'settings.capAmount': 'Max total per giver',
+  'settings.simulator': 'How the split works',
+  'settings.simulator.perGift': 'Most per gift: {amount}',
+  'settings.simulator.perRecipient': 'Pot per recipient: {amount}',
+  'settings.simulator.perGiver': 'Most per giver: {amount}',
+  'settings.simulator.multiplier': '{gifts} gift(s) per giver',
+  'settings.simulator.capped':
+    'The cap holds each giver at {amount}: {gifts} gift(s) at {perGift} would be {raw}.',
+  'settings.simulator.none': 'No amount set: the rules say who gives to whom, not how much.',
   'settings.giftLimits': 'Gifts per person',
   'settings.collaborations': 'Gift pooling',
   'settings.maxCollaborators': 'Buyers per gift',
@@ -261,6 +286,7 @@ export const en = {
     'Nobody can see the state of their own list: if someone has bought you something, you will not know until the day.',
   'rules.budget.off': 'Money is off: no prices, no shares, no paid check.',
   'rules.budget.none': 'Prices are visible, but the group has not set a budget.',
+  'rules.cap': 'Every giver is held to {amount} in total, whatever the rule above allows.',
   'rules.budget.flexible.range':
     'Guide budget: {min}–{max} per {scope}. Going outside it only warns: the excess shows as a negative balance and never blocks.',
   'rules.budget.flexible.max':
@@ -369,6 +395,10 @@ export const en = {
   'issue.too_few_members': 'This mode needs at least {min} people; there are {current}.',
   'issue.collaborators_exceed_members': 'At most {max} collaborator(s) per gift in this group.',
   'issue.strict_list_needs_own_wishes': 'A closed list cannot also demand a minimum number of gifts.',
+  'issue.cap_below_minimum':
+    'The cap ({cap}) cannot hold {gifts} gift(s) at the minimum ({needed}).',
+  'issue.cap_below_gift':
+    'The cap ({cap}) is below the price of a single gift ({max}): that per-gift limit could never be met.',
   'issue.name_required': 'Give yourself a name: it is what the rest of the group sees.',
   'issue.name_too_long': 'The name cannot be longer than {max} characters.',
   'issue.photo_invalid': 'That image link is not a valid URL (it has to start with http).',

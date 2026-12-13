@@ -57,14 +57,15 @@ ambigüedad (`0/O`, `1/I` excluidos).
   name: string,
   inviteCode: string,
   ownerUid: string,
-  settings: {                       // ver RULES-ENGINE.md §2
+  settings: {                       // ver RULES-ENGINE.md §1.1–§2
     mode: 'secret_santa' | 'all_to_all' | 'custom',
-    maxGifts: number | null,
+    maxGifts: number | null,        // cuántos regalos compra cada persona (multiplicador)
     minGifts: number | null,
-    maxBudgetCents: number | null,
+    maxBudgetCents: number | null,  // el importe, anclado según budgetScope
     minBudgetCents: number | null,
-    budgetScope: 'gift' | 'person',
+    budgetScope: 'gift' | 'person' | 'recipient',
     budgetMode: 'flexible' | 'strict',
+    maxSpendPerGiverCents: number | null, // freno por pagador; null con ancla 'person'
     enableMoneyTracking: boolean,
     allowCollaborations: boolean,
     maxCollaboratorsPerGift: number | null,

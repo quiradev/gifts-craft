@@ -4,6 +4,7 @@ import { Sheet, inputClass } from './Sheet';
 import type { Wish } from '../lib/wishes';
 import { canEditWish, canRelease, effectiveStatus, isRecipientBlind, projectBudget } from '../lib/wishes';
 import { formatMoney, splitEvenly } from '../lib/money';
+import { SCOPE_KEY } from '../lib/rulesSummary';
 import { confirmBought, joinWish, releaseWish, reserveWish, setBuyerPaid } from '../data/wishes';
 import type { GroupSettings } from '../lib/settings';
 
@@ -320,35 +321,46 @@ export function WishDetailSheet({
             ) : null}
             {projection ? (
               <div className="space-y-1 border-t border-border pt-2 text-xs">
-                <p className="text-muted">
-                  {t('reserve.budgetTitle', {
-                    scope: t(projection.scope === 'person' ? 'settings.scope.person' : 'settings.scope.gift'),
-                  })}
-                  : <span className="numeric">{formatMoney(projection.limitCents, locale)}</span>
-                </p>
-                {projection.scope === 'person' && projection.committedCents > 0 ? (
-                  <p className="text-muted">
-                    {t('reserve.budgetCommitted', {
-                      amount: formatMoney(projection.committedCents, locale),
-                    })}
-                  </p>
+                {projection.limitCents !== null && projection.remainingCents !== null ? (
+                  <>
+                    <p className="text-muted">
+                      {t('reserve.budgetTitle', { scope: t(SCOPE_KEY[projection.scope]) })}
+                      : <span className="numeric">{formatMoney(projection.limitCents, locale)}</span>
+                    </p>
+                    {projection.scope === 'person' && projection.committedCents > 0 ? (
+                      <p className="text-muted">
+                        {t('reserve.budgetCommitted', {
+                          amount: formatMoney(projection.committedCents, locale),
+                        })}
+                      </p>
+                    ) : null}
+                    {projection.exceeds ? (
+                      <p className={projection.strict ? 'text-danger' : 'text-warning'}>
+                        {t(projection.strict ? 'reserve.budgetBlocked' : 'reserve.budgetOver', {
+                          amount: formatMoney(Math.abs(projection.remainingCents), locale),
+                        })}
+                      </p>
+                    ) : (
+                      <p className="text-muted">
+                        {t('reserve.budgetLeft', {
+                          amount: formatMoney(projection.remainingCents, locale),
+                        })}
+                      </p>
+                    )}
+                    {projection.belowMinimum && settings.minBudgetCents !== null ? (
+                      <p className="text-muted">
+                        {t('reserve.belowMin', { amount: formatMoney(settings.minBudgetCents, locale) })}
+                      </p>
+                    ) : null}
+                  </>
                 ) : null}
-                {projection.exceeds ? (
-                  <p className={projection.strict ? 'text-danger' : 'text-warning'}>
-                    {t(projection.strict ? 'reserve.budgetBlocked' : 'reserve.budgetOver', {
-                      amount: formatMoney(Math.abs(projection.remainingCents), locale),
+                {/* The brake blocks whatever the anchor's flexibility, so it is said in the
+                    blocking tone even in flexible mode. */}
+                {projection.exceedsCap && projection.capCents !== null ? (
+                  <p className="text-danger">
+                    {t('reserve.budgetBlocked', {
+                      amount: formatMoney(projection.totalCents - projection.capCents, locale),
                     })}
-                  </p>
-                ) : (
-                  <p className="text-muted">
-                    {t('reserve.budgetLeft', {
-                      amount: formatMoney(projection.remainingCents, locale),
-                    })}
-                  </p>
-                )}
-                {projection.belowMinimum && settings.minBudgetCents !== null ? (
-                  <p className="text-muted">
-                    {t('reserve.belowMin', { amount: formatMoney(settings.minBudgetCents, locale) })}
                   </p>
                 ) : null}
               </div>

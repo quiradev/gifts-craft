@@ -1,4 +1,4 @@
-import type { GroupSettings } from './settings';
+import type { BudgetScope, GroupSettings } from './settings';
 import { isBudgetFlexible } from './settings';
 
 /**
@@ -97,14 +97,22 @@ export function committedCentsFor(buyerUid: string, wishes: Wish[]): number {
  * for another one. `remainingCents` goes negative on purpose when prices are flexible.
  */
 export type BudgetProjection = {
-  limitCents: number;
-  scope: 'gift' | 'person';
+  limitCents: number | null;
+  scope: BudgetScope;
   committedCents: number;
-  projectedCents: number;
-  remainingCents: number;
+  projectedCents: number | null;
+  remainingCents: number | null;
   exceeds: boolean;
   belowMinimum: boolean;
   strict: boolean;
+  /**
+   * The group's optional brake on the giver's total spend, and where this purchase would leave
+   * that total. The brake is a hard ceiling even in `flexible` mode: it is a "tope" the group
+   * switched on, and the anchor's guide amount is the thing `flexible` leaves unenforced.
+   */
+  capCents: number | null;
+  totalCents: number;
+  exceedsCap: boolean;
 };
 
 export function projectBudget(input: {
@@ -115,29 +123,37 @@ export function projectBudget(input: {
   priceCents: number | null;
 }): BudgetProjection | null {
   const { settings, viewerUid, wishes, shareCents, priceCents } = input;
-  if (!settings.enableMoneyTracking || settings.maxBudgetCents === null) return null;
+  if (!settings.enableMoneyTracking) return null;
+  const limit = settings.maxBudgetCents;
+  const cap = settings.maxSpendPerGiverCents;
+  // Nothing to project: neither an anchor amount nor a brake.
+  if (limit === null && cap === null) return null;
 
   const committed = committedCentsFor(viewerUid, wishes);
   const contribution =
     settings.budgetScope === 'person'
       ? (shareCents ?? priceCents ?? 0)
       : (priceCents ?? shareCents ?? 0);
-  const projected = (settings.budgetScope === 'person' ? committed : 0) + contribution;
-  const remaining = settings.maxBudgetCents - projected;
+  const projected = limit === null ? null : (settings.budgetScope === 'person' ? committed : 0) + contribution;
+  const remaining = limit === null || projected === null ? null : limit - projected;
+  const total = committed + contribution;
 
   return {
-    limitCents: settings.maxBudgetCents,
+    limitCents: limit,
     scope: settings.budgetScope,
     committedCents: committed,
     projectedCents: projected,
     remainingCents: remaining,
-    exceeds: remaining < 0,
+    exceeds: remaining !== null && remaining < 0,
     belowMinimum:
-      settings.budgetScope === 'gift' &&
+      settings.budgetScope !== 'person' &&
       settings.minBudgetCents !== null &&
       priceCents !== null &&
       priceCents < settings.minBudgetCents,
     strict: !isBudgetFlexible(settings),
+    capCents: cap,
+    totalCents: total,
+    exceedsCap: cap !== null && total > cap,
   };
 }
 
@@ -154,7 +170,8 @@ export function needsEveryWishState(settings: GroupSettings | null): boolean {
   if (!settings) return false;
   return (
     settings.maxGifts !== null ||
-    (settings.enableMoneyTracking && settings.maxBudgetCents !== null)
+    (settings.enableMoneyTracking &&
+      (settings.maxBudgetCents !== null || settings.maxSpendPerGiverCents !== null))
   );
 }
 
@@ -171,7 +188,10 @@ export function canReserve(input: {
   if (settings.maxGifts !== null && activeGiftsFor(viewerUid, wishes) >= settings.maxGifts) {
     return deny('gift_limit_reached');
   }
-  if (settings.enableMoneyTracking && settings.maxBudgetCents !== null) {
+  if (
+    settings.enableMoneyTracking &&
+    (settings.maxBudgetCents !== null || settings.maxSpendPerGiverCents !== null)
+  ) {
     const price = wish.state?.priceCents ?? 0;
     const projection = projectBudget({
       settings,
@@ -182,6 +202,11 @@ export function canReserve(input: {
     });
     // A flexible range only warns: the balance is allowed to go negative on purpose.
     if (projection?.exceeds && projection.strict) {
+      return deny('budget_exceeded');
+    }
+    // The brake is a ceiling whatever the anchor's flexibility: it is the rule the group
+    // switched on explicitly, not a guide.
+    if (projection?.exceedsCap) {
       return deny('budget_exceeded');
     }
   }

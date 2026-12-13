@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useI18n } from '../../i18n';
 import type { TranslationKey } from '../../i18n';
-import { normalizeSettings, validateSettings } from '../../lib/settings';
-import type { GroupSettings, GameMode } from '../../lib/settings';
+import { estimateBudget, normalizeSettings, validateSettings } from '../../lib/settings';
+import type { BudgetScope, GroupSettings, GameMode } from '../../lib/settings';
+import { formatMoney } from '../../lib/money';
 import { updateGroupName, updateGroupSettings, deleteGroupCascade } from '../../data/groupAdmin';
 import type { Group } from '../../data/groups';
 import { inputClass } from '../../components/Sheet';
@@ -14,6 +15,17 @@ const PRESET_LABEL: Record<GameMode, TranslationKey> = {
   all_to_all: 'preset.all_to_all',
   custom: 'preset.custom',
 };
+
+/**
+ * The three anchors of the money rule, in the order the spec puts them: who pays, who receives,
+ * what the present costs. The gift count next to them is the multiplier, and it is the reason the
+ * three are not interchangeable (docs/RULES-ENGINE.md §1.1).
+ */
+const ANCHORS: { scope: BudgetScope; label: TranslationKey; hint: TranslationKey }[] = [
+  { scope: 'person', label: 'settings.anchor.giver', hint: 'settings.anchor.giverHint' },
+  { scope: 'recipient', label: 'settings.anchor.recipient', hint: 'settings.anchor.recipientHint' },
+  { scope: 'gift', label: 'settings.anchor.gift', hint: 'settings.anchor.giftHint' },
+];
 
 function NumberField({
   label,
@@ -64,6 +76,50 @@ function Toggle({
         {hint ? <span className="block text-xs text-muted">{hint}</span> : null}
       </span>
     </label>
+  );
+}
+
+/**
+ * The simulator of the budget card: the anchor translated into money for one giver, with the
+ * gift count applied. It is the piece that stops "5 € per gift" from reading as "5 € out of my
+ * pocket" when the group buys three presents each.
+ */
+function BudgetPreview({ settings }: { settings: GroupSettings }) {
+  const { t, locale } = useI18n();
+  const money = (cents: number) => formatMoney(cents, locale);
+  const estimate = estimateBudget(settings);
+
+  if (estimate.perGiverCents === null) {
+    return <p className="text-xs text-muted">{t('settings.simulator.none')}</p>;
+  }
+
+  return (
+    <div className="space-y-1 text-xs">
+      <p className="numeric text-muted">{t('settings.simulator.multiplier', { gifts: estimate.giftsPerGiver })}</p>
+      {estimate.perRecipientCents !== null ? (
+        <p className="numeric">
+          {t('settings.simulator.perRecipient', { amount: money(estimate.perRecipientCents) })}
+        </p>
+      ) : null}
+      {estimate.perGiftCents !== null ? (
+        <p className="numeric">{t('settings.simulator.perGift', { amount: money(estimate.perGiftCents) })}</p>
+      ) : null}
+      <p className="numeric font-semibold">
+        {t('settings.simulator.perGiver', {
+          amount: money(estimate.effectivePerGiverCents ?? estimate.perGiverCents),
+        })}
+      </p>
+      {estimate.capped && estimate.capCents !== null ? (
+        <p className="numeric text-danger">
+          {t('settings.simulator.capped', {
+            amount: money(estimate.capCents),
+            gifts: estimate.giftsPerGiver,
+            perGift: money(estimate.perGiftCents ?? 0),
+            raw: money(estimate.perGiverCents),
+          })}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -178,85 +234,134 @@ export function SettingsTab({
           />
         </div>
 
-        <section className="rounded-2xl border border-border bg-surface p-4">
+        <section className="space-y-4 rounded-2xl border border-border bg-surface p-4">
           <p className="text-sm font-semibold">{t('settings.rulesPreview')}</p>
-          <div className="mt-3">
-            <RulesSummary settings={settings} />
+          <RulesSummary settings={settings} />
+
+          <div className="space-y-3 border-t border-border pt-4">
+            {settings.enableMoneyTracking ? (
+              <>
+                <div>
+                  <p className="text-sm font-semibold">{t('settings.anchor')}</p>
+                  <p className="mt-1 text-xs text-muted">{t('settings.anchorHint')}</p>
+                </div>
+
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {ANCHORS.map((anchor) => (
+                    <button
+                      key={anchor.scope}
+                      type="button"
+                      aria-pressed={settings.budgetScope === anchor.scope}
+                      onClick={() => patch({ budgetScope: anchor.scope })}
+                      className={`touch-target rounded-xl border p-3 text-left ${
+                        settings.budgetScope === anchor.scope
+                          ? 'border-primary bg-primary-soft'
+                          : 'border-border text-muted'
+                      }`}
+                    >
+                      <span className="block text-sm font-semibold text-foreground">{t(anchor.label)}</span>
+                      <span className="mt-1 block text-xs text-muted">{t(anchor.hint)}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <NumberField
+                    label={t('settings.min')}
+                    value={settings.minBudgetCents === null ? null : settings.minBudgetCents / 100}
+                    onChange={(value) => patch({ minBudgetCents: value === null ? null : Math.round(value * 100) })}
+                  />
+                  <NumberField
+                    label={t('settings.max')}
+                    value={settings.maxBudgetCents === null ? null : settings.maxBudgetCents / 100}
+                    onChange={(value) => patch({ maxBudgetCents: value === null ? null : Math.round(value * 100) })}
+                  />
+                </div>
+              </>
+            ) : null}
+
+            {/* The multiplier, next to the anchor on purpose: it is what turns a per-gift limit
+                into a per-pocket one. Editable with money off too — it is a gift rule. */}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <NumberField
+                label={t('settings.giftsPerGiver')}
+                value={settings.maxGifts}
+                onChange={(value) => patch({ maxGifts: value })}
+              />
+              <p className="self-end text-xs text-muted">{t('settings.giftsPerGiverHint')}</p>
+            </div>
+            <NumberField label={t('settings.min')} value={settings.minGifts} onChange={(value) => patch({ minGifts: value })} />
+
+            {settings.enableMoneyTracking ? (
+              <>
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold">{t('settings.budgetMode')}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {(['flexible', 'strict'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={settings.budgetMode === mode}
+                        onClick={() => patch({ budgetMode: mode })}
+                        className={`touch-target rounded-full px-4 text-sm font-semibold ${
+                          settings.budgetMode === mode ? 'bg-secondary text-neutral' : 'border border-border text-muted'
+                        }`}
+                      >
+                        {t(mode === 'flexible' ? 'settings.budgetMode.flexible' : 'settings.budgetMode.strict')}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted">{t('settings.budgetModeHint')}</p>
+                </div>
+
+                {/* The brake belongs to the anchor, not to a fourth competing limit: with the
+                    anchor on the giver's total it would only repeat it, so it is not offered there. */}
+                {settings.budgetScope === 'person' ? null : (
+                  <>
+                    <Toggle
+                      label={t('settings.cap')}
+                      hint={t('settings.capHint')}
+                      checked={settings.maxSpendPerGiverCents !== null}
+                      onChange={(checked) =>
+                        patch({
+                          maxSpendPerGiverCents: checked
+                            ? Math.max(settings.maxBudgetCents ?? 0, 1000)
+                            : null,
+                        })
+                      }
+                    />
+                    {settings.maxSpendPerGiverCents !== null ? (
+                      <NumberField
+                        label={t('settings.capAmount')}
+                        value={settings.maxSpendPerGiverCents / 100}
+                        allowEmpty={false}
+                        onChange={(value) =>
+                          patch({ maxSpendPerGiverCents: value === null ? null : Math.round(value * 100) })
+                        }
+                      />
+                    ) : null}
+                  </>
+                )}
+
+                <div className="rounded-xl bg-neutral p-3">
+                  <p className="text-sm font-semibold">{t('settings.simulator')}</p>
+                  <div className="mt-2">
+                    <BudgetPreview settings={settings} />
+                  </div>
+                </div>
+              </>
+            ) : null}
           </div>
         </section>
 
-        {settings.enableMoneyTracking ? (
-          <div className="space-y-3 rounded-2xl border border-border bg-surface p-4">
-            <p className="text-sm font-semibold">
-              {t('settings.budget', {
-                scope: t(settings.budgetScope === 'person' ? 'settings.scope.person' : 'settings.scope.gift'),
-              })}
-            </p>
-            <p className="text-xs text-muted">
-              {t('settings.budgetHint', {
-                scope: t(settings.budgetScope === 'person' ? 'settings.scope.person' : 'settings.scope.gift'),
-              })}
-            </p>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <NumberField
-                label={t('settings.min')}
-                value={settings.minBudgetCents === null ? null : settings.minBudgetCents / 100}
-                onChange={(value) => patch({ minBudgetCents: value === null ? null : Math.round(value * 100) })}
-              />
-              <NumberField
-                label={t('settings.max')}
-                value={settings.maxBudgetCents === null ? null : settings.maxBudgetCents / 100}
-                onChange={(value) => patch({ maxBudgetCents: value === null ? null : Math.round(value * 100) })}
-              />
-              <label className="block text-xs font-semibold text-muted">
-                {t('settings.scope.gift')} / {t('settings.scope.person')}
-                <select
-                  value={settings.budgetScope}
-                  onChange={(event) => patch({ budgetScope: event.target.value as GroupSettings['budgetScope'] })}
-                  className={`mt-1 py-2 ${inputClass}`}
-                >
-                  <option value="gift">{t('settings.scope.gift')}</option>
-                  <option value="person">{t('settings.scope.person')}</option>
-                </select>
-              </label>
-            </div>
-
-            <div className="space-y-2">
-              <p className="text-sm font-semibold">{t('settings.budgetMode')}</p>
-              <div className="flex flex-wrap gap-2">
-                {(['flexible', 'strict'] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => patch({ budgetMode: mode })}
-                    className={`touch-target rounded-full px-4 text-sm font-semibold ${
-                      settings.budgetMode === mode ? 'bg-secondary text-neutral' : 'border border-border text-muted'
-                    }`}
-                  >
-                    {t(mode === 'flexible' ? 'settings.budgetMode.flexible' : 'settings.budgetMode.strict')}
-                  </button>
-                ))}
-              </div>
-              <p className="text-xs text-muted">{t('settings.budgetModeHint')}</p>
-            </div>
-          </div>
-        ) : null}
-
         <div className="space-y-3 rounded-2xl border border-border bg-surface p-4">
-          <p className="text-sm font-semibold">{t('settings.giftLimits')}</p>
-          <p className="text-xs text-muted">{t('settings.giftLimitsHint')}</p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <NumberField label={t('settings.min')} value={settings.minGifts} onChange={(value) => patch({ minGifts: value })} />
-            <NumberField label={t('settings.max')} value={settings.maxGifts} onChange={(value) => patch({ maxGifts: value })} />
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <NumberField
-              label={t('settings.maxCollaborators')}
-              value={settings.maxCollaboratorsPerGift}
-              onChange={(value) => patch({ maxCollaboratorsPerGift: value })}
-            />
-            <p className="self-end text-xs text-muted">{t('settings.maxCollaboratorsHint')}</p>
-          </div>
+          <p className="text-sm font-semibold">{t('settings.collaborations')}</p>
+          <p className="text-xs text-muted">{t('settings.maxCollaboratorsHint')}</p>
+          <NumberField
+            label={t('settings.maxCollaborators')}
+            value={settings.maxCollaboratorsPerGift}
+            onChange={(value) => patch({ maxCollaboratorsPerGift: value })}
+          />
         </div>
 
         <div className="space-y-3 rounded-2xl border border-border bg-surface p-4">

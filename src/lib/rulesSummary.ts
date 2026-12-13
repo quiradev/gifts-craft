@@ -1,5 +1,15 @@
 import type { TranslationKey } from '../i18n';
-import type { GroupSettings } from './settings';
+import type { BudgetScope, GroupSettings } from './settings';
+
+/**
+ * The anchor's name, in the catalogue. One map so the rules summary, the settings form and the
+ * reservation sheet cannot label the same setting three different ways.
+ */
+export const SCOPE_KEY: Record<BudgetScope, TranslationKey> = {
+  gift: 'settings.scope.gift',
+  person: 'settings.scope.person',
+  recipient: 'settings.scope.recipient',
+};
 
 /**
  * The group rules in plain language, built from settings only.
@@ -33,6 +43,7 @@ const SIGNATURE_FIELDS: (keyof GroupSettings)[] = [
   'minBudgetCents',
   'budgetScope',
   'budgetMode',
+  'maxSpendPerGiverCents',
   'enableMoneyTracking',
   'allowCollaborations',
   'maxCollaboratorsPerGift',
@@ -65,7 +76,7 @@ function budgetLine(
   if (min === null && max === null) return { text: t('rules.budget.none'), tone: 'highlight' };
 
   const mode = settings.budgetMode === 'strict' ? 'strict' : 'flexible';
-  const scope = t(settings.budgetScope === 'person' ? 'settings.scope.person' : 'settings.scope.gift');
+  const scope = t(SCOPE_KEY[settings.budgetScope]);
   const suffix = min !== null && max !== null ? 'range' : max !== null ? 'max' : 'min';
   const vars: Record<string, string | number> = { scope };
   if (min !== null) vars.min = formatCents(min);
@@ -107,6 +118,14 @@ export function summarizeRules(
       : [{ text: t('rules.participation.free'), tone: 'normal' as RuleTone }]),
     { text: t('rules.blind'), tone: 'normal' },
     budgetLine(settings, t, formatCents),
+    ...(settings.enableMoneyTracking && settings.maxSpendPerGiverCents !== null
+      ? [
+          {
+            text: t('rules.cap', { amount: formatCents(settings.maxSpendPerGiverCents) }),
+            tone: 'highlight' as RuleTone,
+          },
+        ]
+      : []),
     collaborationLine(settings, t),
   ];
 

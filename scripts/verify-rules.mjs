@@ -1337,6 +1337,97 @@ async function main() {
       updatedAt: serverTimestamp(),
     }), { allow: true });
 
+  // ── the anchor and the brake: the shape the rules accept ────────────────────
+  // Settings drive the wish and price branches below, so a malformed map used to fall through
+  // to a permissive default instead of failing at the write. Known fields are pinned here, and
+  // the anchor is one of the three the client knows.
+  const settingsWith = (changes) => ({
+    settings: {
+      mode: 'custom',
+      maxGifts: null,
+      minGifts: null,
+      maxBudgetCents: 8000,
+      minBudgetCents: null,
+      budgetScope: 'gift',
+      budgetMode: 'strict',
+      maxSpendPerGiverCents: null,
+      enableMoneyTracking: true,
+      allowCollaborations: true,
+      maxCollaboratorsPerGift: 3,
+      visibilityMode: 'hidden',
+      wishlistMode: 'flexible',
+      ...changes,
+    },
+    updatedAt: serverTimestamp(),
+  });
+
+  await signInAs(member);
+  await check('admin CAN anchor the money on the recipient and keep a brake', () =>
+    updateDoc(groupRef, settingsWith({ budgetScope: 'recipient', maxSpendPerGiverCents: 12000 })),
+    { allow: true });
+
+  // Negative cases next to the positive one: a later widening of the shape fails here.
+  await check('admin CANNOT store an anchor nobody knows', () =>
+    updateDoc(groupRef, settingsWith({ budgetScope: 'per-donor' })), { allow: false });
+  await check('admin CANNOT store a negative amount', () =>
+    updateDoc(groupRef, settingsWith({ maxBudgetCents: -1 })), { allow: false });
+  await check('admin CANNOT store a gift count the app refuses', () =>
+    updateDoc(groupRef, settingsWith({ maxGifts: 99 })), { allow: false });
+  await check('admin CANNOT store a brake that is not a number', () =>
+    updateDoc(groupRef, settingsWith({ maxSpendPerGiverCents: '12' })), { allow: false });
+
+  // Back to the per-gift anchor, strictly, for the ceiling cases below.
+  await check('admin CAN pin the money to the price of one gift', () =>
+    updateDoc(groupRef, settingsWith({})), { allow: true });
+
+  // ── a single gift cannot be priced above the ceiling ────────────────────────
+  await signInAs(owner);
+  await check('a list owner CANNOT price their wish above the per-gift ceiling', () =>
+    updateDoc(stateRef, { priceCents: 8001, updatedAt: serverTimestamp() }), { allow: false });
+  await check('a list owner CAN price it exactly at the ceiling', () =>
+    updateDoc(stateRef, { priceCents: 8000, updatedAt: serverTimestamp() }), { allow: true });
+
+  const cappedWishId = 'over-ceiling-attempt';
+  let cappedSeeded = false;
+  try {
+    cappedSeeded = await seedRaw(`groups/${groupRef.id}/wishes/${cappedWishId}`, {
+      recipientUid: owner.uid,
+      createdByUid: owner.uid,
+      audience: 'group',
+      title: 'Cara cara',
+      description: null,
+      category: null,
+      url: null,
+      imageUrl: null,
+      storeName: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+  } catch (error) {
+    console.log(`skip  | seeding the over-ceiling face failed: ${error.message}`);
+  }
+  if (cappedSeeded) {
+    // A member who is not the recipient: the recipient of a wish that already exists cannot seed
+    // its buyer space at all (T12's asymmetry), which would make these two cases pass for the
+    // wrong reason.
+    await signInAs(member);
+    const cappedState = doc(db, 'groups', groupRef.id, 'wishes', cappedWishId, 'private', 'state');
+    await check('a wish CANNOT be born above the ceiling', () =>
+      setDoc(cappedState, { ...emptyState, priceCents: 8001, updatedAt: serverTimestamp() }), { allow: false });
+    await check('a wish CAN be born exactly at the ceiling', () =>
+      setDoc(cappedState, { ...emptyState, priceCents: 8000, updatedAt: serverTimestamp() }), { allow: true });
+  }
+
+  // Flexible prices turn the amount into a guide: the same write stops being refused.
+  await signInAs(member);
+  await check('admin CAN go back to flexible prices', () =>
+    updateDoc(groupRef, settingsWith({ budgetMode: 'flexible' })), { allow: true });
+  await signInAs(owner);
+  await check('with flexible prices the ceiling only advises', () =>
+    updateDoc(stateRef, { priceCents: 8001, updatedAt: serverTimestamp() }), { allow: true });
+
+  // Back to the admin: the next check is about the admin's (lack of) right to delete.
+  await signInAs(member);
   await check('admin CANNOT delete the group (owner only)', () => deleteDoc(groupRef), { allow: false });
 
   // ── renaming keeps the invitation card honest ──────────────────────────────

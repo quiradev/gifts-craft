@@ -59,9 +59,9 @@ Reglas de rol:
 
 | Preset | `mode` | Efecto |
 |---|---|---|
-| Amigo Invisible | `secret_santa` | Cada miembro regala a **una** persona, asignada por sorteo. `maxGifts = 1`. |
-| Reyes Conjuntos | `all_to_all` | Cualquiera regala o colabora en regalos para cualquiera. Sin asignaciones. `assignments = {}`. |
-| Personalizado | `custom` | Todas las reglas granulares libres; `assignments` solo si el admin lanza sorteo. |
+| Regalo de amigo (Amigo invisible) | `secret_santa` | Cada persona regala a una, asignada por sorteo. `maxGifts = 1`. La regla de dinero nace anclada **al pagador** (`budgetScope: 'person'`): «pon 15-20 €». |
+| Reyes conjuntos | `all_to_all` | Cualquiera regala o participa en regalos para cualquiera. Ancla **por regalo** (`budgetScope: 'gift'`): lo único justo cuando alguien compra varios. |
+| Personalizado | `custom` | Todas las reglas libres. Nace anclado **por regalo**, con la posibilidad de cambiar a receptor o pagador y de añadir el freno. |
 
 Cambiar de preset **no borra** datos: `assignments` se conserva pero deja de
 aplicarse si el modo nuevo no lo usa. Se avisa antes de cambiar.
@@ -80,12 +80,13 @@ grupos existentes.
 ```js
 settings: {
   mode: 'secret_santa' | 'all_to_all' | 'custom',
-  maxGifts: null,                  // número o null = sin límite
+  maxGifts: null,                  // cuántos regalos compra cada persona (el multiplicador)
   minGifts: null,
-  maxBudgetCents: null,            // por regalo, o por persona si budgetScope='person'
+  maxBudgetCents: null,            // el importe, anclado según budgetScope
   minBudgetCents: null,
-  budgetScope: 'gift' | 'person',
+  budgetScope: 'gift' | 'person' | 'recipient',  // por regalo / por pagador / por receptor
   budgetMode: 'flexible' | 'strict', // flexible: the range is a guide, never a block
+  maxSpendPerGiverCents: null,     // freno opcional: gasto total por persona; solo con gift/recipient
   enableMoneyTracking: false,      // activa precios, cuotas y "pagado"
   allowCollaborations: true,
   maxCollaboratorsPerGift: 1,      // 1 = individual estricto; null = ilimitado
@@ -98,8 +99,14 @@ settings: {
 
 | Si… | entonces |
 |---|---|
-| `enableMoneyTracking === false` | `maxBudgetCents`, `minBudgetCents` y las cuotas se ocultan y se ignoran; `priceCents` de los deseos se guarda pero no se muestra. |
-| `budgetMode === 'flexible'` | El rango es orientativo: pasarse avisa y deja saldo negativo, pero **nunca** bloquea; por debajo del mínimo solo se avisa. Es el valor de todos los presets, porque antes de existir este campo nada bloqueaba. |
+| `enableMoneyTracking === false` | `maxBudgetCents`, `minBudgetCents`, `maxSpendPerGiverCents` y las cuotas se ocultan y se ignoran; `priceCents` de los deseos se guarda pero no se muestra. |
+| `budgetScope === 'gift'` | El importe es el precio de **un** regalo; el gasto por persona es el importe × `maxGifts`. La pantalla lo simula mientras se escribe. |
+| `budgetScope === 'recipient'` | El importe es el **bote de una persona**; cada regalo de su lista no puede pasar de ahí en estricto. |
+| `budgetScope === 'person'` | El importe es el gasto total de quien compra; con `maxGifts = 3` el precio por regalo es el importe entre 3. `maxSpendPerGiverCents` se normaliza a `null` (repetiría la regla). |
+| `maxSpendPerGiverCents !== null` | Techo de gasto total por persona **encima** del ancla. Bloquea al reservar aunque `budgetMode` sea flexible. |
+| `maxSpendPerGiverCents < minBudgetCents × maxGifts` | Aviso rojo `cap_below_minimum`: el freno no da para los regalos mínimos que el grupo exige. |
+| `maxSpendPerGiverCents < maxBudgetCents` con ancla `gift` | Aviso rojo `cap_below_gift`: el tope está por debajo del precio de un solo regalo. |
+| `budgetMode === 'flexible'` | El rango es orientativo: pasarse avisa y deja saldo negativo, pero **nunca** bloquea; por debajo del mínimo solo se avisa. La única excepción es el freno `maxSpendPerGiverCents`, que el grupo enciende a propósito y bloquea siempre. Es el valor de todos los presets, porque antes de existir este campo nada bloqueaba. |
 | `budgetMode === 'strict'` | Superar el máximo bloquea la reserva con el importe que sobra; por debajo del mínimo solo avisa. |
 | `allowCollaborations === false` | `maxCollaboratorsPerGift` se fuerza a `1`; el botón de colaborar no se renderiza. |
 | `maxCollaboratorsPerGift === 1` | El flujo de reserva no ofrece reparto: solo "Comprar yo solo". |
