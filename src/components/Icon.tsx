@@ -35,6 +35,7 @@ export const ICONS = [
   'logout',
   'language',
   'group',
+  'person',
   'chevron_right',
 ] as const;
 

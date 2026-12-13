@@ -73,7 +73,7 @@ export function WishesTab({
             title={t('member.openMine')}
             className="touch-target grid size-9 place-items-center rounded-full border border-border text-muted hover:text-secondary"
           >
-            ☺
+            <Icon name="person" size={18} />
           </a>
         </div>
         <button
