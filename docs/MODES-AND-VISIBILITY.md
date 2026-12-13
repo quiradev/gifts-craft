@@ -409,9 +409,30 @@ verificada.
 ### 11.3 B5 · La sorpresa se muda a su ruta (T12 mínimo)
 
 **Decisión:** `groups/{gid}/recipientWishes/{rid}/surprises/{wishId}`, un solo documento
-(cara + estado), `read: isMember && uid() != rid`; escribe cualquier miembro ≠ destinatario si
-`wishlistMode != 'strict_list'`. `createWish` deja de escribir `audience` e `isSurprise`
-desaparece. La lista propia sigue en `wishes` (T25 la moverá si entra `scope: cycle`).
+(cara + estado); escribe cualquier miembro ≠ destinatario si `wishlistMode != 'strict_list'`.
+`createWish` deja de escribir `audience` e `isSurprise` desaparece. La lista propia sigue en
+`wishes` (T25 la moverá si entra `scope: cycle`).
+
+**Quién la lee — decidido por el dueño el 2026-12-13**, y sustituye al `read: isMember &&
+uid() != rid` de la primera versión, que era idéntico en todos los modos:
+
+| Modo | Regla de lectura | Quién ve la sorpresa |
+|---|---|---|
+| `all_to_all` (Regalo de Reyes) | `isMember(gid) && uid() != rid` | todo el grupo, menos el destinatario |
+| `secret_santa` / ciclo | `exists(assignments/{uid}) && rid in assignments[uid].recipientUids` | **solo quien tiene que regalarle** |
+
+**Dependencia de B1 (T33), por orden y no por imposibilidad.** El reparto vive hoy en el documento
+del grupo, así que la regla del ciclo *se puede* escribir ya como
+`groupData(gid).assignments[uid()]`; pero ese mapa es exactamente lo que B1 saca de ahí, y es la
+fuga que deja a cualquier miembro el reparto entero. Construir B5 antes que B1 significa escribir la
+regla dos veces y desplegar la primera sabiendo que se va a tirar. Orden: **B1 → B5**.
+
+**El precio de una sorpresa no necesita regla propia.** Viaja en ese mismo documento, así que si
+el documento solo lo leen los que regalan, nadie más ve el precio. Lo que no vale es dejarlo en
+una colección que el resto lee y esconderlo en la interfaz — el fallo que B3 cierra.
+
+**El destinatario no la ve ni sabe que existe:** no se le oculta un campo, es que su consulta no la
+devuelve. Nada de esto es trabajo del cliente.
 
 **Por qué**
 - Hoy `isSurprise` se calcula y se guarda, pero el deseo va a la colección que el destinatario
@@ -453,13 +474,14 @@ evita.
 | 1 | **M3** (`adminUids` fuera) | `firestore.rules`, `src/data/groups.ts`, `src/data/groupAdmin.ts`, `src/views/group/MembersTab.tsx`, `src/views/GroupView.tsx`, `scripts/verify-rules.mjs` | El cambio más pequeño, y deja la regla del grupo lista para el resto: sin él, cada paso siguiente arrastra el campo |
 | 2 | **B1** (reparto a subcolección + script) | `firestore.rules`, `src/data/groupAdmin.ts` (`saveAssignments` = batch N+1), `src/data/groups.ts` (`subscribeAssignment`), `src/views/group/DrawTab.tsx`, `src/views/GroupView.tsx`, `scripts/migrate-assignments.mjs` | Independiente de B3 y B5, y es el que hoy filtra **todo** con menos esfuerzo. Despliegue: script → reglas → sitio |
 | 3 | **B3** (`state` sin uids + `buyers/{uid}` + `ledger/{uid}`) | `firestore.rules`, `src/data/wishes.ts` (todas las transacciones), `src/lib/wishes.ts` (`visibleBuyers`, `projectBudget`, `activeGiftsFor`), `src/components/WishCard.tsx`, `src/components/ReserveSheet.tsx` | El más grande; necesita el `ledger` para no perder el presupuesto y toca las mismas funciones que B5, así que va antes |
-| 4 | **B5** (T12 mínimo) | `firestore.rules`, `src/data/wishes.ts` (`createWish` y la ruta), `src/components/AddWishSheet.tsx`, `src/views/group/WishesTab.tsx`, `src/data/groupAdmin.ts` (cascade), `src/lib/wishes.ts` (fuera `audience`/`isSurprise`) | Reutiliza el `state` y las transacciones que fija B3; si fuera antes, habría que reescribirla después |
+| 4 | **B5** (T12 mínimo) | `firestore.rules`, `src/data/wishes.ts` (`createWish` y la ruta), `src/components/WishSheet.tsx`, `src/views/group/WishesTab.tsx`, `src/data/groupAdmin.ts` (cascade), `src/lib/wishes.ts` (fuera `audience`/`isSurprise`) | Reutiliza el `state` y las transacciones que fija B3; **y desde el 2026-12-13 depende también de B1**, porque la visibilidad por reparto del ciclo se escribe con `assignments/{giverUid}` |
 | 5 | **B2 y B4** | ya en `t_e407096a` | Las guardas de estado finales son las de `DATA-MODEL.md §4.3`; si esa tarjeta se implementó contra `buyers[]`/`reservedByUid`, el paso 3 la sustituye — no al revés |
 
-**Aceptación conjunta:** `npm run verify:rules` con cuatro casos negativos nuevos —B1: un miembro
+**Aceptación conjunta:** `npm run verify:rules` con cinco casos negativos nuevos —B1: un miembro
 lee `assignments/{otroUid}`; B3: un tercero lee `buyers/{uid}` y el `state` que ve un no comprador
-no contiene ningún uid; B5: el destinatario intenta leer y listar `surprises`— y el caso positivo
-simétrico de cada uno. `tsc --noEmit` y `npm test` verdes.
+no contiene ningún uid; B5: el destinatario intenta leer y listar `surprises`; **B5 en ciclo: un
+miembro que no es el giver del destinatario intenta leer y listar `surprises` (2026-12-13)**— y el
+caso positivo simétrico de cada uno. `tsc --noEmit` y `npm test` verdes.
 
 **Lo que sigue sin garantizar el servidor:** presupuesto, límite de regalos, tope de
 colaboradores y calidad del sorteo (exclusiones, ciclo completo) siguen siendo del cliente
