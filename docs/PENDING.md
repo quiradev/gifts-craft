@@ -1,55 +1,98 @@
 # Pendiente de aplicar en tu máquina
 
 Este fichero existe para que no haya que recordar nada de memoria: **lo que está en `main` y todavía
-no está aplicado en Firebase**, en orden, con los comandos listos para pegar. Se tacha al hacerlo y
-se borra cuando esté todo.
+no está aplicado**, en orden, con los comandos listos para pegar. Se tacha al hacerlo y se borra
+cuando esté todo.
 
-Última actualización: **2026-12-13**.
+Última actualización: **2026-12-13, 21:10 UTC**.
 
-## Por qué hay algo pendiente
+## Estado de un vistazo
 
-Una parte del código escribe documentos que **solo las reglas de Firestore** pueden proteger:
-la sorpresa de una lista (`recipientWishes/{rid}/surprises`, T12) y el cambio de precio (T53). El
-sitio se despliega solo en cada push; **las reglas no**. Mientras el ruleset desplegado sea más viejo
-que el bundle, esas escrituras se rechazan con `permission-denied` y la app lo dice tal cual.
+| Qué | Estado |
+|---|---|
+| Reglas de Firestore | **Publicadas** el 2026-12-13 a las 21:04 UTC desde el árbol de `main`; el release en producción es byte a byte el `firestore.rules` del commit (sha256 `8d92cabd…`), no una copia vieja. |
+| `npm run verify:rules` | **133/133 en verde**, en la misma pasada del despliegue. Limpieza 14/14 documentos. |
+| Bundle (sitio) | **Publicado**: al subir `T57` a `main` (commit `987fba2`, 2026-12-13 21:06Z) el workflow `Deploy` lo construyó y publicó en los dos hosts. El `index-4mozR5s1.js` que sirve Pages ya contiene las tres anclas y `maxSpendPerGiverCents`. |
+| Documentación | Queda **un commit local** (`docs(pending,tasks)`) con este fichero y el registro del task; el código y las reglas que describe ya están en `origin/main`. |
+| Paseo de dos cuentas | **No hecho** por el agente (requiere tu navegador y dos sesiones). Es el único hueco que queda en la interfaz. |
 
-## 1. Publicar las reglas (obligatorio, antes de nada)
+## 1. Qué acaba de entrar en producción (reglas)
 
-Elige una. La primera no necesita terminal.
+El ruleset anterior era del **2026-12-12 13:56Z** y no tenía: la sorpresa (`recipientWishes`, T12),
+la salida del creador y el relevo (`leftAt`, `removedAt`, `governs`, T37), ni la edición de precio
+(T53). El nuevo añade además, en esta misma pasada (T57):
 
-**a) Consola** — <https://console.firebase.google.com/project/giftscraft-c7c9e/firestore/rules>
-→ pestaña *Reglas* → pega el contenido de `firestore.rules` de este repo → **Publicar**.
+- **`settingsValid()`** — la forma del mapa de ajustes se valida al crear y al editar el grupo: los
+  enums (`mode`, las tres anclas `gift`/`person`/`recipient`, `budgetMode`, `visibilityMode`,
+  `wishlistMode`), los booleanos, los enteros de céntimos y los límites (0..50 regalos, 1..20
+  compradores). Un valor que la app no conoce ya no se guarda.
+- **`priceWithinCeiling()`** — con precios **estrictos** y ancla por regalo o por receptor, un deseo no
+  puede nacer ni repreciarse por encima de `maxBudgetCents`. Con precios flexibles el importe sigue
+  siendo una guía y no bloquea. El **total por pagador** (ancla `person` y el freno) es una suma sobre
+  la colección: no se puede comprobar en reglas y se queda en la transacción del cliente
+  (`RULES-ENGINE.md §6.4`).
 
-**b) CLI**, desde la raíz del repo:
+**Si alguna vez hay que repetirlo** (la fuente es el repo, nunca la consola):
 
 ```bash
-firebase deploy --only firestore:rules
+GOOGLE_APPLICATION_CREDENTIALS=~/.config/giftscraft/deploy-key.json \
+  firebase deploy --only firestore:rules --non-interactive
 ```
 
-**Qué desbloquea:** añadir un deseo a la lista de otra persona (y que esa persona no lo vea, ni sepa
-que existe), borrar una sorpresa propia, y editar el precio de un deseo.
+Y se comprueba que el release es el fichero del commit: `releases` → `rulesetName` →
+`source.files[0].content`, sha256 contra `git show <sha>:firestore.rules`.
 
-**Cómo se nota:** al abrir la hoja de añadir vuelve a aparecer el selector **«Para quién»**. Con las
-reglas viejas aparece en su lugar un aviso y el deseo solo puede ir a tu lista.
-
-## 2. Verificar las reglas contra el proyecto real
+## 2. Verificar de nuevo (opcional; ya está en verde)
 
 ```bash
 npm run verify:rules
 ```
 
-- Necesita `.env` con la config del proyecto y el proveedor **Email/Password activo** en Firebase
-  (el script crea dos cuentas de usar y tirar y las borra al final).
-- El árbol tiene **121 casos**. Los **7 nuevos de T37** son los de la salida: el creador sale y deja
-  el puesto a otro; no puede salir dejando el grupo sin nadie al mando; el grupo queda ilegible y no
-  borrable para quien se fue; el relevo gobierna y cierra el grupo; la ficha sobrevive marcada; una
-  ficha no se puede marcar sin salir de `memberUids`; quien se fue vuelve con el código. Los **6 de la
-  sorpresa** siguen ahí: el autor la crea con su estado, el destinatario **no** puede leerla, ni
-  listar su bucket, ni leer el estado; cualquier otro miembro sí lee y lista; el autor edita y borra.
-- Si uno falla, el script dice **cuál**. Ese es el resultado que hay que leer: no hace falta
-  interpretarlo.
+- Necesita `.env` con la config del proyecto y el proveedor **Email/Password activo** (el script crea
+  dos cuentas de usar y tirar y las borra al final).
+- El árbol tiene **133 casos**. Los **12 de T57** son los de esta pasada: el ancla por receptor con
+  freno se puede guardar; un ancla inventada, un importe negativo, 99 regalos o un freno que no es
+  número se rechazan; con estricto por regalo, 80,01 € se rechaza y 80,00 € pasa (también al crear el
+  deseo); con precios flexibles, los mismos 80,01 € pasan.
+- Los **6 de la sorpresa** (T12) y los **7 de la salida** (T37) siguen ahí y siguen verdes.
+- Si uno falla, el script dice **cuál**. A las pocas horas de un despliegue puede fallar algún caso
+  suelto: es propagación del ruleset, se relanza una vez antes de tocar nada.
 
-## 3. El deseo que ya se publicó
+## 3. El sitio ya está publicado; queda un commit de documentación
+
+El bundle que sirve Pages (`index-4mozR5s1.js`) es la build de `T57`, así que la pantalla nueva ya se
+ve en producción. Lo que **no** está en `origin/main` es este fichero ni el registro del task: van en
+un commit local. Para subirlo, cuando quieras:
+
+```bash
+git push origin main
+```
+
+El workflow `Deploy` publica los dos hosts y, desde `4feea02`, **también intenta publicar
+`firestore.rules`**; si la cuenta de servicio no tiene el rol, deja la anotación
+`Firestore rules NOT deployed` y el resto del despliegue sigue (es lo que pasó en el run de las
+21:06Z: las reglas las publiqué a mano a las 21:04Z).
+
+**Qué se nota con el bundle nuevo:** en Ajustes del grupo aparecen las tres tarjetas de ancla
+(*Por persona que paga / Por persona que recibe / Por regalo*), «Regalos por persona» justo al lado, la
+casilla del freno y una tarjeta que recalcula el reparto mientras escribes. Con 3 regalos y 5 € por
+regalo, la tarjeta dice **15 € por persona**.
+
+## 4. Opcional pero recomendado: que las reglas se desplieguen solas
+
+El job `firestore` de `.github/workflows/deploy.yml` ya publica `firestore.rules` en cada push, pero la
+cuenta de servicio **no tiene permiso todavía**:
+
+> Firestore rules NOT deployed — The service account needs `roles/firebaserules.admin`.
+
+Para cerrarlo: IAM → la cuenta de servicio
+`firebase-adminsdk-…@giftscraft-c7c9e.iam.gserviceaccount.com` → añadir el rol **Firebase Rules
+Admin** (`roles/firebaserules.admin`) → guardar. Después, relanzar el workflow (Actions → Deploy →
+*Re-run all jobs*). Desde ahí, un push con reglas nuevas las publica sin que nadie tenga que
+acordarse — y evita el estado en el que estaba producción esta mañana: bundle nuevo con un ruleset de
+hacía un día.
+
+## 5. El deseo que ya se publicó (T12, sigue pendiente)
 
 Los deseos creados **antes** de T12 se escribieron en `wishes`, con las reglas viejas, así que el
 destinatario los sigue viendo. Se arreglan a mano y son dos clics:
@@ -60,30 +103,30 @@ destinatario los sigue viendo. Se arreglan a mano y son dos clics:
 No hay script de migración a propósito: mover documentos de producción con un script que no se puede
 probar en el contenedor del agente es peor que dos clics.
 
-## 4. Opcional pero recomendado: que las reglas se desplieguen solas
+## 6. Lo que no está probado (y no se va a decir que sí)
 
-El job `firestore` de `.github/workflows/deploy.yml` ya publica `firestore.rules` en cada push, pero
-la cuenta de servicio **no tiene permiso todavía** y el job lo dice con una anotación:
-
-> Firestore rules NOT deployed — The service account needs `roles/firebaserules.admin`.
-
-Para cerrarlo: IAM → `firebase-adminsdk-…@giftscraft-c7c9e.iam.gserviceaccount.com` → añadir el rol
-**Firebase Rules Admin** (`roles/firebaserules.admin`) → guardar. Después, relanzar el workflow
-(Actions → Deploy → *Re-run all jobs*) y comprobar que la anotación desaparece. Desde ahí, un push
-con reglas nuevas las publica sin que nadie tenga que acordarse.
+| Hueco | Por qué |
+|---|---|
+| **Paseo de dos cuentas** (creador + admin + salida + relevo, y una reserva que se pasa del freno) | Necesita dos sesiones de navegador con cuentas reales; el agente no las tiene. `verify:rules` prueba las puertas del servidor, no la interfaz. |
+| **Total por pagador** aplicado por el servidor | Imposible en reglas (agregado). Lo aplica el cliente; un cliente manipulado puede saltárselo. Documentado en `RULES-ENGINE.md §6.4` y `DATA-MODEL.md §5`. |
+| **PWA / aviso de versión** | Se comprueba en el dispositivo del dueño, con dos builds. |
 
 ## Cómo saber que está todo bien (en la app)
 
 1. **Sorpresa**: en un grupo de dos, añade un deseo a la lista del otro. Debe guardarse, y **la otra
    persona no debe verlo** (ni el título). Tú sí, y cualquier tercer miembro también.
-2. **Precio**: abre un deseo tuyo y cámbialo. Debe guardarse sin avisos.
-3. **Aviso de versión**: con todo desplegado y sin pushes nuevos, pulsa «Recargar»; el aviso **no**
-   debe volver. Si vuelve sin que nadie haya desplegado, es un fallo real: dímelo y se persigue con
-   el banco local de dos builds.
+2. **Precio**: abre un deseo tuyo y cámbialo. Debe guardarse sin avisos. Con el grupo en estricto y
+   ancla por regalo, un precio por encima del tope debe rechazarse.
+3. **Ajustes**: elige «Por regalo», 5 € y 3 regalos. La tarjeta debe decir **15 € por persona**. Activa
+   el freno a 12 € y debe avisar en rojo de que 3 regalos de 5 € no caben en 12 €.
+4. **Aviso de versión**: con todo desplegado y sin pushes nuevos, pulsa «Recargar»; el aviso **no**
+   debe volver.
 
 ## Lo que NO hay que hacer
 
 - No editar `firestore.rules` en la consola y dejarlo solo ahí: el repo es la fuente, y el job lo
   volvería a pisar.
-- No desplegar reglas con un ruleset que no haya pasado `npm run verify:rules` **si** el cambio toca
-  la máquina de estados o la ceguera.
+- No desplegar reglas con un ruleset que no haya pasado `npm run verify:rules` si el cambio toca la
+  máquina de estados, la ceguera o la forma de los ajustes.
+- No comparar el release con el árbol de trabajo: se compara con `git show <sha>:firestore.rules`,
+  porque el árbol puede tener cambios sin commitear.
