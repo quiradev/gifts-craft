@@ -108,3 +108,54 @@ jobs:
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/service-account.json
         run: npx -y firebase-tools@15 deploy --only hosting --project giftscraft-c7c9e
+
+  # ── Firestore rules ──────────────────────────────────────────────────────────
+  # The bundle and the ruleset ship separately, and a bundle that writes to a path the deployed
+  # ruleset does not know is a feature that answers `permission-denied` — that happened once (T12):
+  # the site was live, the rules were not, and adding a wish to somebody else's list broke for
+  # everybody. This job closes the gap by publishing `firestore.rules` with the same service account
+  # the hosting job uses.
+  #
+  # It needs `roles/firebaserules.admin` on that account. Until the role is granted the deploy is
+  # reported as a warning instead of failing every push — but a genuine compile error in
+  # `firestore.rules` still fails the job, which is the whole point of running it here.
+  firestore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check for the deploy credential
+        id: sa
+        env:
+          SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E }}
+        run: |
+          if [ -n "$SERVICE_ACCOUNT" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Firestore rules skipped::Add the FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E repository secret."
+          fi
+
+      - name: Write service account credentials
+        if: steps.sa.outputs.ready == 'true'
+        env:
+          SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E }}
+        run: printf '%s' "$SERVICE_ACCOUNT" > "$RUNNER_TEMP/service-account.json"
+
+      - name: Deploy firestore.rules
+        if: steps.sa.outputs.ready == 'true'
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/service-account.json
+        run: |
+          set +e
+          out=$(npx -y firebase-tools@15 deploy --only firestore:rules --project giftscraft-c7c9e 2>&1)
+          status=$?
+          echo "$out"
+          if [ $status -eq 0 ]; then exit 0; fi
+          # A missing IAM role is an operator's click, not a broken ruleset: say which role and keep
+          # the workflow green. Anything else (a compile error, a bad path) is red on purpose.
+          if echo "$out" | grep -qiE "permission_denied|forbidden|403|firebaserules\.admin|roles/firebaserules"; then
+            echo "::warning title=Firestore rules NOT deployed::The service account needs roles/firebaserules.admin to publish firestore.rules."
+            exit 0
+          fi
+          exit 1
