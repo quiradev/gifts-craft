@@ -121,6 +121,7 @@ export const es: Record<keyof typeof en, string> = {
   'wishes.add': 'Añadir un deseo',
   'wishes.mine': 'Mi lista',
   'member.title': '{name}',
+  'group.back': 'Volver al grupo',
   'member.back': 'Volver a las listas',
   'member.openMine': 'Mi ficha',
   'member.openTheirs': 'Abrir la ficha de {name}',

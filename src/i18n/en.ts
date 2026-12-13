@@ -117,6 +117,7 @@ export const en = {
   'wishes.add': 'Add a wish',
   'wishes.mine': 'My list',
   'member.title': '{name}',
+  'group.back': 'Back to the group',
   'member.back': 'Back to the lists',
   'member.openMine': 'My page',
   'member.openTheirs': 'Open {name}’s page',

@@ -129,3 +129,45 @@
 @utility confetti-bit {
   animation: gifts-confetti var(--fall, 2.6s) linear var(--delay, 0s) forwards;
 }
+
+/* --- Moving between the group board and its settings screen -------------------------------
+
+   Settings is a route of its own (`#/g/<id>/settings`), so the two screens are siblings and the
+   motion can say which way somebody is going: into the settings from the right, back to the board
+   from the left. A plain keyframe on the incoming screen, not a view transition: the hash router
+   swaps the tree inside one React render, so there is no moment in which both screens exist to
+   snapshot — and animating only what arrives is enough for the eye to read direction.
+
+   Under `prefers-reduced-motion` the classes do nothing at all: no animation, no fade. */
+
+@keyframes group-enter-right {
+  from {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes group-enter-left {
+  from {
+    opacity: 0;
+    transform: translate3d(-28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .group-enter-right {
+    animation: group-enter-right 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+
+  .group-enter-left {
+    animation: group-enter-left 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+}

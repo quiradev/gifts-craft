@@ -283,6 +283,25 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
   const exclusionCount = group.exclusions?.length ?? 0;
   const tabs = visibleTabs(group.settings, exclusionCount);
   const activeTab = resolveTab(tab, group.settings, exclusionCount);
+  /**
+   * Settings is a screen of its own: the tabs below the header would be doors to the board you
+   * just left, and the gear would reopen the page you are on. The motion follows the direction of
+   * travel — into the settings from the right, back to the board from the left — and it is the
+   * only signal the router gives us, so it is read from the previous view.
+   */
+  const settingsView = activeTab === 'settings';
+  const view: 'board' | 'settings' = settingsView ? 'settings' : 'board';
+  const previousView = useRef<'board' | 'settings'>('board');
+  const enterMotion =
+    previousView.current === 'board' && view === 'settings'
+      ? 'group-enter-right'
+      : previousView.current === 'settings' && view === 'board'
+        ? 'group-enter-left'
+        : '';
+
+  useEffect(() => {
+    previousView.current = view;
+  }, [view]);
 
   /**
    * One member's page is a route, not a dialog: `#/g/<id>/m/<uid>`. It renders instead of the
@@ -317,18 +336,19 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
   }
 
   return (
-    <div className="space-y-5">
+    <div key={view} className={`space-y-5 ${enterMotion}`}>
       <GroupHeader
         groupId={groupId}
         name={group.name}
         inviteCode={group.inviteCode}
         tab={tab}
         onShowRules={() => setRulesOpen(true)}
+        variant={settingsView ? 'settings' : 'board'}
       />
 
       {removed ? <RemovedNotice onForget={forget} /> : null}
 
-      {removed ? null : (
+      {removed || settingsView ? null : (
         <nav className="flex gap-2 overflow-x-auto border-b border-border pb-2">
           {tabs.map((id) => (
             <button
