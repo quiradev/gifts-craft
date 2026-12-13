@@ -3,7 +3,7 @@ import { useI18n } from '../i18n';
 import type { TranslationKey } from '../i18n';
 import { Icon } from './Icon';
 import { formatMoney } from '../lib/money';
-import { effectiveStatus, isRecipientBlind, visibleBuyers, wishImageSrc } from '../lib/wishes';
+import { effectiveStatus, isIdeaWish, isRecipientBlind, visibleBuyers, wishImageSrc } from '../lib/wishes';
 import type { Wish } from '../lib/wishes';
 import type { GroupSettings } from '../lib/settings';
 
@@ -98,7 +98,6 @@ export function WishCard({
 
   const blind = isRecipientBlind(wish, viewerUid);
   const loaded = wish.state !== null;
-  const status = effectiveStatus(wish);
   const buyers = visibleBuyers({ settings, wish, viewerUid });
   const price = wish.state?.priceCents ?? null;
   const store = wish.storeName ?? wish.url;
@@ -125,13 +124,23 @@ export function WishCard({
         <span className="min-w-0 flex-1">
           <span className="flex items-start justify-between gap-2">
             <span className="line-clamp-2 text-sm font-semibold">{wish.title || t('wishes.noTitle')}</span>
-            {!blind && loaded && status !== 'unknown' ? (
+            {isIdeaWish(wish) ? (
+              // An idea is not "available" or "reserved": nobody can reserve it, and its status is
+              // not the viewer's business either. What matters is *why* it looks different.
               <span
-                className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${
-                  STATUS_STYLE[status] ?? STATUS_STYLE.available
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-secondary/50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-secondary"
+                title={t('wishes.ideaHint')}
+              >
+                <Icon name="lock" size={12} />
+                {t('wishes.idea')}
+              </span>
+            ) : !blind && effectiveStatus(wish) !== 'unknown' && wish.state !== null ? (
+              <span
+                className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-semibold uppercase tracking-wide ${
+                  STATUS_STYLE[effectiveStatus(wish)] ?? STATUS_STYLE.available
                 }`}
               >
-                {t(STATUS_LABEL[status] ?? 'wishes.status.available')}
+                {t(STATUS_LABEL[effectiveStatus(wish)] ?? 'wishes.status.available')}
               </span>
             ) : null}
           </span>
@@ -141,7 +150,7 @@ export function WishCard({
           ) : null}
 
           <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-            {settings.enableMoneyTracking ? (
+            {settings.enableMoneyTracking && !isIdeaWish(wish) ? (
               <span className="numeric">
                 {price !== null
                   ? formatMoney(price, locale)

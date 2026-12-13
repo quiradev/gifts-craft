@@ -30,6 +30,13 @@ const harness = vi.hoisted(() => {
 vi.mock('firebase/firestore', () => ({
   collection: (_db: unknown, ...parts: unknown[]) => ({ path: harness.path(parts) }),
   doc: (_db: unknown, ...parts: unknown[]) => ({ path: harness.path(parts) }),
+  // The ideas bucket is asked with a filter, because the rules can only prove a query whose
+  // condition is on the document's own fields (`where('viewerUids','array-contains', uid())`).
+  // The mock keeps the filter in the path so a test can say which query was opened.
+  where: (field: string, _op: string, value: unknown) => ({ field, value }),
+  query: (ref: { path: string }, ...filters: { field: string; value: unknown }[]) => ({
+    path: `${ref.path}?${filters.map((filter) => `${filter.field}:${String(filter.value)}`).join('&')}`,
+  }),
   onSnapshot: (ref: { path: string }, next: (snapshot: unknown) => void, error: (error: unknown) => void) => {
     harness.opened.push(ref.path);
     const list = harness.listeners.get(ref.path) ?? [];
@@ -81,10 +88,14 @@ describe('subscribeWishes', () => {
     // asked: their list is theirs to fill, not to read.
     subscribeWishes('g1', { viewerUid: 'ana', memberUids: ['ana', 'marta', 'luis'] }, () => undefined);
 
+    // Two routes under each other member: the group's surprises and the ideas whose `viewerUids`
+    // name this viewer — the only filter Firestore can prove from a document's own fields.
     expect(harness.opened).toEqual([
       WISHES,
       'groups/g1/recipientWishes/marta/surprises',
+      'groups/g1/recipientWishes/marta/ideas?viewerUids:ana',
       'groups/g1/recipientWishes/luis/surprises',
+      'groups/g1/recipientWishes/luis/ideas?viewerUids:ana',
     ]);
   });
 

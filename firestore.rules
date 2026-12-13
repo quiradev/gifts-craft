@@ -886,6 +886,66 @@ service cloud.firestore {
           && uid() != rid
           && (uid() == get(surpriseRef(gid, rid, wishId)).data.createdByUid || isAdmin(gid));
       }
+
+      // Ideas: a proposal added to somebody else's list that only some members may read.
+      //
+      // Why a path and not a `visibility` field beside `surprises`: Firestore authorises a document
+      // and fails a whole *query* when one candidate is denied, so the class of visibility has to be
+      // a path. The recipient is excluded by the path itself — the one thing a field could never do
+      // here — and the chosen viewers are a list the rules can prove from the document's own fields,
+      // which is exactly why the client asks with `where('viewerUids','array-contains', uid())`
+      // (docs/MEMBER-PAGE-AND-PREFERENCES.md §D).
+      //
+      // No `private/state` under an idea: it is a proposal, not a present. Nothing is bought on it
+      // and nobody reserves it; publishing it to the group is a move to `surprises`, which is what
+      // gives it a buyer space at all.
+      match /groups/{gid}/recipientWishes/{rid}/ideas/{ideaId} {
+        // The viewers, and nobody else. Not the recipient (the path already says so, and the list
+        // is checked again: a list that lies must not open the box), not an admin.
+        allow read: if isMember(gid)
+          && uid() != rid
+          && uid() in resource.data.get('viewerUids', []);
+
+        allow create: if isMember(gid)
+          && uid() != rid
+          && request.resource.data.createdByUid == uid()
+          && request.resource.data.recipientUid == rid
+          && request.resource.data.type == 'idea'
+          && request.resource.data.audience == 'buyers'
+          && request.resource.data.viewerUids is list
+          && request.resource.data.viewerUids.size() >= 1
+          && request.resource.data.viewerUids.size() <= 100
+          && request.resource.data.viewerUids.hasAll([uid()])
+          && !request.resource.data.viewerUids.hasAny([rid])
+          && groupData(gid).memberUids.hasAll(request.resource.data.viewerUids)
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 200
+          && validPriority(request.resource.data.get('priority', null));
+
+        // Its author rewrites it, the viewer list included: who knows is the author's promise to
+        // the people they told. An admin is absent, as over every wish (T49).
+        allow update: if isMember(gid)
+          && uid() != rid
+          && uid() == resource.data.createdByUid
+          && changedKeys().hasOnly([
+               'title', 'description', 'category', 'url', 'imageUrl', 'storeName', 'priority',
+               'viewerUids', 'updatedAt',
+             ])
+          && validPriority(request.resource.data.get('priority', null))
+          && (!('viewerUids' in changedKeys()) || (
+                request.resource.data.viewerUids is list
+                && request.resource.data.viewerUids.size() >= 1
+                && request.resource.data.viewerUids.size() <= 100
+                && request.resource.data.viewerUids.hasAll([uid()])
+                && !request.resource.data.viewerUids.hasAny([rid])
+                && groupData(gid).memberUids.hasAll(request.resource.data.viewerUids)));
+
+        // The author takes their own idea back; an admin moderates without ever reading it.
+        allow delete: if isMember(gid)
+          && uid() != rid
+          && (uid() == resource.data.createdByUid || isAdmin(gid));
+      }
     }
   }
 }

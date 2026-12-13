@@ -4,13 +4,27 @@ import { Sheet, inputClass } from './Sheet';
 import { Icon } from './Icon';
 import type { GroupSettings } from '../lib/settings';
 import type { Member } from '../data/groups';
-import { canCreateSurprises, createWish, deleteWish, updateWishDetails, updateWishPrice } from '../data/wishes';
+import {
+  canCreateSurprises,
+  createWish,
+  deleteWish,
+  moveWishVisibility,
+  updateWishDetails,
+  updateWishPrice,
+} from '../data/wishes';
 import { deleteWishImage, saveWishImage } from '../data/wishImages';
 import { fetchMetadata, storeSearchLinks } from '../lib/metadata';
 import { parsePriceToCents, priceEdit } from '../lib/money';
 import { ImageError, prepareImage } from '../lib/images';
-import { WISH_IMAGE_REF, canDeleteWish, normalizePriority } from '../lib/wishes';
-import type { ViewerRole, Wish } from '../lib/wishes';
+import {
+  WISH_IMAGE_REF,
+  canDeleteWish,
+  canMoveVisibility,
+  ideaVisibilityOf,
+  normalizePriority,
+  normalizeViewerUids,
+} from '../lib/wishes';
+import type { IdeaVisibility, ViewerRole, Wish } from '../lib/wishes';
 
 /**
  * One sheet, two jobs: a new wish, or an existing one (`wish` set).
@@ -109,9 +123,46 @@ export function WishSheet({
    * letting the person fill a form the server is going to reject.
    */
   const [surprisesAllowed, setSurprisesAllowed] = useState<boolean | null>(null);
+  /**
+   * The three choices the owner asked for, when the item is for somebody else: the group sees it
+   * (today's surprise), only the author does, or only the members the author names. It starts on
+   * the behaviour that already existed so a plain "add a wish" writes exactly what it writes today.
+   */
+  const [visibility, setVisibility] = useState<IdeaVisibility>(() =>
+    wish?.type === 'idea' ? (ideaVisibilityOf(wish) ?? 'secret') : 'group',
+  );
+  /** The named few, without the author and without the recipient (`normalizeViewerUids` fixes both). */
+  const [viewers, setViewers] = useState<string[]>(() =>
+    (wish?.viewerUids ?? []).filter((uid) => uid !== viewerUid && uid !== wish?.recipientUid),
+  );
 
   const editing = wish !== null;
-  const canGiftOthers = settings.wishlistMode !== 'strict_list';
+  /**
+   * Writing in somebody else's list is no longer the privilege of a mode: an **idea** is allowed
+   * even under `strict_list`, because it never appears in that person's list. What `strict_list`
+   * still decides is whether the group may see it, which is the `surprises` route and the probe
+   * below (`firestore.rules`, the surprise create branch).
+   */
+  const canGiftOthers = true;
+  const gifting = recipientUid !== viewerUid;
+  const isIdea = wish?.type === 'idea';
+  /** An idea has no buyer space, so the photo and the price do not exist for one. */
+  const restricted = visibility !== 'group' && (gifting || wish?.type === 'idea');
+  /** `null` while the probe is in flight: the open option stays available until it says no. */
+  const openAllowed = surprisesAllowed !== false;
+  const effectiveVisibility: IdeaVisibility = !gifting
+    ? 'group'
+    : visibility === 'group' && !openAllowed
+      ? 'secret'
+      : visibility;
+  const viewerUids = normalizeViewerUids(
+    [viewerUid, ...viewers],
+    viewerUid,
+    recipientUid,
+    members.map((member) => member.uid),
+  );
+  const nextViewers = effectiveVisibility === 'group' ? null : viewerUids;
+  const canChangeClass = wish !== null && canMoveVisibility(wish, viewerUid);
   const canDelete = wish !== null && canDeleteWish(wish, viewerUid, role).ok;
   const money = settings.enableMoneyTracking;
   /** Nobody has money on it yet, so deleting one breaks no split and the confirm may say so. */
@@ -226,17 +277,19 @@ export function WishSheet({
     }
     /**
      * What `imageUrl` will hold after this save: the marker while a photo is in play, the link's
-     * image when the photo was removed, and the field as it was otherwise. The picture itself is
-     * written on its own document right after the face — never before it, because the media rule
-     * reads the parent wish and would deny a document it cannot see.
+     * image when the photo was removed, and the field as it was otherwise.
      */
     const nextImageUrl = picked ? WISH_IMAGE_REF : dropped ? (linkImage ?? null) : imageUrl;
-    const recipient = surprisesAllowed === false ? viewerUid : recipientUid;
     setBusy(true);
     try {
       if (wish) {
-        // The face first (its own field whitelist, no price and no recipient), then the price on
-        // its own document: two writes because they are two rules, not one.
+        /**
+         * Two kinds of change on an existing item, and they are not the same write:
+         * - the words and the chosen viewers are a field patch (an idea's list is its author's);
+         * - the *class* of visibility is a different route, so changing it moves the document
+         *   (`moveWishVisibility`), and only while nothing is bought.
+         */
+        const moving = canChangeClass && (isIdea !== restricted);
         await updateWishDetails(groupId, wish, {
           title: title.trim(),
           description: description.trim() || null,
@@ -245,11 +298,27 @@ export function WishSheet({
           imageUrl: nextImageUrl,
           storeName,
           priority: normalizePriority(priority),
+          // Only an idea carries the list; a surprise refuses the field.
+          ...(isIdea && nextViewers ? { viewerUids: nextViewers } : {}),
         });
-        if (picked) await saveWishImage(groupId, wish, picked);
-        else if (dropped) await deleteWishImage(groupId, wish);
-        const edit = priceEdit({ typed: price, visible: wish.state !== null });
-        if (edit.write) await updateWishPrice({ groupId, wish, priceCents: edit.cents });
+        if (moving) {
+          await moveWishVisibility({
+            groupId,
+            wish,
+            target: restricted
+              ? { kind: 'idea', viewerUids: nextViewers ?? [viewerUid] }
+              : { kind: 'surprise' },
+          });
+        }
+        // An idea has no buyer space and no photo (`media/photo` hangs from the face it no longer
+        // has rules for): publishing it starts both from scratch, which is the honest trade for a
+        // proposal nobody bought yet.
+        if (!isIdea) {
+          if (picked) await saveWishImage(groupId, wish, picked);
+          else if (dropped) await deleteWishImage(groupId, wish);
+          const edit = priceEdit({ typed: price, visible: wish.state !== null });
+          if (edit.write) await updateWishPrice({ groupId, wish, priceCents: edit.cents });
+        }
       } else {
         const wishId = await createWish(groupId, {
           title,
@@ -260,12 +329,13 @@ export function WishSheet({
           storeName,
           priceCents: parsePriceToCents(price),
           priority: normalizePriority(priority),
-          // With the selector withdrawn there is nothing to choose: the item is for the viewer.
-          recipientUid: recipient,
+          recipientUid,
           createdByUid: viewerUid,
+          // Absent for a surprise or a wish of your own; the list is what makes it an idea.
+          ...(nextViewers ? { viewerUids: nextViewers } : {}),
         });
-        if (picked) {
-          await saveWishImage(groupId, { id: wishId, recipientUid: recipient, createdByUid: viewerUid }, picked);
+        if (picked && !restricted) {
+          await saveWishImage(groupId, { id: wishId, recipientUid, createdByUid: viewerUid }, picked);
         }
         // The create sheet stays mounted, so it clears itself for the next wish.
         reset();
@@ -296,6 +366,80 @@ export function WishSheet({
       setConfirmingDelete(false);
     }
   };
+
+  /**
+   * The owner's three choices, in one place, for the create form and the edit alike. `group` is the
+   * surprise the app already had; `secret` and `selected` are the idea, and the person the wish is
+   * for is never on the list — the path already keeps them out, and the checklist does not offer
+   * them, so the two cannot disagree.
+   */
+  const visibilityField = !gifting ? null : (
+    <fieldset className="rounded-xl border border-border p-3">
+      <legend className="px-1 text-sm font-semibold">{t('wishForm.visibility')}</legend>
+      <p className="mb-2 text-xs text-muted">{t('wishForm.visibilityHint')}</p>
+      <div className="space-y-2">
+        {(
+          [
+            ['secret', 'wishForm.visibilitySecret', 'wishForm.visibilitySecretHint'],
+            ['selected', 'wishForm.visibilitySelected', 'wishForm.visibilitySelectedHint'],
+            ['group', 'wishForm.visibilityGroup', 'wishForm.visibilityGroupHint'],
+          ] as const
+        ).map(([value, label, hint]) => {
+          const disabled = value === 'group' && !openAllowed;
+          return (
+            <label
+              key={value}
+              className={`flex items-start gap-2 rounded-lg px-2 py-1.5 text-sm ${
+                disabled ? 'opacity-60' : 'cursor-pointer'
+              }`}
+            >
+              <input
+                type="radio"
+                name={`wish-visibility-${wish?.id ?? 'new'}-${recipientUid}`}
+                value={value}
+                checked={effectiveVisibility === value}
+                disabled={disabled}
+                onChange={() => setVisibility(value)}
+                className="mt-1"
+              />
+              <span className="min-w-0">
+                <span className="font-semibold">{t(label)}</span>
+                <span className="block text-xs text-muted">
+                  {t(disabled ? 'wishForm.visibilityGroupOff' : hint)}
+                </span>
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      {effectiveVisibility !== 'group' ? (
+        <div className="mt-3 space-y-1.5 border-t border-border pt-2">
+          <p className="text-xs font-semibold text-muted">
+            {t('wishForm.viewers', { count: viewerUids.length })}
+          </p>
+          {members
+            .filter((member) => member.uid !== viewerUid && member.uid !== recipientUid)
+            .map((member) => (
+              <label key={member.uid} className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={viewers.includes(member.uid)}
+                  onChange={(event) =>
+                    setViewers((current) =>
+                      event.target.checked
+                        ? [...current, member.uid]
+                        : current.filter((uid) => uid !== member.uid),
+                    )
+                  }
+                />
+                <span className="truncate">{member.displayName}</span>
+              </label>
+            ))}
+          <p className="pt-1 text-xs text-muted">{t('wishForm.viewersHint')}</p>
+        </div>
+      ) : null}
+    </fieldset>
+  );
 
   return (
     <Sheet
@@ -352,32 +496,36 @@ export function WishSheet({
       ) : (
         <div className="space-y-4">
           {editing ? (
-            <p className="text-sm font-semibold">
-              {t('wishForm.recipient')}: <span className="font-normal">{recipientName}</span>
-            </p>
-          ) : canGiftOthers && surprisesAllowed === false ? (
-            <p className="rounded-xl bg-primary-soft px-3 py-2 text-xs text-warning">
-              {t('wishForm.surprisesUnavailable')}
-            </p>
-          ) : canGiftOthers ? (
-            <label className="block text-sm font-semibold">
-              {t('wishForm.recipient')}
-              <select
-                value={recipientUid}
-                onChange={(event) => setRecipientUid(event.target.value)}
-                className={`mt-1 ${inputClass}`}
-              >
-                <option value={viewerUid}>{t('wishForm.forMyself')}</option>
-                {members
-                  .filter((member) => member.uid !== viewerUid)
-                  .map((member) => (
-                    <option key={member.uid} value={member.uid}>
-                      {member.displayName}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          ) : null}
+            <div className="space-y-3">
+              <p className="text-sm font-semibold">
+                {t('wishForm.recipient')}: <span className="font-normal">{recipientName}</span>
+              </p>
+              {/* Who may read it is the author's call, and it stays editable — moving between the
+                  classes is a move of the document, so it is only offered while nobody bought. */}
+              {canChangeClass ? visibilityField : null}
+            </div>
+          ) : (
+            <>
+              <label className="block text-sm font-semibold">
+                {t('wishForm.recipient')}
+                <select
+                  value={recipientUid}
+                  onChange={(event) => setRecipientUid(event.target.value)}
+                  className={`mt-1 ${inputClass}`}
+                >
+                  <option value={viewerUid}>{t('wishForm.forMyself')}</option>
+                  {members
+                    .filter((member) => member.uid !== viewerUid)
+                    .map((member) => (
+                      <option key={member.uid} value={member.uid}>
+                        {member.displayName}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              {visibilityField}
+            </>
+          )}
 
           <label className="block text-sm font-semibold">
             {t('wishForm.url')}
@@ -404,7 +552,10 @@ export function WishSheet({
 
           {/* The picture: the link supplies one when it can, and the phone overrides it. Two
               inputs, not one with a toggle — `capture` is what opens the camera directly on a
-              phone, and a file picker without it is the gallery. */}
+              phone, and a file picker without it is the gallery.
+              Not on an idea: its `media/photo` would hang from a path with no rule for it, so a
+              proposal carries the link's picture and nothing else. */}
+          {restricted ? null : (
           <div>
             <p className="text-sm font-semibold">{t('wishForm.image')}</p>
             <div className="mt-2 flex items-start gap-3">
@@ -481,6 +632,7 @@ export function WishSheet({
               }}
             />
           </div>
+          )}
 
           {note ? <p className="rounded-xl bg-primary-soft px-3 py-2 text-xs text-warning">{note}</p> : null}
 
@@ -494,7 +646,7 @@ export function WishSheet({
               {t('wishForm.category')}
               <input value={category} onChange={(event) => setCategory(event.target.value)} className={`mt-1 ${inputClass}`} />
             </label>
-            {money && !editing ? (
+            {money && !restricted && !editing ? (
               <label className="block text-sm font-semibold">
                 {t('wishForm.price')}
                 <input
@@ -508,7 +660,7 @@ export function WishSheet({
             ) : null}
           </div>
 
-          {money && editing ? (
+          {money && !restricted && editing ? (
             <label className="block text-sm font-semibold">
               {t('wishForm.price')}
               <input

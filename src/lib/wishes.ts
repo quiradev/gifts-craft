@@ -15,6 +15,25 @@ export type WishAction = 'reserve' | 'join' | 'confirm' | 'release' | 'reopen';
 /** What the group document says the viewer is, resolved once in the view. */
 export type ViewerRole = 'owner' | 'admin' | 'member';
 
+/**
+ * Why a wish lives where it does, and the one field that says it out loud.
+ *
+ * A wish/surprise is "for somebody, seen by the group (minus the recipient)". An **idea** is a
+ * proposal only some people may see: its author, plus whoever the author named. The difference
+ * cannot be a field that the rules read to *decide* a read — Firestore authorises a document, and a
+ * collection query dies whole if one candidate is denied — so the class picks the path and the
+ * viewers are a list inside it (see `wishDocPath` and `docs/MEMBER-PAGE-AND-PREFERENCES.md §D`).
+ */
+export type WishType = 'wish' | 'idea';
+/** What the form offers when the item is for somebody else. `group` is today's surprise. */
+export type IdeaVisibility = 'group' | 'secret' | 'selected';
+
+/**
+ * The ceiling the rules enforce on `viewerUids`. Every viewer costs bytes in every snapshot of the
+ * idea, and an idea is a proposal, not a mailing list.
+ */
+export const MAX_IDEA_VIEWERS = 100;
+
 export type Buyer = {
   uid: string;
   /** Placeholder shown in `hidden` visibility. Never the display name. */
@@ -29,6 +48,19 @@ export type WishPublic = {
   createdByUid: string;
   /** 'buyers' means a surprise: the recipient may not read even this document. */
   audience: 'group' | 'buyers';
+  /**
+   * `'idea'` when the item is a proposal only some members may read (`viewerUids`) and it lives on
+   * its own path. Absent on surprises and on every document written before ideas existed: an absent
+   * `type` is a wish or a surprise, which is what its path already says.
+   */
+  type?: WishType;
+  /**
+   * Who may read an idea: always its author, plus whoever the author named. Only `type: 'idea'`
+   * documents carry it. The rules can answer a *query* filtered by this list
+   * (`where('viewerUids','array-contains', uid())`), which is the only shape Firestore can prove —
+   * that is why the viewers are a list here and the recipient is still a path.
+   */
+  viewerUids?: string[];
   title: string;
   description: string | null;
   category: string | null;
@@ -350,20 +382,93 @@ export function isSurpriseWish(wish: Pick<Wish, 'recipientUid' | 'createdByUid'>
 }
 
 /**
- * Where a wish document lives: `groups/{gid}/wishes/{id}` for a line in your own list, or
- * `groups/{gid}/recipientWishes/{rid}/surprises/{id}` for a surprise in somebody else's. The buyer
- * space is `…/private/state` under either of them.
+ * Where a wish document lives: `groups/{gid}/wishes/{id}` for a line in your own list,
+ * `groups/{gid}/recipientWishes/{rid}/surprises/{id}` for a surprise, and
+ * `groups/{gid}/recipientWishes/{rid}/ideas/{id}` for an idea only some people may read.
+ * The buyer space is `space/private/state` in all three.
  *
- * Pure on purpose: the rules carry the same two paths by hand, so this string and those `match`
- * blocks have to agree, and a unit test is the cheapest way to keep the client honest.
+ * Pure on purpose: the rules carry the same three paths by hand, so this function and those
+ * `match` blocks have to agree, and a unit test is the cheapest way to keep them honest.
  */
 export function wishDocPath(
   groupId: string,
-  wish: { id: string; recipientUid: string; createdByUid: string },
+  wish: { id: string; recipientUid: string; createdByUid: string; type?: WishType },
 ): string {
+  if (wish.type === 'idea') {
+    return `groups/${groupId}/recipientWishes/${wish.recipientUid}/ideas/${wish.id}`;
+  }
   return isSurpriseWish(wish)
     ? `groups/${groupId}/recipientWishes/${wish.recipientUid}/surprises/${wish.id}`
     : `groups/${groupId}/wishes/${wish.id}`;
+}
+
+/** Whether this item is an idea — a proposal with a named audience — rather than a wish or surprise. */
+export function isIdeaWish(wish: Pick<WishPublic, 'type'>): boolean {
+  return wish.type === 'idea';
+}
+
+/**
+ * The viewer list of an idea, normalised.
+ *
+ * Rules for a list a person hands to the server: the author is always in it (an idea nobody can
+ * read is a document nobody can delete), the recipient never is (the path already says so, and the
+ * rule checks it again), every uid is a member of this group, no duplicates, and the ceiling is
+ * `MAX_IDEA_VIEWERS`. Anything the caller sends beyond that is dropped rather than rejected: the
+ * form can only offer members, so a bad uid is a stale screen, not an attack.
+ */
+export function normalizeViewerUids(
+  input: readonly string[] | null | undefined,
+  authorUid: string,
+  recipientUid: string,
+  memberUids: readonly string[],
+): string[] {
+  const members = new Set(memberUids);
+  const out = [authorUid];
+  const seen = new Set(out);
+  for (const uid of input ?? []) {
+    if (uid === recipientUid || seen.has(uid) || !members.has(uid)) continue;
+    seen.add(uid);
+    out.push(uid);
+    if (out.length >= MAX_IDEA_VIEWERS) break;
+  }
+  return out;
+}
+
+/** Which of the three form choices an idea represents: nobody else, or a named few. */
+export function ideaVisibilityOf(wish: Pick<WishPublic, 'type' | 'viewerUids'>): IdeaVisibility | null {
+  if (wish.type !== 'idea') return null;
+  return (wish.viewerUids ?? []).length > 1 ? 'selected' : 'secret';
+}
+
+/** Whether this viewer may read the idea at all. Mirrors the `ideas` rule, recipient included. */
+export function canReadIdea(wish: Wish, viewerUid: string): Decision {
+  if (wish.recipientUid === viewerUid) return deny('recipient');
+  // The author reads their own document even if a list from an older build forgot them: the rule
+  // requires the author in `viewerUids`, so this is belt and braces, not a permission of its own.
+  if (wish.createdByUid === viewerUid) return ALLOW;
+  return (wish.viewerUids ?? []).includes(viewerUid) ? ALLOW : deny('not_a_viewer');
+}
+
+/**
+ * Changing the class of visibility is the author's call, and only while nobody is on the item yet.
+ *
+ * The target path's create rule is what really enforces it — a surprise or an idea is born with an
+ * empty buyer space — but the form asks first: offering a move that the server will reject is how
+ * people learn to distrust a button.
+ */
+export function canMoveVisibility(wish: Wish, viewerUid: string): boolean {
+  if (wish.createdByUid !== viewerUid) return false;
+  return wish.state === null || wish.state.status === 'available';
+}
+
+/**
+ * Who may rewrite an idea: its author, nobody else — and that includes `viewerUids`.
+ *
+ * An admin is absent on purpose, like everywhere else over wishes (T49): the viewer list is the
+ * author's promise to the people they told, and rewriting it is rewriting who knows.
+ */
+export function canEditIdea(wish: Wish, viewerUid: string): Decision {
+  return wish.createdByUid === viewerUid ? ALLOW : deny('not_author');
 }
 
 /** Buyers are never shown to the recipient, and masked entirely in `hidden` mode. */

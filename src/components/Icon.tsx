@@ -37,6 +37,8 @@ export const ICONS = [
   'group',
   'person',
   'chevron_right',
+  'lock',
+  'visibility_off',
 ] as const;
 
 export type IconName = (typeof ICONS)[number];

@@ -1,14 +1,17 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   onSnapshot,
+  query,
   runTransaction,
   serverTimestamp,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
-import type { Firestore } from 'firebase/firestore';
+import type { Firestore, Query, QuerySnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { isSurpriseWish, nextAlias, normalizePriority, wishDocPath } from '../lib/wishes';
 import { wishImagePath } from './wishImages';
@@ -59,10 +62,15 @@ export type WishDraft = {
   priority: number | null;
   recipientUid: string;
   createdByUid: string;
+  /**
+   * Present only when the item is an **idea**: the people who may read it (author included). Its
+   * presence is what picks the `ideas` path — a wish with no viewers is a surprise, as always.
+   */
+  viewerUids?: string[] | null;
 };
 
-/** The three fields needed to say where a wish lives. */
-export type WishRef = Pick<Wish, 'id' | 'recipientUid' | 'createdByUid'>;
+/** The fields needed to say where a wish lives. `type` decides `ideas` vs `surprises` vs `wishes`. */
+export type WishRef = Pick<Wish, 'id' | 'recipientUid' | 'createdByUid' | 'type'>;
 
 function requireDb(): Firestore {
   if (!db) throw new AppError('unavailable');
@@ -150,10 +158,10 @@ export function subscribeWishes(
     emit();
   };
 
-  const listen = (path: string, label: string, required: boolean) =>
+  const listen = (source: Query, key: string, label: string, required: boolean) =>
     onSnapshot(
-      collection(firestore, path),
-      (snapshot) => {
+      source,
+      (snapshot: QuerySnapshot) => {
         const bucket = new Map<string, WishPublic>();
         for (const entry of snapshot.docs) {
           const raw = entry.data() as Omit<WishPublic, 'id'>;
@@ -165,14 +173,14 @@ export function subscribeWishes(
           warned = true;
           console.warn(`[wishes] ${snapshot.size} in ${label}; the buyer space is watched only on screen`);
         }
-        sources.set(path, bucket);
+        sources.set(key, bucket);
         reconcile();
       },
       (error) => {
         // A denied surprises bucket must not empty the board: only the main list is required.
         console.warn(`[wishes] ${label} denied`, error.code);
         if (!required) {
-          sources.set(path, new Map());
+          sources.set(key, new Map());
           reconcile();
           return;
         }
@@ -180,13 +188,34 @@ export function subscribeWishes(
       },
     );
 
-  const unsubs: (() => void)[] = [listen(`groups/${groupId}/wishes`, 'wishes', true)];
+  const unsubs: (() => void)[] = [
+    listen(collection(firestore, 'groups', groupId, 'wishes'), 'wishes', 'wishes', true),
+  ];
   for (const recipientUid of scope.memberUids) {
-    // The viewer's own bucket is never opened: it is theirs to fill, not to read, and asking for it
-    // is the one query the rules answer with a denial.
+    // The viewer's own bucket is not queried: it is theirs to fill, not to read, and asking for it
+    // is the one query the rules deny. Both routes under somebody else's recipient are read:
+    // - `surprises` — the group's surprises, everyone but the recipient;
+    // - `ideas` — the proposals whose `viewerUids` name this viewer, which is the one filter
+    //   Firestore can prove from a document's own fields (the rules answer exactly this query).
     if (recipientUid === scope.viewerUid) continue;
     unsubs.push(
-      listen(`groups/${groupId}/recipientWishes/${recipientUid}/surprises`, `surprises/${recipientUid}`, false),
+      listen(
+        collection(firestore, 'groups', groupId, 'recipientWishes', recipientUid, 'surprises'),
+        `surprises/${recipientUid}`,
+        `surprises/${recipientUid}`,
+        false,
+      ),
+    );
+    unsubs.push(
+      listen(
+        query(
+          collection(firestore, 'groups', groupId, 'recipientWishes', recipientUid, 'ideas'),
+          where('viewerUids', 'array-contains', scope.viewerUid),
+        ),
+        `ideas/${recipientUid}`,
+        `ideas/${recipientUid}`,
+        false,
+      ),
     );
   }
 
@@ -209,16 +238,21 @@ export function subscribeWishes(
  */
 export async function createWish(groupId: string, draft: WishDraft): Promise<string> {
   const firestore = requireDb();
+  const idea = Array.isArray(draft.viewerUids);
   const surprise = isSurpriseWish(draft);
-  const wishRef = surprise
-    ? doc(collection(firestore, 'groups', groupId, 'recipientWishes', draft.recipientUid, 'surprises'))
-    : doc(collection(firestore, 'groups', groupId, 'wishes'));
+  const wishRef = idea
+    ? doc(collection(firestore, 'groups', groupId, 'recipientWishes', draft.recipientUid, 'ideas'))
+    : surprise
+      ? doc(collection(firestore, 'groups', groupId, 'recipientWishes', draft.recipientUid, 'surprises'))
+      : doc(collection(firestore, 'groups', groupId, 'wishes'));
   const batch = writeBatch(firestore);
 
   batch.set(wishRef, {
     recipientUid: draft.recipientUid,
     createdByUid: draft.createdByUid,
-    audience: 'group',
+    // An idea is a surprise seen by a named few: the recipient stays out of it, exactly as on the
+    // surprise path. `viewerUids` is only written where the path allows it.
+    ...(idea ? { audience: 'buyers', type: 'idea', viewerUids: draft.viewerUids } : { audience: 'group' }),
     title: draft.title.trim(),
     description: draft.description,
     category: draft.category,
@@ -232,20 +266,25 @@ export async function createWish(groupId: string, draft: WishDraft): Promise<str
     updatedAt: serverTimestamp(),
   });
 
-  batch.set(doc(firestore, `${wishRef.path}/private/state`), {
-    recipientUid: draft.recipientUid,
-    status: 'available',
-    isSurprise: surprise,
-    priceCents: draft.priceCents,
-    reservedByUid: null,
-    buyers: [],
-    // Rules v2 cannot map over a list of maps, so "one of the buyers" needs a parallel list
-    // of uids. The rules refuse a state without it, and every write below keeps it in step.
-    buyerUids: [],
-    openForMoreCollaborators: false,
-    maxCollaborators: null,
-    updatedAt: serverTimestamp(),
-  });
+  // An idea has no buyer space: it is a proposal nobody can reserve. Publishing it to the group
+  // (`moveWishVisibility`) is what gives it a state document, with a price and buyers like any
+  // other present.
+  if (!idea) {
+    batch.set(doc(firestore, `${wishRef.path}/private/state`), {
+      recipientUid: draft.recipientUid,
+      status: 'available',
+      isSurprise: surprise,
+      priceCents: draft.priceCents,
+      reservedByUid: null,
+      buyers: [],
+      // Rules v2 cannot map over a list of maps, so "one of the buyers" needs a parallel list
+      // of uids. The rules refuse a state without it, and every write below keeps it in step.
+      buyerUids: [],
+      openForMoreCollaborators: false,
+      maxCollaborators: null,
+      updatedAt: serverTimestamp(),
+    });
+  }
 
   await batch.commit();
   return wishRef.id;
@@ -420,7 +459,9 @@ export async function releaseWish(input: { groupId: string; wish: WishRef }): Pr
 export async function updateWishDetails(
   groupId: string,
   wish: WishRef,
-  patch: Partial<Pick<WishPublic, 'title' | 'description' | 'category' | 'url' | 'imageUrl' | 'storeName' | 'priority'>>,
+  patch: Partial<
+    Pick<WishPublic, 'title' | 'description' | 'category' | 'url' | 'imageUrl' | 'storeName' | 'priority' | 'viewerUids'>
+  >,
 ): Promise<void> {
   const firestore = requireDb();
   await updateDoc(faceRef(firestore, groupId, wish), {
@@ -453,4 +494,92 @@ export async function deleteWish(groupId: string, wish: WishRef): Promise<void> 
   batch.delete(doc(firestore, wishImagePath(groupId, wish)));
   batch.delete(faceRef(firestore, groupId, wish));
   await batch.commit();
+}
+
+/** How an item's audience changes: it moves between the two routes under the recipient. */
+export type VisibilityTarget = { kind: 'surprise' } | { kind: 'idea'; viewerUids: string[] };
+
+/**
+ * Changes **who may read an item** by moving the document, never by flipping a flag.
+ *
+ * Three choices in the form, two routes in storage, and the missing one is the point: an item is
+ * either a surprise the whole group sees (minus the recipient, which the route guarantees) or an
+ * idea only its author and the people they named may read. There is no third route in which the
+ * *recipient* is left out by a field — that would break their listing the moment the query touched
+ * a document they cannot read (`src/lib/wishes.ts`, the comment above `wishDocPath`).
+ *
+ * The move is one batch: the face and its buyer space are written at the target, the source face,
+ * its state and its photo are removed. `createdAt` and `createdByUid` travel with the copy, so the
+ * item keeps its author and its age. Moving is the author's call and only while nothing has been
+ * bought: the target path's create rule is the one that accepts a fresh state (`available`, no
+ * buyers), so an item that already has people on it cannot change class behind their backs.
+ */
+export async function moveWishVisibility(input: {
+  groupId: string;
+  wish: Wish;
+  target: VisibilityTarget;
+}): Promise<WishRef> {
+  const firestore = requireDb();
+  const { groupId, wish, target } = input;
+  const type = target.kind === 'idea' ? 'idea' : undefined;
+  const ref: WishRef = {
+    id: wish.id,
+    recipientUid: wish.recipientUid,
+    createdByUid: wish.createdByUid,
+    type,
+  };
+  const sourcePath = wishDocPath(groupId, wish);
+  const targetPath = wishDocPath(groupId, ref);
+
+  // Same route: only the list of viewers changes, and that is a field write the author owns.
+  if (sourcePath === targetPath) {
+    await updateDoc(doc(firestore, sourcePath), {
+      ...(target.kind === 'idea' ? { viewerUids: target.viewerUids } : {}),
+      updatedAt: serverTimestamp(),
+    });
+    return ref;
+  }
+
+  const sourceRef = doc(firestore, sourcePath);
+  const sourceState = doc(firestore, `${sourcePath}/private/state`);
+  const [faceSnap, stateSnap] = await Promise.all([getDoc(sourceRef), getDoc(sourceState)]);
+  if (!faceSnap.exists()) throw new AppError('unavailable');
+
+  // The raw data, so the server timestamps stay server timestamps; the class fields are rebuilt.
+  const { type: _type, viewerUids: _viewers, updatedAt: _updated, ...face } = faceSnap.data();
+
+  const batch = writeBatch(firestore);
+  batch.set(doc(firestore, targetPath), {
+    ...face,
+    audience: 'buyers',
+    ...(target.kind === 'idea' ? { type: 'idea', viewerUids: target.viewerUids } : {}),
+    updatedAt: serverTimestamp(),
+  });
+  // A surprise needs a buyer space; an idea must not have one. Moving to `surprises` therefore
+  // carries the old state when there is one and seeds an empty one when there is not (an idea
+  // never had a price or a buyer), and moving to `ideas` removes it with the rest of the source.
+  if (target.kind === 'surprise') {
+    batch.set(
+      doc(firestore, `${targetPath}/private/state`),
+      stateSnap.exists()
+        ? stateSnap.data()
+        : {
+            recipientUid: wish.recipientUid,
+            status: 'available',
+            isSurprise: true,
+            priceCents: null,
+            reservedByUid: null,
+            buyers: [],
+            buyerUids: [],
+            openForMoreCollaborators: false,
+            maxCollaborators: null,
+            updatedAt: serverTimestamp(),
+          },
+    );
+  }
+  batch.delete(sourceState);
+  batch.delete(doc(firestore, wishImagePath(groupId, wish)));
+  batch.delete(sourceRef);
+  await batch.commit();
+  return ref;
 }
