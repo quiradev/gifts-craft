@@ -89,7 +89,7 @@ merging them back was a manual job).
 | T09 | Translate the Phase 0 docs to English and align them with the new stack | `architect` | T01 | `t_4aa637d7` | blocked |
 | T10 | Group pages: wishes, draw, members, rules editor | `default` | T01 | — | done |
 | T11 | Store metadata + multi-store search on wish creation | `default` | T10 | — | done |
-| T12 | Surprise gifts: per-recipient path so the recipient cannot even list them | `fullstack-dev` | T03, T33 | `t_de52b5c4` | blocked · diseño cerrado (T12 mínimo, `MODES §11.3`; visibilidad por modo decidida 2026-12-13) |
+| T12 | Sorpresas en su propia ruta: el dueño de la lista no las recibe | `default` | T03 | `t_de52b5c4` | review · mínimo construido; reglas por desplegar; acotar por reparto necesita T33 |
 | T13 | Gift lifecycle chats: negotiation thread + per-recipient chat | `fullstack-dev` | T10, T12 | `t_983b496b` | blocked |
 | T14 | Live rules verification script with two throwaway accounts | `default` | T03 | — | done |
 | T15 | Firestore data durability: backup and restore plan before opening to the public | `architect` | T03, T14 | `t_942ba715` | blocked · export verified, restore pending |
@@ -513,9 +513,9 @@ hoja volcado con `react-dom/server` en cinco configuraciones (lista propia, cieg
 reservada, ajeno sin permiso, crear) para comprobar que el lápiz, el precio de solo lectura y el
 botón de borrar aparecen exactamente donde la regla los deja.
 
-**Lo que no lleva:** editar el precio (decisión B4, arriba) y borrar una sorpresa propia (la lista
-es de otro). Ninguna de las dos necesita código nuevo el día que se decida: son dos ramas de regla
-y un campo.
+**Lo que no lleva:** editar el precio (decisión B4, arriba). Borrar una sorpresa propia, que
+tampoco traía, sí se puede desde T12 — y tenía que poder: el dueño de la lista no la ve, así que
+sin eso nadie salvo un admin podía deshacer una sorpresa añadida por error.
 
 **Sin caso nuevo en `verify:rules`:** el script ya cubre las dos direcciones de esta regla que
 importan (el destinatario **sí** reescribe su deseo, un miembro ajeno **no**), pero la rama del
@@ -762,21 +762,46 @@ up behaving like a Kings gift and vice versa. Verified: build + 29 unit tests gr
 an 8s hard timeout, and a manual fallback that never blocks saving. Store search cards for
 Amazon.es, AliExpress, El Corte Inglés, PcComponentes, MediaMarkt and Google Shopping.
 
-### T12 — Surprise gifts (diseño cerrado 2026-12-12, `MODES §11.3`)
-Firestore rejects a whole query when any candidate document is denied, so a surprise cannot live
-in `wishes`. Decided shape: one document per surprise at
-`recipientWishes/{rid}/surprises/{wishId}` (face + state together), readable by every member
-except the recipient, writable by any member when `wishlistMode != 'strict_list'`; `audience`
-and `isSurprise` disappear and `createWish` stops writing them. `recipientWishes/{rid}/items`
-arrives with T25, not here. Cost: one lazy query per opened recipient. Not built yet.
+### T12 — Sorpresas en su propia ruta (review: construido, reglas por desplegar)
 
-**Alineado con el dueño el 2026-12-13.** Lo que él pidió —en modo sorteo la sorpresa la ve **solo
-quien tiene que regalar**, en «todos a todos» todo el grupo— se decide en `MODES §11.3`, y sustituye
-al «legible por todos menos el destinatario» que decía este párrafo. La regla del ciclo puede
-escribirse contra el mapa del grupo que existe hoy, pero ese mapa es justo lo que quita T33 (B1), y
-es la fuga que hoy deja el reparto entero en manos de cualquier miembro: por eso el orden es
-**T33 → T12**, para no escribir y desplegar la regla dos veces. El precio de una sorpresa no
-necesita regla propia: viaja en el documento que solo leen los que regalan.
+**El fallo, del dueño:** «he agregado un deseo en otra lista y se ha publicado, lo ha visto la otra
+persona». Y era verdad, y no era un descuido de la interfaz: el deseo se escribía en `wishes`, y esa
+colección la lista el destinatario. Firestore **falla la consulta entera** en cuanto un candidato no
+pasa la regla, así que «todos menos él» no cabe como campo en la colección que él lee.
+
+**Construido (el mínimo de `MODES §11.3`):**
+
+| Pieza | Qué hace |
+|---|---|
+| `groups/{gid}/recipientWishes/{rid}/surprises/{id}` | una sorpresa vive aquí, con su `private/state` debajo, igual que un deseo normal |
+| `firestore.rules` | `match` propio: lee todo miembro **salvo `rid`**; escribe su autor si `wishlistMode != 'strict_list'`; edita su autor (T49: ni un admin); borra su autor o un admin. El `private/state` lleva la misma máquina de estados, copiada, con el destinatario leído del **path** en vez de un campo |
+| `src/lib/wishes.ts` | `isSurpriseWish` y `wishDocPath` — la ruta, pura y con tests, para que el cliente y las reglas no se separen |
+| `src/data/wishes.ts` | `createWish` elige la ruta; todas las funciones de estado y de edición reciben el deseo (no el id) y sacan la ruta de ahí; el feed abre **un bucket por cada otro miembro** y nunca el propio |
+| `src/data/groupAdmin.ts` | la cascada de T18 borra también las sorpresas de cada bucket: sin eso el grupo dejaba huérfanos ilegibles |
+
+**Lo que esto arregla de paso:** el autor de una sorpresa puede **borrarla** (antes no podía nadie
+salvo un admin, y el dueño de la lista ni la ve), y una sorpresa borrada no deja el `state` huérfano.
+
+**Verificado:** `tsc --noEmit` limpio, **105 tests** (5 nuevos: las dos rutas, el bucket por miembro
+que nunca es el propio, la sorpresa en el tablero con su buyer space debajo, y el borrado por el
+autor), build verde. **Sin desplegar y sin caminar:** este contenedor no tiene `.env` ni Java, así
+que `npm run verify:rules` no se ha corrido y las reglas no están liberadas.
+
+**Pasos obligatorios, en este orden, en ULTRON:**
+
+1. `firebase deploy --only firestore:rules` — **antes de crear otra sorpresa**: con las reglas viejas
+   la ruta nueva no existe y el alta falla con `permission-denied`.
+2. `npm run verify:rules` — la suite no tiene caso para la ruta nueva; el que hay que añadir es «el
+   destinatario no puede leer ni listar `recipientWishes/{rid}/surprises`, y el resto sí».
+3. El deseo que ya se publicó: **bórralo y vuelve a añadirlo**. Se fue a `wishes` con las reglas
+   viejas, así que sigue visible para esa persona hasta que lo quites (como creador del grupo puedes
+   borrarlo; o un admin). No hay script de migración a propósito: mover documentos de producción con
+   un script que no se puede probar aquí es peor que dos clics.
+
+**Lo que sigue pendiente:** en `secret_santa` la sorpresa la ve **todo el grupo menos él**, no solo
+quien regala. Acotarlo es la regla por modo de `MODES §11.3`, y necesita el reparto en su propio
+documento (T33). Hasta entonces la promesa es la de `all_to_all` en los dos modos, y así está escrito
+en `PRODUCT-SPEC §5.1`.
 
 ### T13 — Chats
 Negotiation thread per reserved gift (with aliases in `hidden` mode) and the per-recipient
@@ -915,3 +940,4 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-13 | **La visibilidad de la sorpresa, decidida y alineada.** El dueño la cerró en una frase: la sorpresa la meten otros y **el dueño de la lista no la ve ni sabe que existe**; en modo sorteo la ve **solo quien le regala**, en «todos a todos» todo el grupo; y el precio de una sorpresa no se le enseña al resto. `MODES §11.3` deja de decir «legible por todos menos el destinatario» y pasa a una tabla por modo con la regla escrita para cada uno; `PRODUCT-SPEC §5.1` y `§7.1` recogen la promesa fuerte (el destinatario no recibe el documento, no un documento con campos vacíos). El precio de una sorpresa no pide regla propia: viaja en el documento que solo leen los que regalan — y por eso **no** se arregla con un campo en la colección que hoy lee todo el grupo. Consecuencia de orden: la regla del ciclo se apoya en el reparto, así que **T33 (B1) va antes que T12**, y T12 se declara dependiente de ella. Nada construido: es la decisión escrita, y ninguna regla de ceguera se despliega sin emulador o credenciales. |
 | 2026-12-13 | **T50: el botón de recargar ya recarga.** El dueño lo reportó sobre lo desplegado: el aviso de versión nueva sale, «Ahora no» funciona y **«Recargar» no hace nada**; a mano, dos o tres recargas y entonces sí. La causa estaba en el atajo: `updateServiceWorker(true)` del plugin recarga **solo** desde `controllerchange`, y si el evento se pierde (worker que se activó solo, pestaña nunca controlada, instalación que no llegó a `waiting`) el clic se queda sin nada que hacer; encima, con `prompt` la navegación la sirve el worker viejo, que es por lo que hacen falta varias. Ahora `applyUpdate()` (`src/lib/pwa.ts`) pide `SKIP_WAITING`, espera el relevo con **tope de 1,5 s** y **recarga siempre**; sin worker en espera recarga y ya; y a la **segunda pulsación** en la misma pestaña se lleva el worker por delante (`unregister` + borrar cachés), que es exactamente lo que el dueño hacía a mano. Contador en `sessionStorage`, botón deshabilitado con `pwa.update.working` y liberado a los 3 s si la navegación no ocurre. Verificado con un banco local de dos builds consecutivos en `localhost`: reproduce el aviso, clic real, recarga al bundle nuevo en los dos caminos; `tsc` limpio, **101 tests** (6 nuevos) y build verde. Falta el dispositivo del dueño, y ojo: el arreglo viaja en el bundle, así que la primera actualización posterior hay que hacerla todavía a mano. |
 | 2026-12-13 | **T51: el deseo entero, en una hoja.** El dueño lo dijo simple: «no permite hacer clic en un deseo para ver las notas o toda la información… el enlace que ha puesto». Era literal — `line-clamp-2` en las notas, sin categoría, el enlace metido en un `<button>` — y el destinatario no podía abrir **nada**. Ahora **la tarjeta entera es un botón** (`wishes.openLabel`) y `ReserveSheet` pasa a **`WishDetailSheet`**: una sola hoja que enseña miniatura, título completo, categoría, notas enteras (`whitespace-pre-line`) y el enlace de la tienda, y que conserva el ciclo de vida entero. Se va el botón «Lo compro yo» de la tarjeta (era una segunda puerta, etiquetada antes de leer qué era) y `common.edit` entra en el pie de la hoja. De paso, un fallo que solo se veía al poder abrir tu propia lista: el bloque de dinero salía vacío delante del destinatario; ahora va con `!blind`. `reserve.title` muere. Verificado con `react-dom/server` en cuatro configuraciones, `tsc` limpio, **101 tests** y build verde; falta el paseo con datos reales. Queda registrada **T52** (azar entre los libres + deslizar entre deseos) con las tres decisiones que necesita, sin construir nada. |
+| 2026-12-13 | **T12: la sorpresa se muda, y el dueño de la lista deja de verla.** El dueño lo cazó en producción: «he agregado un deseo en otra lista y se ha publicado». No era la interfaz — el deseo se escribía en `wishes`, la colección que el destinatario lista, y Firestore tira **la consulta entera** si un candidato no pasa la regla, así que «todos menos él» no cabe como campo. Ahora una sorpresa vive en `groups/{gid}/recipientWishes/{rid}/surprises/{id}` con su `private/state` debajo, con `match` propio: lee todo miembro salvo `rid`, escribe y edita su autor (ni un admin, T49), borra su autor o un admin. `wishDocPath`/`isSurpriseWish` son puras y con tests; `createWish` elige la ruta, las funciones de estado reciben el deseo en vez del id, y el feed abre **un bucket por cada otro miembro y nunca el propio**. La cascada de T18 borra también esos buckets. **105 tests** (5 nuevos), `tsc` y build verdes. **Las reglas no están desplegadas** y `verify:rules` no se ha corrido (sin `.env` ni Java aquí): desplegar **antes** de crear otra sorpresa, y el deseo ya publicado se borra y se vuelve a añadir (no hay script de migración a propósito). Sigue pendiente acotar la lectura al que regala en `secret_santa`, que necesita T33. |

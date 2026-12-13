@@ -53,6 +53,10 @@ service cloud.firestore {
       return /databases/$(database)/documents/groups/$(gid)/wishes/$(wishId);
     }
 
+    function surpriseRef(gid, rid, wishId) {
+      return /databases/$(database)/documents/groups/$(gid)/recipientWishes/$(rid)/surprises/$(wishId);
+    }
+
     // The recipient of a wish is read from the *parent* document, never from the copy the
     // client leaves in `private/state`: that copy is written by whoever creates the wish and
     // a forged one used to hand the buyer list to the person the gift is for.
@@ -476,6 +480,183 @@ service cloud.firestore {
         // it admin-only left an unreadable orphan behind every wish its owner deleted.
         allow delete: if isMember(gid)
           && (uid() == wishRecipient(gid, wishId) || isAdmin(gid));
+      }
+    }
+
+    // ── surprises ──────────────────────────────────────────────────────────────
+    // A wish somebody else wrote into your list. It cannot live in `wishes`: Firestore answers a
+    // *query* as a whole, so a single denied candidate turns the recipient's own list into
+    // `permission-denied`. So it lives in the recipient's bucket, and the path segment names the
+    // person it is for — the one uid a rule can use without trusting a field (B2).
+    //
+    // Read: every member except `rid`. Written by its author while the list is not closed.
+    match /groups/{gid}/recipientWishes/{rid}/surprises/{wishId} {
+      allow read: if isMember(gid) && uid() != rid;
+
+      allow create: if isMember(gid)
+        && uid() != rid
+        && request.resource.data.createdByUid == uid()
+        && request.resource.data.recipientUid == rid
+        // `strict_list`: everybody tends only their own list, so no surprise exists at all.
+        && wishSetting(gid, 'wishlistMode', 'flexible') != 'strict_list'
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 200;
+
+      // Its author rewrites it — an admin does not rewrite somebody else's list (T49) — and the
+      // field whitelist is the same as a normal item's: no price, no recipient.
+      allow update: if isMember(gid)
+        && uid() != rid
+        && uid() == resource.data.createdByUid
+        && changedKeys().hasOnly([
+             'title', 'description', 'category', 'url', 'imageUrl', 'storeName', 'updatedAt',
+           ]);
+
+      // The author can take their own surprise back, and an admin can moderate. The list's owner
+      // cannot: they cannot even read it.
+      allow delete: if isMember(gid)
+        && uid() != rid
+        && (uid() == resource.data.createdByUid || isAdmin(gid));
+
+      match /private/{docId} {
+        allow read: if isMember(gid) && uid() != rid;
+
+        // Placeholder only. `buyerUids` mirrors the buyers' uids because rules v2 cannot map
+        // over a list of maps; it is what makes "one of the buyers" expressible below.
+        //
+        // The copy of `recipientUid` is optional now that every read derives the recipient
+        // from the parent wish. Absent is fine; present must not lie.
+        allow create: if isMember(gid)
+          && uid() != rid
+          && docId == 'state'
+          // The copy of the recipient is optional (the rule knows it from the path); present, it
+          // must not lie. There is no recipient-writing exception here: whoever the gift is for
+          // cannot even read this document, let alone seed it.
+          && request.resource.data.get('recipientUid', rid) == rid
+          && request.resource.data.status == 'available'
+          && request.resource.data.buyers == []
+          && request.resource.data.buyerUids == []
+          && request.resource.data.get('reservedByUid', null) == null;
+
+        // The state machine of PRODUCT-SPEC §6, and nothing else:
+        //   available → reserved   the caller is the one and only first buyer
+        //   reserved  → reserved   joining a pooled reservation: one row arrives, the caller's
+        //   reserved  → bought     a buyer of this reservation (or, before the uid mirror
+        //                          existed, whoever reserved it)
+        //   reserved  → available  whoever reserved it, or an admin
+        //   bought    → reserved   an admin, undoing a mistake
+        //   X         → X          a buyer: their amount, their paid flag, the collaborators
+        //
+        // Who the caller is comes from the STORED document, never from the payload. Asking
+        // `uid() in request.resource.data.buyerUids` let any member name themselves in the
+        // same write and then rewrite every row of a gift that was already bought.
+        //
+        // The address of a row is still the whole array (`buyers`), so the branch pins its
+        // size: nobody is added or dropped except through the joining branch. Known limit,
+        // documented in docs/DATA-MODEL.md §5: a buyer can touch another buyer's row while
+        // the size stays the same. Only a per-buyer subdocument closes that.
+        allow update: if isMember(gid)
+          && uid() != rid
+          && request.resource.data.get('recipientUid', null) == resource.data.get('recipientUid', null)
+          && changedKeys().hasOnly([
+               'status', 'buyers', 'buyerUids', 'reservedByUid', 'openForMoreCollaborators',
+               'maxCollaborators', 'boughtAt', 'boughtByUid', 'updatedAt',
+             ])
+          && (
+               (resource.data.status == 'available'
+                 && request.resource.data.status == 'reserved'
+                 && request.resource.data.buyers.size() == 1
+                 && request.resource.data.buyers[0].uid == uid()
+                 && request.resource.data.buyerUids == [uid()]
+                 && request.resource.data.get('reservedByUid', null) == uid())
+            || (resource.data.status == 'reserved'
+                 && request.resource.data.status == 'bought'
+                 && (uid() in resource.data.get('buyerUids', [])
+                   // A reservation written before the mirror existed has no `buyerUids`: its
+                   // reserver can still close it, and the write seeds the list.
+                   || uid() == resource.data.get('reservedByUid', null))
+                 && request.resource.data.buyers == resource.data.buyers
+                 // Closing a purchase does not get to rewrite who its buyers are. A document
+                 // from before the mirror may seed it here, but only complete and true.
+                 && (request.resource.data.get('buyerUids', [])
+                     == resource.data.get('buyerUids', [])
+                   || (resource.data.get('buyerUids', []).size() == 0
+                     && request.resource.data.buyerUids.size()
+                        == request.resource.data.buyers.size()))
+                 && request.resource.data.get('boughtByUid', null) == uid())
+            || (resource.data.status == 'reserved'
+                 && request.resource.data.status == 'available'
+                 && (uid() == resource.data.get('reservedByUid', null) || isAdmin(gid))
+                 && request.resource.data.buyers == []
+                 && request.resource.data.buyerUids == []
+                 && request.resource.data.get('reservedByUid', null) == null)
+            || (resource.data.status == 'bought'
+                 && request.resource.data.status == 'reserved'
+                 && isAdmin(gid)
+                 && request.resource.data.buyers == resource.data.buyers)
+            // Joining somebody else's open reservation: nobody new but the caller, one row
+            // more, every row that was there preserved, and the mirror already complete so
+            // the newcomer cannot pick whom it names. A legacy reservation (no mirror) is
+            // seeded by its reserver or an admin first; until then nobody else can join.
+            || (resource.data.status == 'reserved'
+                 && request.resource.data.status == 'reserved'
+                 && !(uid() in resource.data.get('buyerUids', []))
+                 && resource.data.get('buyerUids', []).size()
+                    == resource.data.buyers.size()
+                 && request.resource.data.buyers.size() == resource.data.buyers.size() + 1
+                 && request.resource.data.buyers.hasAll(resource.data.buyers)
+                 && request.resource.data.buyerUids.hasAll(resource.data.get('buyerUids', []))
+                 && request.resource.data.buyerUids.size() == resource.data.get('buyerUids', []).size() + 1
+                 && request.resource.data.buyerUids.hasAll([uid()])
+                 && request.resource.data.get('reservedByUid', null)
+                    == resource.data.get('reservedByUid', null)
+                 && request.resource.data.get('openForMoreCollaborators', null)
+                    == resource.data.get('openForMoreCollaborators', null)
+                 && request.resource.data.get('maxCollaborators', null)
+                    == resource.data.get('maxCollaborators', null))
+            // A buyer keeps their own row in step: same status, same rows, same buyers. The
+            // reservation's authorship is not rewritten here either — the row-edit branch
+            // used to leave `reservedByUid` free, so a joined buyer could name themselves
+            // reserver in one write and release somebody else's reservation in the next.
+            || (request.resource.data.status == resource.data.status
+                 && (uid() in resource.data.get('buyerUids', [])
+                   || (resource.data.get('reservedByUid', null) == uid()
+                     && resource.data.get('buyerUids', []).size() == 0))
+                 && request.resource.data.get('reservedByUid', null)
+                    == resource.data.get('reservedByUid', null)
+                 && request.resource.data.get('boughtByUid', null)
+                    == resource.data.get('boughtByUid', null)
+                 && request.resource.data.get('boughtAt', null)
+                    == resource.data.get('boughtAt', null)
+                 && request.resource.data.buyers.size() == resource.data.buyers.size()
+                 && (request.resource.data.get('buyerUids', []) == resource.data.get('buyerUids', [])
+                   // First write over a document from before the mirror existed: it is seeded
+                   // from the rows that are already there, and only complete, or the next
+                   // buyer would be locked out of their own row.
+                   || (resource.data.get('buyerUids', []).size() == 0
+                     && request.resource.data.buyerUids.size()
+                        == request.resource.data.buyers.size()
+                     && request.resource.data.buyerUids.hasAll([uid()]))))
+          );
+
+        // The price and the surprise flag are the wish's, not the buyer's: a buyer does not
+        // get to reprice the present nor to un-surprise it. This is its own rule on purpose.
+        // Folded into the six-branch chain above as `|| isAdmin(gid)`, every price write had
+        // to evaluate that whole chain and died at Firestore's 1,000-expression ceiling, so
+        // even the owner's correction got 403 and the two price cases in the suite passed for
+        // the wrong reason. Here a non-admin fails cheaply at `isAdmin` and an admin passes.
+        allow update: if isMember(gid)
+          && uid() != rid
+          && isAdmin(gid)
+          && changedKeys().hasOnly(['priceCents', 'isSurprise', 'updatedAt']);
+
+        // The same pair that may delete the public face: the recipient, or an admin. Leaving
+        // it admin-only left an unreadable orphan behind every wish its owner deleted.
+        // The author takes their own surprise back, or an admin moderates: the pair in the
+        // face's delete rule, read from the face so it is the same answer for both documents.
+        allow delete: if isMember(gid)
+          && uid() != rid
+          && (uid() == get(surpriseRef(gid, rid, wishId)).data.createdByUid || isAdmin(gid));
       }
     }
   }

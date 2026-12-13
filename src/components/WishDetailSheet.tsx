@@ -136,7 +136,7 @@ export function WishDetailSheet({
                 void run(() =>
                   reserveWish({
                     groupId,
-                    wishId: wish.id,
+                    wish,
                     uid: viewerUid,
                     alias: `#${buyers.length + 1}`,
                     amountCents,
@@ -158,7 +158,7 @@ export function WishDetailSheet({
                 void run(() =>
                   joinWish({
                     groupId,
-                    wishId: wish.id,
+                    wish,
                     uid: viewerUid,
                     amountCents,
                     maxCollaborators: state?.maxCollaborators ?? settings.maxCollaboratorsPerGift,
@@ -175,7 +175,7 @@ export function WishDetailSheet({
             <button
               type="button"
               disabled={busy}
-              onClick={() => void run(() => confirmBought({ groupId, wishId: wish.id, uid: viewerUid }))}
+              onClick={() => void run(() => confirmBought({ groupId, wish, uid: viewerUid }))}
               className="touch-target flex-1 rounded-xl bg-success px-4 font-semibold text-surface disabled:opacity-50"
             >
               {t('wishes.markBought')}
@@ -186,7 +186,7 @@ export function WishDetailSheet({
             <button
               type="button"
               disabled={busy}
-              onClick={() => void run(() => releaseWish({ groupId, wishId: wish.id }))}
+              onClick={() => void run(() => releaseWish({ groupId, wish }))}
               className="touch-target rounded-xl border border-border px-4 text-muted disabled:opacity-50"
             >
               {t('wishes.release')}
@@ -379,7 +379,7 @@ export function WishDetailSheet({
                         onClick={() =>
                           void setBuyerPaid({
                             groupId,
-                            wishId: wish.id,
+                            wish,
                             uid: buyer.uid,
                             paid: !buyer.paid,
                           })

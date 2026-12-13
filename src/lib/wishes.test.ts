@@ -3,6 +3,8 @@ import { DEFAULT_PRESETS, normalizeSettings } from './settings';
 import {
   activeGiftsFor,
   canDeleteWish,
+  isSurpriseWish,
+  wishDocPath,
   canEditWish,
   canJoin,
   canRelease,
@@ -288,15 +290,16 @@ describe('editing a wish somebody already created', () => {
     expect(canEditWish(reserved, 'ana').ok).toBe(true);
   });
 
-  it('lets the list owner or an admin delete, and nobody else', () => {
+  it('lets the list owner, the author and an admin delete, and nobody else', () => {
     // Deleting keeps the admin branch, and it has to: the group cascade of T18 removes every
     // wish and its private state as the owner, who is not the recipient of most of them.
     const surprise = wish({ recipientUid: 'marta', createdByUid: 'ana' });
     expect(canDeleteWish(surprise, 'marta', 'member').ok).toBe(true);
     expect(canDeleteWish(surprise, 'luis', 'admin').ok).toBe(true);
     expect(canDeleteWish(surprise, 'luis', 'owner').ok).toBe(true);
-    // The author of a surprise may edit it, not make it vanish from somebody else list.
-    expect(canDeleteWish(surprise, 'ana', 'member')).toEqual({ ok: false, code: 'not_authors' });
+    // The author takes their own surprise back — since T12 the list's owner cannot even see it,
+    // so without this nobody but an admin could undo a surprise added by mistake.
+    expect(canDeleteWish(surprise, 'ana', 'member').ok).toBe(true);
     expect(canDeleteWish(surprise, 'luis', 'member')).toEqual({ ok: false, code: 'not_authors' });
   });
 });
@@ -323,5 +326,26 @@ describe('lazy buyer space', () => {
       maxBudgetCents: 5000,
     });
     expect(needsEveryWishState(settingsOff)).toBe(false);
+  });
+});
+
+/**
+ * The two storage shapes. This is the half of T12 the client owns, and the half a reviewer can
+ * check without a database: the path the app writes to and the path the rules `match` have to be
+ * the same one, spelled the same way.
+ */
+describe('where a wish lives', () => {
+  it('keeps a line of your own list in `wishes`', () => {
+    const mine = { id: 'w1', recipientUid: 'marta', createdByUid: 'marta' };
+    expect(isSurpriseWish(mine)).toBe(false);
+    expect(wishDocPath('g1', mine)).toBe('groups/g1/wishes/w1');
+  });
+
+  it('moves a surprise into the bucket of the person it is for', () => {
+    // The path segment names the recipient, which is what lets the rules deny them the document
+    // without trusting a field (B2) and without breaking the query of their own list (T12).
+    const surprise = { id: 'w2', recipientUid: 'marta', createdByUid: 'ana' };
+    expect(isSurpriseWish(surprise)).toBe(true);
+    expect(wishDocPath('g1', surprise)).toBe('groups/g1/recipientWishes/marta/surprises/w2');
   });
 });

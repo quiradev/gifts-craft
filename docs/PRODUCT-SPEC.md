@@ -127,9 +127,11 @@ tienda, precio.
 
 - `isSurprise: true` → creado por alguien **distinto** del destinatario (solo
   permitido en `flexible` o `free_ideas`). El destinatario **no recibe el documento**: no es un
-  campo oculto, es que su consulta no lo devuelve. Quién lo ve lo decide el modo (decisión del
-  dueño, 2026-12-13): en `all_to_all`, todo el grupo menos él; en `secret_santa`, **solo quien
-  tiene que regalarle**. El precio viaja en ese mismo documento, así que tampoco lo ve nadie más.
+  campo oculto, es que vive en otra ruta (`recipientWishes/{rid}/surprises`) y su consulta no lo
+  devuelve. **Hoy lo ve todo el grupo menos él, en los dos modos**; acotarlo en `secret_santa` a
+  «solo quien tiene que regalarle» (decisión del dueño, 2026-12-13) necesita el reparto en su
+  propio documento (T33) y está pendiente. El precio viaja en ese mismo documento, así que tampoco
+  lo ve nadie más.
   Y al destinatario no le llega ni el deseo ni **cuánto se ha gastado el resto**: ni precio, ni
   importes, ni quién la compró (2026-12-12). Aunque haya escrito su lista, los demás pueden
   regalarle algo que no está en ella.
@@ -219,9 +221,9 @@ Para todo deseo con `recipientUid === currentUser.uid`, el destinatario **no rec
 negociación ni mensajes del chat de destinatario. Se cumple por reglas de Firestore,
 no por ocultación en UI. Ver `docs/DATA-MODEL.md §4`.
 
-Para una **sorpresa** la promesa es más fuerte (T12, `MODES §11.3`): el destinatario no recibe el
-documento —su consulta no lo devuelve— en vez de recibirlo con campos vacíos, y quién puede leerlo
-depende del modo: todo el grupo en `all_to_all`, solo quien le regala en `secret_santa`.
+Para una **sorpresa** la promesa es más fuerte (T12): el destinatario no recibe el documento —su
+consulta no lo devuelve— en vez de recibirlo con campos vacíos. Hoy lo lee todo el grupo menos él,
+en los dos modos; acotarlo al que regala en `secret_santa` espera a T33 (`MODES §11.3`).
 
 ### 7.2 Canal de negociación (`reserved`)
 

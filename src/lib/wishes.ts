@@ -259,8 +259,41 @@ export function canEditWish(wish: Wish, viewerUid: string): Decision {
  */
 export function canDeleteWish(wish: Wish, viewerUid: string, role: ViewerRole): Decision {
   if (wish.recipientUid === viewerUid) return ALLOW;
+  // The author takes their own surprise back. Without this nobody but an admin could undo a
+  // surprise added by mistake: the list's owner cannot even see it (T12).
+  if (wish.createdByUid === viewerUid) return ALLOW;
   if (role !== 'member') return ALLOW;
   return deny('not_authors');
+}
+
+/**
+ * A wish written by somebody else — a surprise — and the reason it cannot live in `wishes` with the
+ * rest.
+ *
+ * Firestore authorises per document but answers *queries* as a whole: one candidate document the
+ * caller may not read turns the entire list into `permission-denied`. So "everybody but the
+ * recipient reads this" cannot be a field in a collection the recipient lists — it has to be a
+ * different path, and the move is what keeps the promise `PRODUCT-SPEC §5.1` makes.
+ */
+export function isSurpriseWish(wish: Pick<Wish, 'recipientUid' | 'createdByUid'>): boolean {
+  return wish.recipientUid !== wish.createdByUid;
+}
+
+/**
+ * Where a wish document lives: `groups/{gid}/wishes/{id}` for a line in your own list, or
+ * `groups/{gid}/recipientWishes/{rid}/surprises/{id}` for a surprise in somebody else's. The buyer
+ * space is `…/private/state` under either of them.
+ *
+ * Pure on purpose: the rules carry the same two paths by hand, so this string and those `match`
+ * blocks have to agree, and a unit test is the cheapest way to keep the client honest.
+ */
+export function wishDocPath(
+  groupId: string,
+  wish: { id: string; recipientUid: string; createdByUid: string },
+): string {
+  return isSurpriseWish(wish)
+    ? `groups/${groupId}/recipientWishes/${wish.recipientUid}/surprises/${wish.id}`
+    : `groups/${groupId}/wishes/${wish.id}`;
 }
 
 /** Buyers are never shown to the recipient, and masked entirely in `hidden` mode. */

@@ -228,11 +228,30 @@ export async function deleteGroupCascade(groupId: string, requesterUid: string):
     getDocs(collection(firestore, 'groups', groupId, 'wishes')),
   ]);
 
+  /**
+   * Surprises live under each member's bucket (T12), so the cascade has to walk them too:
+   * subcollections do not disappear with their parent, and an orphan nobody can read is exactly
+   * the end state this function exists to avoid. The buckets come from the membership documents
+   * rather than from `memberUids`, so a run over a group whose counter disagrees with its members
+   * still cleans what is actually there.
+   */
+  const surpriseBuckets = await Promise.all(
+    members.docs.map((member) =>
+      getDocs(collection(firestore, 'groups', groupId, 'recipientWishes', member.id, 'surprises')),
+    ),
+  );
+
   const refs = [
     ...wishes.docs.flatMap((wish) => [
       doc(firestore, 'groups', groupId, 'wishes', wish.id, 'private', 'state'),
       wish.ref,
     ]),
+    ...surpriseBuckets.flatMap((bucket) =>
+      bucket.docs.flatMap((surprise) => [
+        doc(firestore, `${surprise.ref.path}/private/state`),
+        surprise.ref,
+      ]),
+    ),
     ...members.docs.map((member) => member.ref),
   ];
 

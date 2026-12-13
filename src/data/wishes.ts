@@ -9,7 +9,7 @@ import {
 } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
 import { db } from '../firebase';
-import { nextAlias } from '../lib/wishes';
+import { isSurpriseWish, nextAlias, wishDocPath } from '../lib/wishes';
 import type { Buyer, Wish, WishPrivate, WishPublic } from '../lib/wishes';
 import { AppError } from './groups';
 
@@ -17,24 +17,28 @@ import { AppError } from './groups';
  * Wish access layer.
  *
  * The recipient's blindness is enforced in two places and both matter:
- *   - Firestore rules deny the recipient the `private/state` sibling document;
- *   - here, a failed state read is treated as "no state", never as an error, so the
- *     recipient's UI simply has nothing to hide.
+ *   - Firestore rules deny the recipient a surprise outright, and deny them the `private/state`
+ *     of anything;
+ *   - here, a failed state read is treated as "no state", never as an error, so the recipient's
+ *     UI simply has nothing to hide.
  *
- * The public collection carries a single uniform rule (`isMember`) on purpose: Firestore
- * refuses a whole query if any candidate document fails the rule, so mixing
- * recipient-visible and recipient-hidden documents in one collection would break listing
- * for the recipient entirely. Surprise gifts therefore need their own per-recipient path
- * (see docs/DATA-MODEL.md), not an `audience` field.
+ * Two storage shapes, and the split is not cosmetic (`src/lib/wishes.ts: wishDocPath`):
+ *
+ *   groups/{gid}/wishes/{id}                              a line in your own list
+ *   groups/{gid}/recipientWishes/{rid}/surprises/{id}      a surprise in somebody else's
+ *
+ * Firestore fails a whole *query* when one candidate document is denied, so "everybody in the group
+ * except the recipient" cannot be a field of a collection the recipient lists. The recipient never
+ * queries the second path, which is what makes the promise real rather than cosmetic.
  */
 
 const MAX_WATCHED_WISHES = 80;
 
 /**
- * A live wish list. The public faces come from one collection listener; the buyer space of
- * each wish is a separate document (per-document rules cannot be checked on a collection
- * query), so it is opened on demand: the cards call `watch` when they scroll into view.
- * A hundred-wish board therefore costs the listeners that are on screen, not a hundred.
+ * A live wish list. The public faces come from one listener per source — the group's `wishes` plus
+ * one bucket of surprises per *other* member — and the buyer space of each wish is a separate
+ * document (per-document rules cannot be checked on a collection query), so it is opened on demand:
+ * the cards call `watch` when they scroll into view.
  */
 export type WishFeed = {
   watch: (wishId: string) => void;
@@ -53,13 +57,23 @@ export type WishDraft = {
   createdByUid: string;
 };
 
+/** The three fields needed to say where a wish lives. */
+export type WishRef = Pick<Wish, 'id' | 'recipientUid' | 'createdByUid'>;
+
 function requireDb(): Firestore {
   if (!db) throw new AppError('unavailable');
   return db;
 }
 
+const faceRef = (firestore: Firestore, groupId: string, wish: WishRef) =>
+  doc(firestore, wishDocPath(groupId, wish));
+
+const stateRef = (firestore: Firestore, groupId: string, wish: WishRef) =>
+  doc(firestore, `${wishDocPath(groupId, wish)}/private/state`);
+
 export function subscribeWishes(
   groupId: string,
+  scope: { viewerUid: string; memberUids: string[] },
   onChange: (wishes: Wish[]) => void,
   options: { eager?: boolean } = {},
 ): WishFeed {
@@ -71,13 +85,18 @@ export function subscribeWishes(
   const eager = options.eager === true;
   let warned = false;
 
-  const faces = new Map<string, WishPublic>();
+  /** One map per source path, so a snapshot of one bucket cannot prune another. */
+  const sources = new Map<string, Map<string, WishPublic>>();
+  /** id → document path, needed to build the buyer-space reference. */
+  const paths = new Map<string, string>();
   const states = new Map<string, WishPrivate | null>();
   const stateUnsubs = new Map<string, () => void>();
   const requested = new Set<string>();
 
   const emit = () => {
-    const list: Wish[] = [...faces.values()]
+    const merged = new Map<string, WishPublic>();
+    for (const bucket of sources.values()) for (const [id, face] of bucket) merged.set(id, face);
+    const list: Wish[] = [...merged.values()]
       .map((face) => ({ ...face, state: states.get(face.id) ?? null }))
       .sort((a, b) => a.title.localeCompare(b.title));
     onChange(list);
@@ -85,15 +104,17 @@ export function subscribeWishes(
 
   const watch = (wishId: string) => {
     requested.add(wishId);
-    if (stateUnsubs.has(wishId) || !faces.has(wishId)) return;
+    if (stateUnsubs.has(wishId)) return;
+    const path = paths.get(wishId);
+    if (!path) return;
     const unsubscribe = onSnapshot(
-      doc(firestore, 'groups', groupId, 'wishes', wishId, 'private', 'state'),
+      doc(firestore, `${path}/private/state`),
       (snapshot) => {
         states.set(wishId, snapshot.exists() ? (snapshot.data() as WishPrivate) : null);
         emit();
       },
       () => {
-        // Permission denied is the expected answer for the recipient: not an error.
+        // Permission denied is the expected answer for the recipient of a wish: not an error.
         states.set(wishId, null);
         emit();
       },
@@ -101,62 +122,90 @@ export function subscribeWishes(
     stateUnsubs.set(wishId, unsubscribe);
   };
 
-  const unsubscribeFaces = onSnapshot(
-    collection(firestore, 'groups', groupId, 'wishes'),
-    (snapshot) => {
-      // Once per feed: on a long board the counts differ by design, so re-warning on every
-      // snapshot would drown the console.
-      if (!eager && !warned && snapshot.size > MAX_WATCHED_WISHES) {
-        warned = true;
-        console.warn(`[wishes] ${snapshot.size} wishes; the buyer space is watched only on screen`);
+  /** After any source changes: drop what is gone, keep what is requested, redraw once. */
+  const reconcile = () => {
+    const alive = new Set<string>();
+    for (const bucket of sources.values()) {
+      for (const [id, face] of bucket) {
+        alive.add(id);
+        paths.set(id, wishDocPath(groupId, face));
       }
-      const seen = new Set<string>();
-      for (const docSnap of snapshot.docs) {
-        seen.add(docSnap.id);
-        faces.set(docSnap.id, { id: docSnap.id, ...(docSnap.data() as Omit<WishPublic, 'id'>) });
-      }
-      for (const id of [...stateUnsubs.keys()]) {
-        if (!seen.has(id)) {
-          stateUnsubs.get(id)?.();
-          stateUnsubs.delete(id);
-          states.delete(id);
+    }
+    for (const id of [...paths.keys()]) {
+      if (alive.has(id)) continue;
+      paths.delete(id);
+      states.delete(id);
+      requested.delete(id);
+      stateUnsubs.get(id)?.();
+      stateUnsubs.delete(id);
+    }
+    // Everything, when a cap or a budget is in force: those totals are counted over every wish,
+    // so a card below the fold must not look like it does not exist.
+    if (eager) for (const id of alive) requested.add(id);
+    for (const id of [...requested]) watch(id);
+    emit();
+  };
+
+  const listen = (path: string, label: string, required: boolean) =>
+    onSnapshot(
+      collection(firestore, path),
+      (snapshot) => {
+        const bucket = new Map<string, WishPublic>();
+        for (const entry of snapshot.docs) {
+          bucket.set(entry.id, { id: entry.id, ...(entry.data() as Omit<WishPublic, 'id'>) });
         }
-      }
-      for (const id of [...faces.keys()]) {
-        if (!seen.has(id)) {
-          faces.delete(id);
-          states.delete(id);
-          requested.delete(id);
+        if (!eager && !warned && snapshot.size > MAX_WATCHED_WISHES) {
+          warned = true;
+          console.warn(`[wishes] ${snapshot.size} in ${label}; the buyer space is watched only on screen`);
         }
-      }
-      // Whatever became visible while the list was still loading, now that its face exists
-      // — and, in a group with a gift cap or a budget, everything: those totals are counted
-      // over every wish, so a card below the fold must not look like it does not exist.
-      if (eager) for (const id of faces.keys()) requested.add(id);
-      for (const id of requested) watch(id);
-      emit();
-    },
-    (error) => {
-      console.warn('[wishes] collection denied', error.code);
-      onChange([]);
-    },
-  );
+        sources.set(path, bucket);
+        reconcile();
+      },
+      (error) => {
+        // A denied surprises bucket must not empty the board: only the main list is required.
+        console.warn(`[wishes] ${label} denied`, error.code);
+        if (!required) {
+          sources.set(path, new Map());
+          reconcile();
+          return;
+        }
+        onChange([]);
+      },
+    );
+
+  const unsubs: (() => void)[] = [listen(`groups/${groupId}/wishes`, 'wishes', true)];
+  for (const recipientUid of scope.memberUids) {
+    // The viewer's own bucket is never opened: it is theirs to fill, not to read, and asking for it
+    // is the one query the rules answer with a denial.
+    if (recipientUid === scope.viewerUid) continue;
+    unsubs.push(
+      listen(`groups/${groupId}/recipientWishes/${recipientUid}/surprises`, `surprises/${recipientUid}`, false),
+    );
+  }
 
   return {
     watch,
     unsubscribe: () => {
-      unsubscribeFaces();
+      for (const unsubscribe of unsubs) unsubscribe();
       for (const unsubscribe of stateUnsubs.values()) unsubscribe();
       stateUnsubs.clear();
       requested.clear();
+      paths.clear();
+      sources.clear();
     },
   };
 }
 
-/** Creates the public face and its private state in one batch. */
+/**
+ * Creates the public face and its private state in one batch — under `recipientWishes/{rid}/
+ * surprises` when somebody else wrote it, so the person it is for never receives it.
+ */
 export async function createWish(groupId: string, draft: WishDraft): Promise<string> {
   const firestore = requireDb();
-  const wishRef = doc(collection(firestore, 'groups', groupId, 'wishes'));
+  const surprise = isSurpriseWish(draft);
+  const wishRef = surprise
+    ? doc(collection(firestore, 'groups', groupId, 'recipientWishes', draft.recipientUid, 'surprises'))
+    : doc(collection(firestore, 'groups', groupId, 'wishes'));
   const batch = writeBatch(firestore);
 
   batch.set(wishRef, {
@@ -173,10 +222,10 @@ export async function createWish(groupId: string, draft: WishDraft): Promise<str
     updatedAt: serverTimestamp(),
   });
 
-  batch.set(doc(firestore, 'groups', groupId, 'wishes', wishRef.id, 'private', 'state'), {
+  batch.set(doc(firestore, `${wishRef.path}/private/state`), {
     recipientUid: draft.recipientUid,
     status: 'available',
-    isSurprise: draft.createdByUid !== draft.recipientUid,
+    isSurprise: surprise,
     priceCents: draft.priceCents,
     reservedByUid: null,
     buyers: [],
@@ -192,12 +241,9 @@ export async function createWish(groupId: string, draft: WishDraft): Promise<str
   return wishRef.id;
 }
 
-const stateRef = (firestore: Firestore, groupId: string, wishId: string) =>
-  doc(firestore, 'groups', groupId, 'wishes', wishId, 'private', 'state');
-
 export async function reserveWish(input: {
   groupId: string;
-  wishId: string;
+  wish: WishRef;
   uid: string;
   alias: string;
   amountCents: number | null;
@@ -205,7 +251,7 @@ export async function reserveWish(input: {
 }): Promise<void> {
   const firestore = requireDb();
   await runTransaction(firestore, async (tx) => {
-    const ref = stateRef(firestore, input.groupId, input.wishId);
+    const ref = stateRef(firestore, input.groupId, input.wish);
     const snapshot = await tx.get(ref);
     if (!snapshot.exists()) throw new AppError('unavailable');
     const state = snapshot.data() as WishPrivate;
@@ -233,14 +279,14 @@ export async function reserveWish(input: {
 
 export async function joinWish(input: {
   groupId: string;
-  wishId: string;
+  wish: WishRef;
   uid: string;
   amountCents: number | null;
   maxCollaborators: number | null;
 }): Promise<void> {
   const firestore = requireDb();
   await runTransaction(firestore, async (tx) => {
-    const ref = stateRef(firestore, input.groupId, input.wishId);
+    const ref = stateRef(firestore, input.groupId, input.wish);
     const snapshot = await tx.get(ref);
     if (!snapshot.exists()) throw new AppError('unavailable');
     const state = snapshot.data() as WishPrivate;
@@ -263,13 +309,13 @@ export async function joinWish(input: {
 
 export async function setBuyerAmount(input: {
   groupId: string;
-  wishId: string;
+  wish: WishRef;
   uid: string;
   amountCents: number | null;
 }): Promise<void> {
   const firestore = requireDb();
   await runTransaction(firestore, async (tx) => {
-    const ref = stateRef(firestore, input.groupId, input.wishId);
+    const ref = stateRef(firestore, input.groupId, input.wish);
     const snapshot = await tx.get(ref);
     if (!snapshot.exists()) throw new AppError('unavailable');
     const state = snapshot.data() as WishPrivate;
@@ -282,12 +328,12 @@ export async function setBuyerAmount(input: {
 
 export async function setBuyerPaid(input: {
   groupId: string;
-  wishId: string;
+  wish: WishRef;
   uid: string;
   paid: boolean;
 }): Promise<void> {
   const firestore = requireDb();
-  const ref = stateRef(firestore, input.groupId, input.wishId);
+  const ref = stateRef(firestore, input.groupId, input.wish);
   await runTransaction(firestore, async (tx) => {
     const snapshot = await tx.get(ref);
     if (!snapshot.exists()) throw new AppError('unavailable');
@@ -299,10 +345,10 @@ export async function setBuyerPaid(input: {
   });
 }
 
-export async function confirmBought(input: { groupId: string; wishId: string; uid: string }): Promise<void> {
+export async function confirmBought(input: { groupId: string; wish: WishRef; uid: string }): Promise<void> {
   const firestore = requireDb();
   await runTransaction(firestore, async (tx) => {
-    const ref = stateRef(firestore, input.groupId, input.wishId);
+    const ref = stateRef(firestore, input.groupId, input.wish);
     const snapshot = await tx.get(ref);
     if (!snapshot.exists()) throw new AppError('unavailable');
     const state = snapshot.data() as WishPrivate;
@@ -322,10 +368,10 @@ export async function confirmBought(input: { groupId: string; wishId: string; ui
   });
 }
 
-export async function releaseWish(input: { groupId: string; wishId: string }): Promise<void> {
+export async function releaseWish(input: { groupId: string; wish: WishRef }): Promise<void> {
   const firestore = requireDb();
   await runTransaction(firestore, async (tx) => {
-    const ref = stateRef(firestore, input.groupId, input.wishId);
+    const ref = stateRef(firestore, input.groupId, input.wish);
     const snapshot = await tx.get(ref);
     if (!snapshot.exists()) throw new AppError('unavailable');
     tx.update(ref, {
@@ -341,22 +387,22 @@ export async function releaseWish(input: { groupId: string; wishId: string }): P
 
 export async function updateWishDetails(
   groupId: string,
-  wishId: string,
+  wish: WishRef,
   patch: Partial<Pick<WishPublic, 'title' | 'description' | 'category' | 'url' | 'imageUrl' | 'storeName'>>,
 ): Promise<void> {
   const firestore = requireDb();
-  await updateDoc(doc(firestore, 'groups', groupId, 'wishes', wishId), {
+  await updateDoc(faceRef(firestore, groupId, wish), {
     ...patch,
     updatedAt: serverTimestamp(),
   });
 }
 
-export async function deleteWish(groupId: string, wishId: string): Promise<void> {
+export async function deleteWish(groupId: string, wish: WishRef): Promise<void> {
   const firestore = requireDb();
   // One batch, so a failure cannot leave half a wish behind: the old code ignored a failed
   // delete of the buyer space and went on to remove the face, orphaning the former.
   const batch = writeBatch(firestore);
-  batch.delete(doc(firestore, 'groups', groupId, 'wishes', wishId, 'private', 'state'));
-  batch.delete(doc(firestore, 'groups', groupId, 'wishes', wishId));
+  batch.delete(stateRef(firestore, groupId, wish));
+  batch.delete(faceRef(firestore, groupId, wish));
   await batch.commit();
 }

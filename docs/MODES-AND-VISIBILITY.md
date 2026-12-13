@@ -434,6 +434,12 @@ una colección que el resto lee y esconderlo en la interfaz — el fallo que B3 
 **El destinatario no la ve ni sabe que existe:** no se le oculta un campo, es que su consulta no la
 devuelve. Nada de esto es trabajo del cliente.
 
+**Estado (2026-12-13): el mínimo está construido** — `recipientWishes/{rid}/surprises/{id}` con su
+`private/state`, la regla `uid() != rid` y el feed abriendo un bucket por miembro (T12). Lo que
+**no** está es la segunda fila de la tabla: en `secret_santa` la lee todo el grupo menos el
+destinatario, no solo quien regala. Esa regla se escribe contra el reparto, así que va después de
+B1/T33 — y no antes, para no escribirla y desplegarla dos veces.
+
 **Por qué**
 - Hoy `isSurprise` se calcula y se guarda, pero el deseo va a la colección que el destinatario
   lee: `PRODUCT-SPEC.md:126-127` promete lo contrario y no está marcado como pendiente.

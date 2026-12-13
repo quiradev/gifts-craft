@@ -115,7 +115,7 @@ export function WishSheet({
     try {
       if (wish) {
         // Exactly the rule's field whitelist: neither the price nor the recipient is here.
-        await updateWishDetails(groupId, wish.id, {
+        await updateWishDetails(groupId, wish, {
           title: title.trim(),
           description: description.trim() || null,
           category: category.trim() || null,
@@ -151,7 +151,7 @@ export function WishSheet({
     if (!wish) return;
     setBusy(true);
     try {
-      await deleteWish(groupId, wish.id);
+      await deleteWish(groupId, wish);
       onDeleted?.();
       onClose();
     } catch {

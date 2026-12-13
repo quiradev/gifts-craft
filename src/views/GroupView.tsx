@@ -134,14 +134,28 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
    */
   const wishFeed = useRef<WishFeed | null>(null);
   const eagerWishStates = needsEveryWishState(group?.settings ?? null);
+  /**
+   * The board is `wishes` plus one bucket of surprises per *other* member — never the viewer's own,
+   * which is theirs to fill and not to read. Members arrive after the group does, so the key decides
+   * when the feed is rebuilt.
+   */
+  const memberKey = members
+    .map((member) => member.uid)
+    .sort()
+    .join(',');
   useEffect(() => {
-    const feed = subscribeWishes(groupId, setWishes, { eager: eagerWishStates });
+    const feed = subscribeWishes(
+      groupId,
+      { viewerUid: user?.uid ?? '', memberUids: memberKey ? memberKey.split(',') : [] },
+      setWishes,
+      { eager: eagerWishStates },
+    );
     wishFeed.current = feed;
     return () => {
       wishFeed.current = null;
       feed.unsubscribe();
     };
-  }, [groupId, eagerWishStates]);
+  }, [groupId, eagerWishStates, memberKey, user?.uid]);
   const watchWish = useCallback((wishId: string) => wishFeed.current?.watch(wishId), []);
 
   useEffect(() => {

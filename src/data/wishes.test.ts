@@ -53,22 +53,67 @@ const FIRST = 'groups/g1/wishes/w1/private/state';
 function faces(ids: string[]) {
   return {
     size: ids.length,
-    docs: ids.map((id) => ({ id, data: () => ({ title: `Wish ${id}`, recipientUid: 'other' }) })),
+    docs: ids.map((id) => ({
+      id,
+      data: () => ({ title: `Wish ${id}`, recipientUid: 'other', createdByUid: 'other' }),
+    })),
   };
 }
 
+/** A bucket of surprises: written by somebody else, so their buyer space lives under `rid`. */
+function surprises(ids: string[], recipientUid: string) {
+  return {
+    size: ids.length,
+    docs: ids.map((id) => ({
+      id,
+      data: () => ({ title: `Surprise ${id}`, recipientUid, createdByUid: 'ana' }),
+    })),
+  };
+}
+
+/** The viewer alone: the existing cases are about the main list, not the surprise buckets. */
+const SOLO = { viewerUid: 'ana', memberUids: ['ana'] };
+
 describe('subscribeWishes', () => {
   beforeEach(() => harness.reset());
+  it('opens one bucket of surprises per other member, and never the viewer own', () => {
+    // The recipient's own bucket is the one query the rules answer with a denial, so it is never
+    // asked: their list is theirs to fill, not to read.
+    subscribeWishes('g1', { viewerUid: 'ana', memberUids: ['ana', 'marta', 'luis'] }, () => undefined);
+
+    expect(harness.opened).toEqual([
+      WISHES,
+      'groups/g1/recipientWishes/marta/surprises',
+      'groups/g1/recipientWishes/luis/surprises',
+    ]);
+  });
+
+  it('puts a surprise on the board, with its buyer space under its own bucket', () => {
+    const seen: string[][] = [];
+    const feed = subscribeWishes(
+      'g1',
+      { viewerUid: 'ana', memberUids: ['ana', 'marta'] },
+      (wishes) => seen.push(wishes.map((wish) => wish.id).sort()),
+    );
+
+    harness.emit(WISHES, faces(['w1']));
+    harness.emit('groups/g1/recipientWishes/marta/surprises', surprises(['s1'], 'marta'));
+
+    expect(seen.at(-1)).toEqual(['s1', 'w1']);
+
+    feed.watch('s1');
+    expect(harness.opened).toContain('groups/g1/recipientWishes/marta/surprises/s1/private/state');
+  });
 
   it('watches the collection, and no buyer space at all', () => {
-    subscribeWishes('g1', () => undefined);
+    subscribeWishes('g1', SOLO, () => undefined);
     harness.emit(WISHES, faces(['w1', 'w2']));
 
     expect(harness.opened).toEqual([WISHES]);
   });
 
   it('opens the buyer space of a wish only when the card asks for it', () => {
-    const feed = subscribeWishes('g1', () => undefined);
+    const feed = subscribeWishes('g1', SOLO, () => undefined);
     harness.emit(WISHES, faces(['w1', 'w2']));
 
     feed.watch('w1');
@@ -78,7 +123,7 @@ describe('subscribeWishes', () => {
   });
 
   it('remembers a wish that became visible before its face arrived', () => {
-    const feed = subscribeWishes('g1', () => undefined);
+    const feed = subscribeWishes('g1', SOLO, () => undefined);
     feed.watch('w1');
     expect(harness.opened).toEqual([WISHES]);
 
@@ -88,7 +133,7 @@ describe('subscribeWishes', () => {
   });
 
   it('lets go of the buyer space of a wish that disappears', () => {
-    const feed = subscribeWishes('g1', () => undefined);
+    const feed = subscribeWishes('g1', SOLO, () => undefined);
     harness.emit(WISHES, faces(['w1', 'w2']));
     feed.watch('w1');
     feed.watch('w2');
@@ -100,7 +145,7 @@ describe('subscribeWishes', () => {
 
   it('carries the buyer state into the emitted wishes', () => {
     const seen: { id: string; state: unknown }[][] = [];
-    const feed = subscribeWishes('g1', (wishes) => {
+    const feed = subscribeWishes('g1', SOLO, (wishes) => {
       seen.push(wishes.map((wish) => ({ id: wish.id, state: wish.state })));
     });
     harness.emit(WISHES, faces(['w1']));
@@ -112,7 +157,7 @@ describe('subscribeWishes', () => {
 
   it('reads a denied buyer space as "nothing to see", not as an error', () => {
     const seen: { state: unknown }[][] = [];
-    const feed = subscribeWishes('g1', (wishes) => {
+    const feed = subscribeWishes('g1', SOLO, (wishes) => {
       seen.push(wishes.map((wish) => ({ state: wish.state })));
     });
     harness.emit(WISHES, faces(['w1']));
@@ -125,7 +170,7 @@ describe('subscribeWishes', () => {
   it('opens every buyer space up front when a per-member limit needs the totals', () => {
     // A gift cap or a budget is counted over every wish, so in those groups laziness would
     // under-count and let a reservation through: the feed keeps them all, as before.
-    subscribeWishes('g1', () => undefined, { eager: true });
+    subscribeWishes('g1', SOLO, () => undefined, { eager: true });
     harness.emit(WISHES, faces(['w1', 'w2']));
 
     expect(harness.opened).toEqual([WISHES, FIRST, 'groups/g1/wishes/w2/private/state']);
@@ -134,7 +179,7 @@ describe('subscribeWishes', () => {
   it('warns once about a long board, not on every snapshot', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const ids = Array.from({ length: 81 }, (_, index) => `w${index}`);
-    subscribeWishes('g1', () => undefined);
+    subscribeWishes('g1', SOLO, () => undefined);
     harness.emit(WISHES, faces(ids));
     harness.emit(WISHES, faces(ids));
 
@@ -143,7 +188,7 @@ describe('subscribeWishes', () => {
   });
 
   it('closes everything it opened', () => {
-    const feed = subscribeWishes('g1', () => undefined);
+    const feed = subscribeWishes('g1', SOLO, () => undefined);
     harness.emit(WISHES, faces(['w1']));
     feed.watch('w1');
 
