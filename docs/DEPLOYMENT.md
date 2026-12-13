@@ -6,6 +6,9 @@ enabling Google sign-in, creating Firestore, creating the App Check key) lives i
 [README](../README.md#firebase-project--step-by-step); this file assumes those exist and covers the
 part that repeats.
 
+**Pending on the owner's machine right now:** [`PENDING.md`](PENDING.md) — what is in `main` but not
+applied to Firebase, in order, with the commands. Check it before assuming a rule is live.
+
 No secret value belongs in this repository. `.env` is gitignored and holds local development values;
 CI gets the same values from repository secrets. If a value ever appears in a commit, rotate it —
 removing it from `HEAD` is not enough.

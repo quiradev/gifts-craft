@@ -8,6 +8,10 @@ The design system lives in [`DESIGN.md`](DESIGN.md); the architecture, data mode
 task register live in [`docs/`](docs/); credentials, deploy paths and verification are in
 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
+> ⏳ **Hay pasos pendientes de aplicar en la máquina del dueño** (publicar las reglas de Firestore,
+> verificar y volver a crear un deseo): [`docs/PENDING.md`](docs/PENDING.md) tiene el orden y los
+> comandos. Se tacha al hacerlo.
+
 ---
 
 ## Stack
