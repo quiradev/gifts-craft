@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { en } from '../i18n/en';
 import { es } from '../i18n/es';
 import type { TranslationKey } from '../i18n';
-import { PWA_KEYS, errorText, isStaleChunkError, pwaText } from './pwa';
+import {
+  PWA_KEYS,
+  UPDATE_HARD_RESET_AFTER,
+  applyUpdate,
+  errorText,
+  isStaleChunkError,
+  planUpdate,
+  pwaText,
+} from './pwa';
 
 /**
  * The blank screen this guards against is a chunk of a *previous* build that no longer
@@ -53,5 +61,76 @@ describe('the copy the guard paints without React', () => {
     expect(pwaText('es')('error.stale.title')).toBe('Esta pestaña se ha quedado atrás');
     expect(pwaText('en')('error.stale.title')).toBe('This tab is out of date');
     expect(pwaText('es')('pwa.update.action')).toBe('Recargar');
+  });
+});
+
+/**
+ * The reload button had a real defect: it went through the plugin's `updateServiceWorker`, which
+ * only reloads from a `controllerchange` event, so a missed event left the click doing nothing at
+ * all while the banner stayed on screen. These tests pin the replacement: the reload is
+ * unconditional, and a second press in the same tab stops trusting the worker.
+ */
+describe('the reload button', () => {
+  const registrationWith = (waiting: boolean) =>
+    ({ waiting: waiting ? ({} as ServiceWorker) : null }) as ServiceWorkerRegistration;
+
+  function harness(overrides: { waiting?: boolean; swap?: boolean; hardResetFails?: boolean } = {}) {
+    const calls: string[] = [];
+    const input = {
+      registration: registrationWith(overrides.waiting ?? true),
+      attempt: 1,
+      skipWaiting: () => calls.push('skipWaiting'),
+      waitForSwap: async () => {
+        calls.push('waitForSwap');
+        return overrides.swap ?? true;
+      },
+      reload: () => calls.push('reload'),
+      hardReset: async () => {
+        calls.push('hardReset');
+        if (overrides.hardResetFails) throw new Error('nope');
+      },
+    };
+    return { calls, input };
+  }
+
+  it('asks the waiting worker to take over and then reloads', async () => {
+    const { calls, input } = harness();
+    expect(await applyUpdate(input)).toBe('swap');
+    expect(calls).toEqual(['skipWaiting', 'waitForSwap', 'reload']);
+  });
+
+  it('reloads even when the swap never comes, because a dead button is the worse bug', async () => {
+    const { calls, input } = harness({ swap: false });
+    expect(await applyUpdate(input)).toBe('swap');
+    expect(calls).toEqual(['skipWaiting', 'waitForSwap', 'reload']);
+  });
+
+  it('reloads without touching a worker when there is nothing waiting', async () => {
+    // The worker activated on its own (or the tab was never controlled): a plain reload is the
+    // whole fix, and it is what the old code skipped by only listening for `controllerchange`.
+    const { calls, input } = harness({ waiting: false });
+    expect(await applyUpdate(input)).toBe('plain');
+    expect(calls).toEqual(['reload']);
+  });
+
+  it('escalates to dropping the registration once the person presses again', async () => {
+    const { calls, input } = { ...harness() };
+    input.attempt = UPDATE_HARD_RESET_AFTER;
+    expect(await applyUpdate(input)).toBe('reset');
+    expect(calls).toEqual(['hardReset', 'reload']);
+  });
+
+  it('reloads anyway when the hard reset fails: the point is to get off this build', async () => {
+    const { calls, input } = harness({ hardResetFails: true });
+    input.attempt = UPDATE_HARD_RESET_AFTER;
+    expect(await applyUpdate(input)).toBe('reset');
+    expect(calls).toEqual(['hardReset', 'reload']);
+  });
+
+  it('plans the three cases from the attempt count and the waiting worker', () => {
+    expect(planUpdate({ attempt: 1, waiting: true })).toBe('swap');
+    expect(planUpdate({ attempt: 1, waiting: false })).toBe('plain');
+    expect(planUpdate({ attempt: UPDATE_HARD_RESET_AFTER, waiting: true })).toBe('reset');
+    expect(planUpdate({ attempt: UPDATE_HARD_RESET_AFTER + 3, waiting: false })).toBe('reset');
   });
 });

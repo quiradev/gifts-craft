@@ -1,7 +1,13 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { useI18n } from '../i18n';
-import { watchForUpdates } from '../lib/pwa';
+import {
+  UPDATE_SWAP_TIMEOUT_MS,
+  applyUpdate,
+  readUpdateAttempts,
+  watchForUpdates,
+  writeUpdateAttempts,
+} from '../lib/pwa';
 
 /**
  * The banner that says "a new version is ready". The worker is registered with
@@ -9,19 +15,28 @@ import { watchForUpdates } from '../lib/pwa';
  * keeps working on the build it loaded until the person taps reload, and the reload
  * lands on the new `index.html` and its matching precache. That is the whole point —
  * the silent swap is what used to leave a stale tab asking for a chunk nobody holds.
+ *
+ * The reload itself does not go through the plugin's `updateServiceWorker`: that helper only
+ * reloads from a `controllerchange` event, and when the event is missed (the worker activated on
+ * its own, the tab was never controlled) the button did nothing at all — which is what the owner
+ * reported. `applyUpdate` asks the waiting worker to take over, waits for the swap with a cap,
+ * and reloads either way; a second press in the same tab escalates to dropping the registration
+ * and the precache, which is the manual "reload two or three times" made automatic.
  */
 export function UpdatePrompt() {
   const { t } = useI18n();
   const stopWatching = useRef<(() => void) | null>(null);
+  const registration = useRef<ServiceWorkerRegistration | null>(null);
+  const [working, setWorking] = useState(false);
 
   const {
     needRefresh: [needRefresh, setNeedRefresh],
     offlineReady: [offlineReady, setOfflineReady],
-    updateServiceWorker,
   } = useRegisterSW({
-    onRegisteredSW(_swUrl, registration) {
+    onRegisteredSW(_swUrl, registered) {
+      registration.current = registered ?? null;
       stopWatching.current?.();
-      stopWatching.current = watchForUpdates(registration);
+      stopWatching.current = watchForUpdates(registered);
     },
   });
 
@@ -34,9 +49,52 @@ export function UpdatePrompt() {
   );
 
   const reload = useCallback(() => {
-    // `true` lets the waiting worker take over and reload the page for us.
-    void updateServiceWorker(true);
-  }, [updateServiceWorker]);
+    const attempt = readUpdateAttempts() + 1;
+    writeUpdateAttempts(attempt);
+    setWorking(true);
+
+    void applyUpdate({
+      registration: registration.current,
+      attempt,
+      skipWaiting: () => {
+        try {
+          registration.current?.waiting?.postMessage({ type: 'SKIP_WAITING' });
+        } catch {
+          /* the reload below is what matters; the worker will be picked up on the next load */
+        }
+      },
+      waitForSwap: () =>
+        new Promise<boolean>((resolve) => {
+          if (typeof navigator === 'undefined' || !navigator.serviceWorker) {
+            resolve(false);
+            return;
+          }
+          let settled = false;
+          const finish = (swapped: boolean) => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timer);
+            resolve(swapped);
+          };
+          const timer = window.setTimeout(() => finish(false), UPDATE_SWAP_TIMEOUT_MS);
+          navigator.serviceWorker.addEventListener('controllerchange', () => finish(true), {
+            once: true,
+          });
+        }),
+      reload: () => window.location.reload(),
+      hardReset: async () => {
+        await registration.current?.unregister();
+        registration.current = null;
+        if (typeof caches === 'undefined') return;
+        const keys = await caches.keys();
+        await Promise.all(keys.map((key) => caches.delete(key)));
+      },
+    });
+
+    // If the navigation never happens — a blocked reload, an embedded webview — the button has to
+    // become usable again instead of sitting on "Reloading…" for ever.
+    window.setTimeout(() => setWorking(false), UPDATE_SWAP_TIMEOUT_MS * 2);
+  }, []);
 
   if (!needRefresh && !offlineReady) return null;
 
@@ -54,9 +112,11 @@ export function UpdatePrompt() {
             <button
               type="button"
               onClick={reload}
-              className="touch-target flex-1 rounded-xl bg-primary px-4 text-sm font-semibold text-surface hover:bg-primary-hover"
+              disabled={working}
+              aria-busy={working}
+              className="touch-target flex-1 rounded-xl bg-primary px-4 text-sm font-semibold text-surface hover:bg-primary-hover disabled:opacity-70"
             >
-              {t('pwa.update.action')}
+              {working ? t('pwa.update.working') : t('pwa.update.action')}
             </button>
             <button
               type="button"

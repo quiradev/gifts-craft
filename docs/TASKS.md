@@ -127,6 +127,7 @@ merging them back was a manual job).
 | T47 | El grupo es los deseos: ajustes tras un engranaje junto al título, y el sorteo solo si hace falta | `default` | — | `t_b1ecf40e` | done |
 | T48 | Editar y borrar un deseo desde la tarjeta: el lápiz que faltaba | `default` | T10 | — | done |
 | T49 | Solo edita el dueño de la lista (y el autor de una sorpresa): un admin deja de reescribir deseos ajenos | `default` | T48 | — | review · regla escrita, despliegue pendiente |
+| T50 | El botón "Recargar" del aviso de versión no hacía nada: recarga siempre, y a la segunda pulsación se lleva el worker por delante | `default` | T31 | — | review · reproducido y arreglado en local, falta el dispositivo del dueño |
 
 `—` in the Kanban column means the task was delivered in the foreground by the orchestrator,
 so there was never a card to claim: T10, T11, T14, T18, T19 and T48 are execution records in this
@@ -363,6 +364,48 @@ navegación termina en nada — la pantalla en blanco. La aceptación completa e
 
 **Qué NO es:** no es un problema de sesión ni de Auth (el login está verificado en vivo), y no se
 toca `NetworkOnly` de Firestore/Auth ni el shell offline.
+
+**Seguimiento: el botón de recargar del aviso no hacía nada — T50.**
+
+### T50 — El botón "Recargar" del aviso de versión (review)
+
+**Síntoma del dueño, sobre lo desplegado:** el aviso de versión nueva aparece y "Ahora no" funciona
+(el mensaje se va), pero **"Recargar" no hace nada**: ni recarga ni cierra el aviso. Recargando la
+página a mano dos o tres veces, entonces sí.
+
+**Causa.** `UpdatePrompt` llamaba a `updateServiceWorker(true)` de `vite-plugin-pwa`, que recarga
+**solo** desde un oyente de `controllerchange`. Si ese evento se pierde —el worker se activó solo
+entre la pulsación y el oyente, la pestaña nunca estuvo controlada, o la instalación no llegó a
+`waiting`— el clic se queda sin nada que hacer: ni recarga ni error. Y con `registerType: 'prompt'`
+la navegación la sigue sirviendo el worker **viejo** (`createHandlerBoundToURL('index.html')`), así
+que cada recarga a mano puede devolver el índice antiguo; de ahí que hagan falta dos o tres.
+
+**Arreglo (`src/lib/pwa.ts`, `UpdatePrompt.tsx`).** `applyUpdate()` decide en tres pasos, y está
+separado de la UI para poder probarlo:
+
+| Pulsación | Qué hace |
+|---|---|
+| hay worker esperando | `SKIP_WAITING`, espera el relevo **con tope de 1,5 s** y recarga pase lo que pase |
+| no hay worker esperando | recarga sin tocar nada (es el caso que el código viejo se saltaba) |
+| segunda pulsación en la misma pestaña | `unregister()` + borrar todas las cachés + recarga — exactamente lo que el dueño hacía a mano |
+
+El contador vive en `sessionStorage` (sobrevive a la recarga, no a la pestaña), el botón se deshabilita
+mientras trabaja con el texto `pwa.update.working`, y vuelve a estar disponible a los 3 s si la
+navegación no ocurre. Nada de esto toca `registerType` ni el precacheado.
+
+**Verificado aquí, con un banco de pruebas local** (dos builds consecutivos servidos en
+`localhost`, que es origen seguro para un service worker): se reprodujo el aviso con worker en
+espera, se pulsó con un clic real y se comprobó que la página **recarga y aterriza en el bundle
+nuevo**, en los dos caminos probados (relevo normal y escalada con el contador a 1). `tsc` limpio,
+**101 tests** (6 nuevos en `src/lib/pwa.test.ts`, que fijan el orden de llamadas y que la recarga
+ocurre aunque el relevo no llegue) y build verde.
+
+**Lo que no se puede verificar desde aquí:** el dispositivo del dueño (PWA instalada, móvil). El
+banco de pruebas es local y no se commitea.
+
+**Aviso de huevo y gallina:** el arreglo viaja **en el bundle**, así que la primera actualización
+después de este commit hay que seguir haciéndola a mano (las dos o tres recargas de siempre). A
+partir de ahí el botón funciona.
 
 ### T36 — El relevo del puesto de admin (done)
 
@@ -807,3 +850,4 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-13 | **T48: el lápiz que faltaba.** Editar un deseo ya existía en todas partes menos en la interfaz: `PRODUCT-SPEC §3` lo prometía, `firestore.rules` dejaba escribir la cara pública al destinatario, al autor y a un admin, y `updateWishDetails`/`deleteWish` llevaban tiempo en `src/data/wishes.ts` sin un solo llamante. Ahora la tarjeta lleva un lápiz (`canEditWish`, copia cliente de la regla) que abre **la misma hoja** de crear —`AddWishSheet` → `WishSheet`— ya rellenada, y borrar está donde la regla lo permite (destinatario de la lista o admin), con confirmación que nombra el deseo y avisa si ya hay alguien dentro. Dos ausencias son decisión, no olvido: el destinatario se muestra y no se elige (`recipientUid` fuera de la whitelist) y el precio no se edita (B4 lo congeló al crear; en la lista propia ni se enseña, porque el destinatario es ciego a su parte privada). Verificado: `tsc` limpio, **95/95** tests (5 nuevos), build verde con las cadenas dentro y `bg-danger` en el CSS, y el marcado de la hoja volcado con `react-dom/server` en cinco configuraciones. **No desplegado ni recorrido en vivo:** este contenedor no tiene `.env`, ni firebase CLI, ni Java, así que `npm run verify:rules` y el paseo en navegador contra el proyecto quedan para ULTRON; no hay cambios de reglas que desplegar, así que el commit no mueve el servidor. |
 | 2026-12-13 | **T49: la lista es de su dueña.** Aclaración del dueño: cada persona tiene una lista y solo ella la edita; **un admin no reescribe deseos ajenos**, modera borrando (que es lo que además sostiene la cascada de T18). `firestore.rules` pierde la rama `|| isAdmin(gid)` del `allow update` de `wishes`, y `canEditWish` deja de recibir el rol —no lo ignora, no lo tiene—; `canDeleteWish` conserva el admin, con el comentario de la regla explicando por qué. `tsc` limpio, **95/95** tests (el caso «admins included» en las dos formas), build verde. **Las reglas no están desplegadas**: sin `.env`/CLI/Java en este contenedor no hay despliegue ni `verify:rules`, así que el servidor sigue aceptando la escritura de un admin hasta que se liberen en ULTRON — la interfaz ya no la ofrece. En la misma frase el dueño pidió tres cosas que **no** hace esta tarjeta y que hoy no se cumplen: la sorpresa visible al destinatario (su cara pública la lee todo el grupo; solo `private/state` está ciego), la sorpresa visible solo para quien regala en modo sorteo (eso es la visibilidad por reparto de T25, y contradice el diseño escrito de T12), y el precio de una sorpresa oculto al resto (`priceCents` vive en `private/state`, legible por cualquier miembro). La cuarta —sin pestaña de sorteo en «todos a todos»— ya estaba hecha en T47. |
 | 2026-12-13 | **La visibilidad de la sorpresa, decidida y alineada.** El dueño la cerró en una frase: la sorpresa la meten otros y **el dueño de la lista no la ve ni sabe que existe**; en modo sorteo la ve **solo quien le regala**, en «todos a todos» todo el grupo; y el precio de una sorpresa no se le enseña al resto. `MODES §11.3` deja de decir «legible por todos menos el destinatario» y pasa a una tabla por modo con la regla escrita para cada uno; `PRODUCT-SPEC §5.1` y `§7.1` recogen la promesa fuerte (el destinatario no recibe el documento, no un documento con campos vacíos). El precio de una sorpresa no pide regla propia: viaja en el documento que solo leen los que regalan — y por eso **no** se arregla con un campo en la colección que hoy lee todo el grupo. Consecuencia de orden: la regla del ciclo se apoya en el reparto, así que **T33 (B1) va antes que T12**, y T12 se declara dependiente de ella. Nada construido: es la decisión escrita, y ninguna regla de ceguera se despliega sin emulador o credenciales. |
+| 2026-12-13 | **T50: el botón de recargar ya recarga.** El dueño lo reportó sobre lo desplegado: el aviso de versión nueva sale, «Ahora no» funciona y **«Recargar» no hace nada**; a mano, dos o tres recargas y entonces sí. La causa estaba en el atajo: `updateServiceWorker(true)` del plugin recarga **solo** desde `controllerchange`, y si el evento se pierde (worker que se activó solo, pestaña nunca controlada, instalación que no llegó a `waiting`) el clic se queda sin nada que hacer; encima, con `prompt` la navegación la sirve el worker viejo, que es por lo que hacen falta varias. Ahora `applyUpdate()` (`src/lib/pwa.ts`) pide `SKIP_WAITING`, espera el relevo con **tope de 1,5 s** y **recarga siempre**; sin worker en espera recarga y ya; y a la **segunda pulsación** en la misma pestaña se lleva el worker por delante (`unregister` + borrar cachés), que es exactamente lo que el dueño hacía a mano. Contador en `sessionStorage`, botón deshabilitado con `pwa.update.working` y liberado a los 3 s si la navegación no ocurre. Verificado con un banco local de dos builds consecutivos en `localhost`: reproduce el aviso, clic real, recarga al bundle nuevo en los dos caminos; `tsc` limpio, **101 tests** (6 nuevos) y build verde. Falta el dispositivo del dueño, y ojo: el arreglo viaja en el bundle, así que la primera actualización posterior hay que hacerla todavía a mano. |

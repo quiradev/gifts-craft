@@ -370,6 +370,7 @@ export const en = {
   'pwa.update.title': 'A new version is ready',
   'pwa.update.body': 'Reload to get it. Nothing you have saved is lost.',
   'pwa.update.action': 'Reload',
+  'pwa.update.working': 'Reloading…',
   'pwa.update.later': 'Not now',
   'pwa.offline.ready': 'Ready to work offline',
   'error.stale.title': 'This tab is out of date',

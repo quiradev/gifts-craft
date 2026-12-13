@@ -106,6 +106,87 @@ export function watchForUpdates(registration: Registration | undefined | null): 
   };
 }
 
+/** Where the press counter lives: `sessionStorage`, so it survives a reload and no more. */
+export const UPDATE_ATTEMPTS_KEY = 'giftscraft.update.attempts';
+
+/**
+ * How long the button waits for the new worker to take over before reloading anyway. The cap
+ * exists so the button can never be a no-op: a reload of the old build is a bad outcome, a
+ * click that does nothing at all is the bug report this fixes.
+ */
+export const UPDATE_SWAP_TIMEOUT_MS = 1500;
+
+/**
+ * After this many presses in one tab the worker stops being trusted. One press has to be enough
+ * in the normal case; whoever presses again has already watched it fail once, and what they end
+ * up doing by hand — reload, reload, reload — is what this escalates to: drop the registration,
+ * empty the precache, load from the network.
+ */
+export const UPDATE_HARD_RESET_AFTER = 2;
+
+export type UpdatePlan = 'swap' | 'plain' | 'reset';
+
+/** The decision behind one press, as a pure function so the rule is testable. */
+export function planUpdate(input: { attempt: number; waiting: boolean }): UpdatePlan {
+  if (input.attempt >= UPDATE_HARD_RESET_AFTER) return 'reset';
+  return input.waiting ? 'swap' : 'plain';
+}
+
+export function readUpdateAttempts(): number {
+  try {
+    const value = Number.parseInt(window.sessionStorage.getItem(UPDATE_ATTEMPTS_KEY) ?? '', 10);
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function writeUpdateAttempts(attempts: number): void {
+  try {
+    window.sessionStorage.setItem(UPDATE_ATTEMPTS_KEY, String(attempts));
+  } catch {
+    /* private mode: the counter restarts, and the first plan is the right one anyway */
+  }
+}
+
+/**
+ * One press: ask the waiting worker to take over, wait for the swap with a cap, then reload —
+ * **always**.
+ *
+ * `updateServiceWorker(true)` from the plugin does almost exactly this, with one difference that
+ * cost a dead button: it only reloads from a `controllerchange` listener, so a missed event (a
+ * worker that activated on its own between the press and the listener, a page that was never
+ * controlled, an install that never reached `waiting`) left the click with nothing to do. Here the
+ * reload does not depend on anything: it happens after the swap or after the cap.
+ */
+export async function applyUpdate(input: {
+  registration: ServiceWorkerRegistration | null;
+  attempt: number;
+  skipWaiting: () => void;
+  waitForSwap: () => Promise<boolean>;
+  reload: () => void;
+  hardReset: () => Promise<unknown>;
+}): Promise<UpdatePlan> {
+  const plan = planUpdate({
+    attempt: input.attempt,
+    waiting: Boolean(input.registration?.waiting),
+  });
+
+  if (plan === 'reset') {
+    await input.hardReset().catch(() => undefined);
+    input.reload();
+    return plan;
+  }
+
+  if (plan === 'swap') {
+    input.skipWaiting();
+    await input.waitForSwap().catch(() => false);
+  }
+
+  input.reload();
+  return plan;
+}
+
 /**
  * A last line of defence for the case that produces the complaint this exists for:
  * the tab was open before a deploy, the new worker took over, and the chunk the tab

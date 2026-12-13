@@ -372,6 +372,7 @@ export const es: Record<keyof typeof en, string> = {
   'pwa.update.title': 'Hay una versión nueva',
   'pwa.update.body': 'Recarga para tenerla. No se pierde nada de lo que hayas guardado.',
   'pwa.update.action': 'Recargar',
+  'pwa.update.working': 'Recargando…',
   'pwa.update.later': 'Ahora no',
   'pwa.offline.ready': 'Listo para funcionar sin conexión',
   'error.stale.title': 'Esta pestaña se ha quedado atrás',
