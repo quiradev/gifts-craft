@@ -3,7 +3,8 @@ import { useRegisterSW } from 'virtual:pwa-register/react';
 import { useI18n } from '../i18n';
 import {
   UPDATE_SWAP_TIMEOUT_MS,
-  applyUpdate,
+  cacheBustedHref,
+  pressUpdate,
   readUpdateAttempts,
   watchForUpdates,
   writeUpdateAttempts,
@@ -33,8 +34,17 @@ export function UpdatePrompt() {
     needRefresh: [needRefresh, setNeedRefresh],
     offlineReady: [offlineReady, setOfflineReady],
   } = useRegisterSW({
-    onRegisteredSW(_swUrl, registered) {
+    onRegisteredSW(swScriptUrl, registered) {
       registration.current = registered ?? null;
+      // The plugin registers without pinning `updateViaCache`, so the browser may answer the
+      // worker check from its HTTP cache. GitHub Pages serves `sw.js` with `max-age=600`, which
+      // is exactly how a deploy stayed invisible for ten minutes. Re-registering the same script
+      // with the same scope changes that one bit and nothing else.
+      if (swScriptUrl && typeof navigator !== 'undefined' && navigator.serviceWorker) {
+        void navigator.serviceWorker
+          .register(swScriptUrl, { scope: registered?.scope, updateViaCache: 'none' })
+          .catch(() => undefined);
+      }
       stopWatching.current?.();
       stopWatching.current = watchForUpdates(registered);
     },
@@ -66,9 +76,12 @@ export function UpdatePrompt() {
     writeUpdateAttempts(attempt);
     setWorking(true);
 
-    void applyUpdate({
+    void pressUpdate({
       registration: registration.current,
       attempt,
+      // Ask the server for the worker before deciding, ignoring the HTTP cache: a press inside
+      // GitHub Pages' ten-minute window for `sw.js` otherwise compares cache with cache.
+      askForUpdate: () => registration.current?.update() ?? Promise.resolve(),
       skipWaiting: () => {
         try {
           registration.current?.waiting?.postMessage({ type: 'SKIP_WAITING' });
@@ -94,7 +107,11 @@ export function UpdatePrompt() {
             once: true,
           });
         }),
-      reload: () => window.location.reload(),
+      // A cache-busted navigation: GitHub Pages answers a plain reload with `max-age=600` HTML,
+      // and landing back on the old build is the "le cuesta" half of the report.
+      reload: () => {
+        window.location.replace(cacheBustedHref(window.location.href, Date.now()));
+      },
       hardReset: async () => {
         await registration.current?.unregister();
         registration.current = null;

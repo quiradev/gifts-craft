@@ -11,6 +11,13 @@ import { UpdatePrompt } from './components/UpdatePrompt';
 import { installStaleChunkGuard } from './lib/pwa';
 
 async function bootstrap() {
+  // The update reload arrives with `?v=<timestamp>` so neither the HTTP cache nor the CDN can
+  // answer it with the previous `index.html` (GitHub Pages serves it with `max-age=600`). By the
+  // time the app runs it has done its job, and leaving it in the address bar would be noise.
+  if (new URLSearchParams(window.location.search).has('v')) {
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.hash}`);
+  }
+
   // Old shares carried `?invite=CODE`; canonicalise it before the first render so the
   // router only ever sees the hash form.
   const legacyInvite = legacyInviteCode(window.location.hash ? '' : window.location.search);

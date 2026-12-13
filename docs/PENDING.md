@@ -14,6 +14,7 @@ cuando esté todo.
 | `npm run verify:rules` | **133/133 en verde**, en la misma pasada del despliegue. Limpieza 14/14 documentos. |
 | Bundle (sitio) | **Publicado**: al subir `T57` a `main` (commit `987fba2`, 2026-12-13 21:06Z) el workflow `Deploy` lo construyó y publicó en los dos hosts. El `index-4mozR5s1.js` que sirve Pages ya contiene las tres anclas y `maxSpendPerGiverCents`. |
 | Documentación | Queda **un commit local** (`docs(pending,tasks)`) con este fichero y el registro del task; el código y las reglas que describe ya están en `origin/main`. |
+| Aviso de versión (T58) | **Arreglado en local, sin publicar**: el registro del service worker no fijaba `updateViaCache` y Pages sirve `sw.js` con `max-age=600`, así que la comprobación se resolvía desde la caché y la pulsación recargaba la misma build. Falta confirmarlo en tu dispositivo con un despliegue real. |
 | Paseo de dos cuentas | **No hecho** por el agente (requiere tu navegador y dos sesiones). Es el único hueco que queda en la interfaz. |
 
 ## 1. Qué acaba de entrar en producción (reglas)
@@ -92,18 +93,41 @@ Admin** (`roles/firebaserules.admin`) → guardar. Después, relanzar el workflo
 acordarse — y evita el estado en el que estaba producción esta mañana: bundle nuevo con un ruleset de
 hacía un día.
 
-## 5. El deseo que ya se publicó (T12, sigue pendiente)
+## 5. Los deseos antiguos: nada que migrar
 
-Los deseos creados **antes** de T12 se escribieron en `wishes`, con las reglas viejas, así que el
-destinatario los sigue viendo. Se arreglan a mano y son dos clics:
+Los deseos que se escribieron **antes** de T12 en `wishes` eran pruebas o ya están borrados —lo
+confirmó el dueño el 2026-12-13—, así que el destinatario no tiene nada que seguir viendo. Si alguna
+vez apareciera uno, se arregla en dos clics: se borra (su autor o un admin) y se vuelve a añadir, que
+ya nace en la ruta privada. No hay script de migración a propósito.
 
-1. Abre el deseo y bórralo (su autor, o un admin).
-2. Vuelve a añadirlo. Ahora nace en la ruta privada.
+## 6. El aviso de versión: por qué había que recargar varias veces (T58)
 
-No hay script de migración a propósito: mover documentos de producción con un script que no se puede
-probar en el contenedor del agente es peor que dos clics.
+Medido el 2026-12-13 con `curl -I`, no supuesto:
 
-## 6. Lo que no está probado (y no se va a decir que sí)
+| Host | `/` y `/sw.js` | Consecuencia |
+|---|---|---|
+| `quiradev.github.io/gifts-craft` | `Cache-Control: max-age=600` (`X-Cache: HIT`) | hasta **10 minutos** de HTML y de `sw.js` viejos; Pages no deja cambiar cabeceras |
+| `giftscraft-c7c9e.web.app` | `no-cache, must-revalidate` (lo fija `firebase.json`) | sin problema |
+
+Y el registro del service worker lo hacía el plugin **sin `updateViaCache`**, así que la comprobación
+de `sw.js` podía resolverse desde la caché HTTP: dentro de esos diez minutos no había worker en
+`waiting`, el botón hacía una recarga normal y volvía a la misma build. Es exactamente el «le doy a
+recargar y no cambia; a la tercera sí».
+
+El arreglo va en tres piezas, todas en el cliente porque Pages no admite cabeceras:
+
+1. El registro fija `updateViaCache: 'none'`: la comprobación del worker va siempre a la red.
+2. Pulsar «Actualizar» **pregunta antes al servidor** (`registration.update()`) y decide después, en
+   lugar de decidir con lo que ya tenía en la mano.
+3. La recarga navega a `?v=<timestamp>`: una clave de caché que nadie ha visto, así que ni el
+   `max-age=600` de Pages ni su CDN pueden devolver el `index.html` anterior. `main.tsx` limpia ese
+   parámetro al arrancar, antes de tocar la ruta.
+
+**Cómo comprobarlo tú:** abre la app con el bundle publicado, espera el aviso tras un despliegue y
+pulsa «Actualizar» **una vez**. Debe quedar la build nueva (DevTools → Network, el `index-*.js`). Si
+sigue haciendo falta pulsar más, es un fallo real: mándame el `?v=` que quede en la barra.
+
+## 7. Lo que no está probado (y no se va a decir que sí)
 
 | Hueco | Por qué |
 |---|---|
@@ -119,8 +143,8 @@ probar en el contenedor del agente es peor que dos clics.
    ancla por regalo, un precio por encima del tope debe rechazarse.
 3. **Ajustes**: elige «Por regalo», 5 € y 3 regalos. La tarjeta debe decir **15 € por persona**. Activa
    el freno a 12 € y debe avisar en rojo de que 3 regalos de 5 € no caben en 12 €.
-4. **Aviso de versión**: con todo desplegado y sin pushes nuevos, pulsa «Recargar»; el aviso **no**
-   debe volver.
+4. **Aviso de versión**: tras un despliegue, **un solo** toque en «Actualizar» deja la build nueva y
+   el aviso no vuelve. Si hay que tocar dos veces, es un fallo real (ver §6).
 
 ## Lo que NO hay que hacer
 

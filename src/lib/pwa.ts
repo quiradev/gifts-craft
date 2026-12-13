@@ -112,9 +112,24 @@ export const UPDATE_ATTEMPTS_KEY = 'giftscraft.update.attempts';
 /**
  * How long the button waits for the new worker to take over before reloading anyway. The cap
  * exists so the button can never be a no-op: a reload of the old build is a bad outcome, a
- * click that does nothing at all is the bug report this fixes.
+ * click that does nothing at all is the bug report this fixes. 2.5 s covers a slow phone
+ * activating a worker; the reload that follows is cache-proof either way (`cacheBustedHref`).
  */
-export const UPDATE_SWAP_TIMEOUT_MS = 1500;
+export const UPDATE_SWAP_TIMEOUT_MS = 2500;
+
+/**
+ * The URL to reload to, with a cache-busting query. GitHub Pages serves `/` and `/sw.js` with
+ * `Cache-Control: max-age=600` and its Fastly layer answers `X-Cache: HIT`, so a plain reload
+ * inside those ten minutes can be handed the **previous** `index.html` — the tab comes back on
+ * the old build and the person presses again, which is the "le cuesta" report. A query string
+ * the cache has never seen is a different key, so the navigation reaches the network (or the
+ * new worker's precache, which is keyed by the same route).
+ */
+export function cacheBustedHref(href: string, nonce: number | string): string {
+  const url = new URL(href);
+  url.searchParams.set('v', String(nonce));
+  return url.toString();
+}
 
 /**
  * After this many presses in one tab the worker stops being trusted. One press has to be enough
@@ -185,6 +200,34 @@ export async function applyUpdate(input: {
 
   input.reload();
   return plan;
+}
+
+/**
+ * One press of the reload button, as the button actually runs it.
+ *
+ * The press first **asks the server for the worker**, and only then decides. Without that step a
+ * press inside the HTTP-cache window GitHub Pages imposes on `sw.js` (ten minutes) compares the
+ * cached script against the cached script, finds nothing waiting, and reloads the same build —
+ * the "press reload and nothing happens, press it three more times and it works" report. Asking
+ * is skipped only on the escalation, where the worker is no longer trusted at all.
+ */
+export async function pressUpdate(input: {
+  registration: ServiceWorkerRegistration | null;
+  attempt: number;
+  askForUpdate: () => Promise<unknown>;
+  skipWaiting: () => void;
+  waitForSwap: () => Promise<boolean>;
+  reload: () => void;
+  hardReset: () => Promise<unknown>;
+}): Promise<UpdatePlan> {
+  const plan = planUpdate({
+    attempt: input.attempt,
+    waiting: Boolean(input.registration?.waiting),
+  });
+  if (plan !== 'reset') {
+    await input.askForUpdate().catch(() => undefined);
+  }
+  return applyUpdate(input);
 }
 
 /**
@@ -284,7 +327,9 @@ function renderReloadPanel(): void {
     'font-weight:600',
     'cursor:pointer',
   ].join(';');
-  action.addEventListener('click', () => window.location.reload());
+  action.addEventListener('click', () => {
+    window.location.assign(cacheBustedHref(window.location.href, Date.now()));
+  });
 
   card.append(title, body, action);
   panel.append(card);

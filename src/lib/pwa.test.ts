@@ -6,9 +6,11 @@ import {
   PWA_KEYS,
   UPDATE_HARD_RESET_AFTER,
   applyUpdate,
+  cacheBustedHref,
   errorText,
   isStaleChunkError,
   planUpdate,
+  pressUpdate,
   pwaText,
 } from './pwa';
 
@@ -132,5 +134,77 @@ describe('the reload button', () => {
     expect(planUpdate({ attempt: 1, waiting: false })).toBe('plain');
     expect(planUpdate({ attempt: UPDATE_HARD_RESET_AFTER, waiting: true })).toBe('reset');
     expect(planUpdate({ attempt: UPDATE_HARD_RESET_AFTER + 3, waiting: false })).toBe('reset');
+  });
+});
+
+/**
+ * The press used to be decided from the registration it already had. GitHub Pages serves `sw.js`
+ * with `max-age=600`, so inside that window the check compared the cached script with the cached
+ * script, found no waiting worker and reloaded the same build: the owner's "hay que darle varias
+ * veces". The press now asks the server first, and the reload URL carries a query no cache holds.
+ */
+describe('a press that actually asks the server', () => {
+  function harness(overrides: { attempt?: number; waiting?: boolean; askFails?: boolean } = {}) {
+    const calls: string[] = [];
+    const input = {
+      registration: ({ waiting: overrides.waiting ?? true ? {} : null }) as unknown as ServiceWorkerRegistration,
+      attempt: overrides.attempt ?? 1,
+      askForUpdate: async () => {
+        calls.push('askForUpdate');
+        if (overrides.askFails) throw new Error('offline');
+      },
+      skipWaiting: () => calls.push('skipWaiting'),
+      waitForSwap: async () => {
+        calls.push('waitForSwap');
+        return true;
+      },
+      reload: () => calls.push('reload'),
+      hardReset: async () => {
+        calls.push('hardReset');
+      },
+    };
+    return { calls, input };
+  }
+
+  it('asks the server before swapping, so a stale worker script cannot hide a deploy', async () => {
+    const { calls, input } = harness();
+    expect(await pressUpdate(input)).toBe('swap');
+    expect(calls).toEqual(['askForUpdate', 'skipWaiting', 'waitForSwap', 'reload']);
+  });
+
+  it('asks even when nothing is waiting yet, then reloads anyway', async () => {
+    const { calls, input } = harness({ waiting: false });
+    expect(await pressUpdate(input)).toBe('plain');
+    expect(calls).toEqual(['askForUpdate', 'reload']);
+  });
+
+  it('still reloads when the server cannot be reached', async () => {
+    const { calls, input } = harness({ askFails: true });
+    expect(await pressUpdate(input)).toBe('swap');
+    expect(calls).toEqual(['askForUpdate', 'skipWaiting', 'waitForSwap', 'reload']);
+  });
+
+  it('does not ask on the escalation: at that point the worker is not trusted at all', async () => {
+    const { calls, input } = harness({ attempt: UPDATE_HARD_RESET_AFTER });
+    expect(await pressUpdate(input)).toBe('reset');
+    expect(calls).toEqual(['hardReset', 'reload']);
+  });
+});
+
+describe('cacheBustedHref', () => {
+  it('adds a query the cache has never seen, before the hash route', () => {
+    expect(cacheBustedHref('https://x.test/gifts-craft/#/g/abc', 1700000000000)).toBe(
+      'https://x.test/gifts-craft/?v=1700000000000#/g/abc',
+    );
+  });
+
+  it('replaces an old nonce instead of stacking parameters', () => {
+    const twice = cacheBustedHref('https://x.test/gifts-craft/?v=1#/g/abc', 2);
+    expect(twice).toBe('https://x.test/gifts-craft/?v=2#/g/abc');
+    expect(new URL(twice).searchParams.getAll('v')).toEqual(['2']);
+  });
+
+  it('keeps a plain path working when there is no hash', () => {
+    expect(cacheBustedHref('https://x.test/gifts-craft/', 7)).toBe('https://x.test/gifts-craft/?v=7');
   });
 });
