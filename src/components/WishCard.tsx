@@ -31,16 +31,25 @@ export function WishCard({
   settings,
   viewerUid,
   namesByUid,
+  canEdit = false,
   onWatch,
   onOpen,
+  onEdit,
 }: {
   wish: Wish;
   settings: GroupSettings;
   viewerUid: string;
   namesByUid: Map<string, string>;
+  /**
+   * The viewer may rewrite this item — the recipient of the list, whoever wrote it, or an admin
+   * (`canEditWish`, which is the deployed rule). Note that it is independent of `blind`: the
+   * recipient of a wish is blind to its buyer space and still owns the list item.
+   */
+  canEdit?: boolean;
   /** Called once, when the card first approaches the viewport. */
   onWatch?: (wishId: string) => void;
   onOpen: (wish: Wish) => void;
+  onEdit?: (wish: Wish) => void;
 }) {
   const { t, locale } = useI18n();
   const cardRef = useRef<HTMLElement | null>(null);
@@ -93,15 +102,28 @@ export function WishCard({
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
           <h3 className="line-clamp-2 text-sm font-semibold">{wish.title || t('wishes.noTitle')}</h3>
-          {!blind && loaded && status !== 'unknown' ? (
-            <span
-              className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${
-                STATUS_STYLE[status] ?? STATUS_STYLE.available
-              }`}
-            >
-              {t(STATUS_LABEL[status] ?? 'wishes.status.available')}
-            </span>
-          ) : null}
+          <div className="flex shrink-0 items-center gap-1">
+            {!blind && loaded && status !== 'unknown' ? (
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${
+                  STATUS_STYLE[status] ?? STATUS_STYLE.available
+                }`}
+              >
+                {t(STATUS_LABEL[status] ?? 'wishes.status.available')}
+              </span>
+            ) : null}
+            {canEdit && onEdit ? (
+              <button
+                type="button"
+                onClick={() => onEdit(wish)}
+                aria-label={t('wishes.editLabel', { title: wish.title || t('wishes.noTitle') })}
+                title={t('common.edit')}
+                className="touch-target -mr-1 grid size-8 place-items-center rounded-full text-muted hover:text-secondary"
+              >
+                ✎
+              </button>
+            ) : null}
+          </div>
         </div>
 
         {wish.description ? <p className="mt-1 line-clamp-2 text-sm text-muted">{wish.description}</p> : null}
@@ -147,19 +169,14 @@ export function WishCard({
           </p>
         ) : null}
 
-        {!blind && loaded ? (
+        {/* Lifecycle only: editing is the pencil above, and a bought gift has no next step. */}
+        {!blind && loaded && status !== 'bought' ? (
           <button
             type="button"
             onClick={() => onOpen(wish)}
             className="touch-target mt-2 rounded-xl border border-border px-3 text-xs font-semibold text-secondary hover:border-secondary"
           >
-            {status === 'available'
-              ? t('wishes.reserve')
-              : mine
-                ? t('wishes.markBought')
-                : status === 'reserved'
-                  ? t('wishes.join')
-                  : t('common.edit')}
+            {status === 'available' ? t('wishes.reserve') : mine ? t('wishes.markBought') : t('wishes.join')}
           </button>
         ) : null}
       </div>

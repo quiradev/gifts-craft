@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_PRESETS, normalizeSettings } from './settings';
 import {
   activeGiftsFor,
+  canDeleteWish,
+  canEditWish,
   canJoin,
   canRelease,
   canReserve,
@@ -235,6 +237,61 @@ describe('permissions', () => {
       buyers: [{ uid: 'ana', alias: '#1', amountCents: null, paid: false }],
     });
     expect(activeGiftsFor('ana', [available, reserved])).toBe(1);
+  });
+});
+
+describe('editing a wish somebody already created', () => {
+  // The promise PRODUCT-SPEC §3 makes in the role matrix ("crear/editar sus propios deseos") and
+  // the deployed rule already allow: these helpers are the client's copy of that rule, so the
+  // card only offers a pencil where the server would accept the write.
+
+  it('lets the recipient rewrite their own list item, blind as it comes', () => {
+    // The recipient of a wish never receives its public state (`state === null`), and that must
+    // not be read as "no permission": the blindness hides the purchase, not the list item.
+    const redacted = redactFor(wish(), 'marta');
+    expect(effectiveStatus(redacted)).toBe('unknown');
+    expect(canEditWish(redacted, 'marta', 'member')).toEqual({ ok: true });
+  });
+
+  it('lets whoever wrote it edit it, even inside somebody else list', () => {
+    // A surprise: ana wrote it into Marta's list, so both of them can fix it.
+    const surprise = wish({ recipientUid: 'marta', createdByUid: 'ana' });
+    expect(canEditWish(surprise, 'ana', 'member').ok).toBe(true);
+    expect(canEditWish(surprise, 'marta', 'member').ok).toBe(true);
+  });
+
+  it('a plain member is kept out of somebody else list', () => {
+    const surprise = wish({ recipientUid: 'marta', createdByUid: 'ana' });
+    expect(canEditWish(surprise, 'luis', 'member')).toEqual({ ok: false, code: 'not_authors' });
+    // An admin is the exception the rules write down, and the owner counts as one.
+    expect(canEditWish(surprise, 'luis', 'admin').ok).toBe(true);
+    expect(canEditWish(surprise, 'luis', 'owner').ok).toBe(true);
+  });
+
+  it('does not read the status: a reserved item is still editable by its authors', () => {
+    // What must not happen is repricing a gift people have money on; the price is not part of
+    // this patch at all (it lives in `private/state` and B4 froze it), so the status is no
+    // reason to refuse a title or a link.
+    const reserved = wish(
+      { recipientUid: 'marta', createdByUid: 'ana' },
+      {
+        status: 'reserved',
+        reservedByUid: 'luis',
+        buyers: [{ uid: 'luis', alias: '#1', amountCents: 4000, paid: false }],
+      },
+    );
+    expect(canEditWish(reserved, 'marta', 'member').ok).toBe(true);
+    expect(canEditWish(reserved, 'ana', 'member').ok).toBe(true);
+  });
+
+  it('lets the list owner or an admin delete, and nobody else', () => {
+    const surprise = wish({ recipientUid: 'marta', createdByUid: 'ana' });
+    expect(canDeleteWish(surprise, 'marta', 'member').ok).toBe(true);
+    expect(canDeleteWish(surprise, 'luis', 'admin').ok).toBe(true);
+    expect(canDeleteWish(surprise, 'luis', 'owner').ok).toBe(true);
+    // The author of a surprise may edit it, not make it vanish from somebody else list.
+    expect(canDeleteWish(surprise, 'ana', 'member')).toEqual({ ok: false, code: 'not_authors' });
+    expect(canDeleteWish(surprise, 'luis', 'member')).toEqual({ ok: false, code: 'not_authors' });
   });
 });
 

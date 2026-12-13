@@ -136,6 +136,7 @@ export const es: Record<keyof typeof en, string> = {
   'wishes.release': 'Liberar',
   'wishes.noPrice': 'Sin precio',
   'wishes.noTitle': 'Sin título',
+  'wishes.editLabel': 'Editar «{title}»',
 
   'wishForm.title': 'Nuevo deseo',
   'wishForm.recipient': 'Para quién',
@@ -155,6 +156,19 @@ export const es: Record<keyof typeof en, string> = {
   'wishForm.searchHint': 'Escribe un nombre para tener búsquedas de un clic.',
   'wishForm.save': 'Añadir a la lista',
   'wishForm.titleRequired': 'Ponle un nombre.',
+  'wishForm.editTitle': 'Editar deseo',
+  'wishForm.saveEdit': 'Guardar cambios',
+  'wishForm.delete': 'Borrar este deseo',
+  'wishForm.deleteConfirm': 'Se quita «{title}» de la lista. No se puede deshacer.',
+  'wishForm.deleteConfirmActive':
+    'Alguien ya está en «{title}»: su reserva se va con el deseo. No se puede deshacer.',
+  'wishForm.deleteUndo': 'Se borran el deseo y su parte privada a la vez.',
+  'wishForm.deleteYes': 'Sí, borrarlo',
+  'wishForm.deleteNo': 'Dejarlo',
+  'wishForm.priceFixed': 'El precio se fija al crear el deseo: aquí se editan los datos.',
+  'wishForm.priceBlind': 'Tu propia lista no muestra precios, así que aquí no hay ninguno que editar.',
+  'wishForm.edited': 'Deseo actualizado.',
+  'wishForm.deleted': 'Deseo borrado.',
 
   'reserve.title': 'Coger este regalo',
   'reserve.mode': 'Cómo quieres hacerlo',

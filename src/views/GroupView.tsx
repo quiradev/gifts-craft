@@ -317,6 +317,7 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
           role={role}
           onWatchWish={watchWish}
           onError={(message) => setToast({ message, tone: 'error' })}
+          onInfo={(message) => setToast({ message, tone: 'info' })}
         />
       ) : null}
 

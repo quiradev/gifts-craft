@@ -125,9 +125,10 @@ merging them back was a manual job).
 | T45 | Rules: B2, B4, M1, M2 and the minor findings, with negative cases | `critique` | T07 | `t_e407096a` | done |
 | T46 | Decide the blindness gaps in writing: B1, B3, B5, M3 | `architect` | T07 | `t_b3e890e5` | done |
 | T47 | El grupo es los deseos: ajustes tras un engranaje junto al título, y el sorteo solo si hace falta | `default` | — | `t_b1ecf40e` | done |
+| T48 | Editar y borrar un deseo desde la tarjeta: el lápiz que faltaba | `default` | T10 | — | done |
 
 `—` in the Kanban column means the task was delivered in the foreground by the orchestrator,
-so there was never a card to claim: T10, T11, T14, T18 and T19 are execution records in this
+so there was never a card to claim: T10, T11, T14, T18, T19 and T48 are execution records in this
 log rather than on the board. Everything else has a card, and the card is the execution record.
 
 ### T18 — Deleting a group (done)
@@ -422,6 +423,60 @@ cierra el grupo; la ficha sobrevive marcada; no se puede marcar sin salir; el qu
 código), reglas **desplegadas** y build verde. `npm test` 52/52, `tsc` limpio. Las dos decisiones del
 dueño del 2026-12-12 quedan escritas en `docs/GROUP-HISTORY.md §2.1, §3.3 y §4`.
 
+### T48 — Editar y borrar un deseo desde la tarjeta (done)
+
+**El hueco:** la matriz de roles de `PRODUCT-SPEC §3` prometía "crear/editar sus propios deseos",
+la regla desplegada ya dejaba escribir la cara pública a tres personas (destinatario, autor y
+admin) y `src/data/wishes.ts` tenía `updateWishDetails` y `deleteWish` **sin un solo llamante**:
+no había forma de llegar a ninguna de las dos desde la interfaz. Un dedazo en el enlace solo se
+arreglaba borrando el deseo entero, y para eso tampoco había botón.
+
+**Lo construido:** un lápiz en la tarjeta (`wishes.editLabel`) que abre **la misma hoja** de crear
+—`AddWishSheet` pasa a `WishSheet`, con `wish` para editar— ya rellenada. Sin formulario nuevo,
+sin campos de segunda: el lector de enlaces, las búsquedas de tienda y la validación son los
+mismos. La hoja se monta por deseo (`key` en `WishesTab`) y arranca su estado desde las props, así
+que un snapshot nuevo del mismo deseo no borra lo que se está escribiendo.
+
+**Las dos cosas que el servidor decide, y por eso no son campos:**
+
+- **El destinatario se muestra, no se elige.** `recipientUid` no está en la whitelist de la regla;
+  mover un deseo a otra lista es crear otro.
+- **El precio no se edita.** `priceCents` vive en `private/state`, de él salen todas las cuotas y
+  B4 lo dejó fijo al crear (`DATA-MODEL §4.2`). La hoja lo enseña en solo lectura y, en la lista
+  propia, ni eso: el destinatario es ciego a su parte privada, así que no hay valor que enseñar y
+  se dice con `wishForm.priceBlind` en vez de dejar un hueco que parezca un fallo.
+
+**Borrar** lo pueden el destinatario de la lista o un admin —nunca el autor de una sorpresa, que
+vive en la lista de otra persona—; la confirmación nombra el deseo y avisa cuando ya hay alguien
+dentro, porque la reserva se va con él. `deleteWish` ya hacía el batch de las dos caras.
+
+**Permisos en código, no en JSX:** `canEditWish` / `canDeleteWish` (`src/lib/wishes.ts`) son la
+copia cliente de la regla, con la misma forma que `canReserve`/`canRelease`, y cinco casos nuevos
+en `src/lib/wishes.test.ts` fijan las dos direcciones — incluido el que importa: la tarjeta del
+destinatario llega **ciega** (`state === null`) y aun así se edita, porque la ceguera esconde la
+compra y no el renglón que esa persona escribió. El estado no se mira a propósito: un deseo
+reservado se puede corregir; lo que no se mueve es el precio.
+
+De paso, dos callejones sin salida de la tarjeta: el botón de un deseo `bought` decía `common.edit`
+y abría la hoja de reserva, que en ese estado no ofrece nada — ahora no hay botón de ciclo de vida
+en `bought`, solo el lápiz; y la tarjeta del destinatario ya no es un objeto inerte.
+
+**Verificado:** `tsc --noEmit` limpio, `npm test` **95/95** (15 ficheros; 5 casos nuevos),
+`npm run build` verde con las cadenas nuevas y `bg-danger` en el CSS construido, y el marcado de la
+hoja volcado con `react-dom/server` en cinco configuraciones (lista propia, ciega, sorpresa
+reservada, ajeno sin permiso, crear) para comprobar que el lápiz, el precio de solo lectura y el
+botón de borrar aparecen exactamente donde la regla los deja.
+
+**Lo que no lleva:** editar el precio (decisión B4, arriba) y borrar una sorpresa propia (la lista
+es de otro). Ninguna de las dos necesita código nuevo el día que se decida: son dos ramas de regla
+y un campo.
+
+**Sin caso nuevo en `verify:rules`:** el script ya cubre las dos direcciones de esta regla que
+importan (el destinatario **sí** reescribe su deseo, un miembro ajeno **no**), pero la rama del
+autor de una sorpresa no tiene caso propio. No se añadió desde aquí a propósito: este contenedor
+no tiene `.env` ni credenciales, el script no puede correr, y un caso escrito sin ejecutar es un
+rojo a ciegas en la máquina del dueño. Queda como una línea para el próximo pase de reglas.
+
 ### T20 — Technical mode
 **Why:** the developer needs to see every group and its state to debug, without that panel being
 reachable by accident and without exposing gift details to whoever is looking over their shoulder.
@@ -702,3 +757,4 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-12 | **T31 declared with the measured starting point, not a hunch.** `dist/sw.js` carries `skipWaiting` + `clientsClaim` + `cleanupOutdatedCaches` + `createHandlerBoundToURL("index.html")`, registered with scope `./` by the injected `registerSW.js` (`registerType: 'autoUpdate'`); nothing in `src/` listens to `updatefound`/`waiting`/`controllerchange`, so the worker swaps and claims the page with no notice. `firebase.json` sets `no-cache` on `/`, `index.html`, `sw.js`, `registerSW.js` and the manifest, but GitHub Pages cannot set headers and serves `index.html` with `max-age=600` (measured on the live host), so a reload right after a deploy can still get the old index. The blank screen hypothesis to prove or refute: an old tab asks for a hashed chunk the new worker no longer precaches. |
 | 2026-12-12 | **T02 escrita desde el código, no desde el deseo.** `docs/specs/group-screen.md`: orden del DOM de cada superficie de `#/g/<id>/<tab>` (chrome, cabecera del grupo, bandas de aviso, las tres pestañas, la tarjeta de deseo, la hoja de reserva), matriz de estados (cargando/vacío/error/sin conexión/sin permiso/congelado), tokens usados (todos existentes, ningún color nuevo) y la copia exacta en+es de las **157 claves** que pinta la pantalla, extraídas de los catálogos. Recoge lo que un lector asumiría mal: `settings` no es una pestaña sino el engranaje, `all_to_all` no tiene pestaña de sorteo, y las tres ausencias de una tarjeta (regalo propio, espacio del comprador aún sin escuchar, estado `unknown`) no pueden parecerse. Deja abiertas tres preguntas para el dueño: la barra inferior con chat de `DESIGN.md` (no construida), `state.loading` sin esqueleto y el toast de 6 s. |
 | 2026-12-12 | **T08: respuestas con fecha y fuente, no con opinión.** `docs/RESEARCH.md`. App Check: la clave de reCAPTCHA cubre los subdominios del dominio que añadas, así que `github.io` no se añade (cubriría todos los Pages del mundo) — van los hosts exactos; `localhost` nunca en la clave de producción y el repo ya sólo aplica el debug token en DEV (`src/firebase.ts:78`); tope de 250 dominios. Instalación: la lista vigente de Chrome ya **no** exige service worker (retirado en Chrome 108 móvil / 112 escritorio) y el manifest del build cumple los cuatro campos y los iconos 192/512 + maskable (medido). Scope: por defecto es el directorio del worker; medido en Pages, `registration.scope` = `https://quiradev.github.io/gifts-craft/`, sin necesidad de `Service-Worker-Allowed`. Se añade la tabla medida de cabeceras de los dos hosts (Pages `max-age=600` en `/`, sin cabecera en `sw.js`) y los límites de Pages (1 GB, 100 GB/mes, 10 builds/hora). Lo no comprobado queda dicho: instalación real en dispositivo, heurísticos de engagement y aceptación del token de App Check de extremo a extremo. |
+| 2026-12-13 | **T48: el lápiz que faltaba.** Editar un deseo ya existía en todas partes menos en la interfaz: `PRODUCT-SPEC §3` lo prometía, `firestore.rules` dejaba escribir la cara pública al destinatario, al autor y a un admin, y `updateWishDetails`/`deleteWish` llevaban tiempo en `src/data/wishes.ts` sin un solo llamante. Ahora la tarjeta lleva un lápiz (`canEditWish`, copia cliente de la regla) que abre **la misma hoja** de crear —`AddWishSheet` → `WishSheet`— ya rellenada, y borrar está donde la regla lo permite (destinatario de la lista o admin), con confirmación que nombra el deseo y avisa si ya hay alguien dentro. Dos ausencias son decisión, no olvido: el destinatario se muestra y no se elige (`recipientUid` fuera de la whitelist) y el precio no se edita (B4 lo congeló al crear; en la lista propia ni se enseña, porque el destinatario es ciego a su parte privada). Verificado: `tsc` limpio, **95/95** tests (5 nuevos), build verde con las cadenas dentro y `bg-danger` en el CSS, y el marcado de la hoja volcado con `react-dom/server` en cinco configuraciones. **No desplegado ni recorrido en vivo:** este contenedor no tiene `.env`, ni firebase CLI, ni Java, así que `npm run verify:rules` y el paseo en navegador contra el proyecto quedan para ULTRON; no hay cambios de reglas que desplegar, así que el commit no mueve el servidor. |

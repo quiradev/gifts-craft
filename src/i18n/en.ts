@@ -132,6 +132,7 @@ export const en = {
   'wishes.release': 'Release',
   'wishes.noPrice': 'No price',
   'wishes.noTitle': 'Untitled',
+  'wishes.editLabel': 'Edit “{title}”',
 
   'wishForm.title': 'New wish',
   'wishForm.recipient': 'Whose list',
@@ -151,6 +152,19 @@ export const en = {
   'wishForm.searchHint': 'Type a name to get one-click searches.',
   'wishForm.save': 'Add to the list',
   'wishForm.titleRequired': 'Give it a name.',
+  'wishForm.editTitle': 'Edit wish',
+  'wishForm.saveEdit': 'Save changes',
+  'wishForm.delete': 'Delete this wish',
+  'wishForm.deleteConfirm': 'This removes “{title}” from the list. It cannot be undone.',
+  'wishForm.deleteConfirmActive':
+    'Somebody is already on “{title}”: their reservation goes with it. It cannot be undone.',
+  'wishForm.deleteUndo': 'The list item and its buyer space go together.',
+  'wishForm.deleteYes': 'Yes, delete it',
+  'wishForm.deleteNo': 'Keep it',
+  'wishForm.priceFixed': 'The price is fixed when the wish is created: this form edits the details.',
+  'wishForm.priceBlind': 'Your own list never shows prices, so there is none to edit here.',
+  'wishForm.edited': 'Wish updated.',
+  'wishForm.deleted': 'Wish deleted.',
 
   'reserve.title': 'Take this gift',
   'reserve.mode': 'How do you want to do it',

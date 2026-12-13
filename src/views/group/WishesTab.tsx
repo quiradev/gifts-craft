@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useI18n } from '../../i18n';
 import { WishCard } from '../../components/WishCard';
-import { AddWishSheet } from '../../components/AddWishSheet';
+import { WishSheet } from '../../components/WishSheet';
 import { ReserveSheet } from '../../components/ReserveSheet';
-import type { Wish } from '../../lib/wishes';
+import { canEditWish } from '../../lib/wishes';
+import type { ViewerRole, Wish } from '../../lib/wishes';
 import type { GroupSettings } from '../../lib/settings';
 import type { Member } from '../../data/groups';
 
@@ -18,6 +19,7 @@ export function WishesTab({
   role,
   onWatchWish,
   onError,
+  onInfo,
 }: {
   groupId: string;
   settings: GroupSettings;
@@ -26,20 +28,32 @@ export function WishesTab({
   viewerUid: string;
   viewerName: string;
   namesByUid: Map<string, string>;
-  role: 'owner' | 'admin' | 'member';
+  role: ViewerRole;
   /** Opens the buyer-space listener for one wish; the card calls it when it scrolls in. */
   onWatchWish: (wishId: string) => void;
   onError: (message: string) => void;
+  /** A save that worked, said out loud: the sheet closes and nothing else would confirm it. */
+  onInfo?: (message: string) => void;
 }) {
   const { t } = useI18n();
   const [adding, setAdding] = useState(false);
   const [opened, setOpened] = useState<Wish | null>(null);
+  const [editing, setEditing] = useState<Wish | null>(null);
 
   // Keep the opened wish in sync with the live snapshot (someone else may reserve it).
   const live = opened ? (wishes.find((wish) => wish.id === opened.id) ?? opened) : null;
+  // The edit sheet reads the same snapshot, so a co-author's change shows up in it too.
+  const edited = editing ? (wishes.find((wish) => wish.id === editing.id) ?? editing) : null;
 
   const mine = wishes.filter((wish) => wish.recipientUid === viewerUid);
   const others = members.filter((member) => member.uid !== viewerUid);
+
+  /**
+   * One predicate for both lists: the pencil appears exactly where the rules would accept the
+   * write, and it appears for the viewer's own cards too — those arrive blind (`state === null`)
+   * and the blindness hides the purchase, not the item they wrote.
+   */
+  const canEdit = (wish: Wish) => canEditWish(wish, viewerUid, role).ok;
 
   return (
     <div className="space-y-6">
@@ -69,8 +83,10 @@ export function WishesTab({
                 settings={settings}
                 viewerUid={viewerUid}
                 namesByUid={namesByUid}
+                canEdit={canEdit(wish)}
                 onWatch={onWatchWish}
                 onOpen={setOpened}
+                onEdit={setEditing}
               />
             ))}
           </div>
@@ -100,8 +116,10 @@ export function WishesTab({
                     settings={settings}
                     viewerUid={viewerUid}
                     namesByUid={namesByUid}
+                    canEdit={canEdit(wish)}
                     onWatch={onWatchWish}
                     onOpen={setOpened}
+                    onEdit={setEditing}
                   />
                 ))}
               </div>
@@ -110,14 +128,31 @@ export function WishesTab({
         );
       })}
 
-      <AddWishSheet
+      <WishSheet
         open={adding}
         onClose={() => setAdding(false)}
         groupId={groupId}
         viewerUid={viewerUid}
         members={members}
         settings={settings}
+        role={role}
         onError={onError}
+      />
+
+      {/* Keyed by wish: another gift is another form, the same one keeps what you typed. */}
+      <WishSheet
+        key={edited?.id ?? 'new'}
+        open={edited !== null}
+        onClose={() => setEditing(null)}
+        groupId={groupId}
+        viewerUid={viewerUid}
+        members={members}
+        settings={settings}
+        wish={edited}
+        role={role}
+        onError={onError}
+        onSaved={() => onInfo?.(t('wishForm.edited'))}
+        onDeleted={() => onInfo?.(t('wishForm.deleted'))}
       />
 
       <ReserveSheet

@@ -1,0 +1,354 @@
+import { useState } from 'react';
+import { useI18n } from '../i18n';
+import { Sheet, inputClass } from './Sheet';
+import type { GroupSettings } from '../lib/settings';
+import type { Member } from '../data/groups';
+import { createWish, deleteWish, updateWishDetails } from '../data/wishes';
+import { fetchMetadata, storeSearchLinks } from '../lib/metadata';
+import { formatMoney, parsePriceToCents } from '../lib/money';
+import { canDeleteWish } from '../lib/wishes';
+import type { ViewerRole, Wish } from '../lib/wishes';
+
+/**
+ * One sheet, two jobs: a new wish, or an existing one (`wish` set).
+ *
+ * The edit side is the same form on purpose — same fields, same link reader, same store chips —
+ * because "edit what you wrote" must not mean a second, poorer screen. It is mounted per wish
+ * (`key` in `WishesTab`) and initialises its fields from the props, so a fresh snapshot of the
+ * same wish re-renders it without remounting and cannot wipe what is being typed. Two things
+ * differ, both because the server says so: the recipient cannot be moved (`recipientUid` is not in
+ * the rule's field whitelist), so it is shown, not chosen; and the price is not in this patch at
+ * all. It lives in `private/state`, every buyer's split is calculated from it, and B4 froze it at
+ * creation (`docs/DATA-MODEL.md §4.2`) — so here it is read-only, and for the recipient of the
+ * list not even that: their own buyer space is blind.
+ */
+export function WishSheet({
+  open,
+  onClose,
+  groupId,
+  viewerUid,
+  members,
+  settings,
+  wish = null,
+  role,
+  onError,
+  onSaved,
+  onDeleted,
+}: {
+  open: boolean;
+  onClose: () => void;
+  groupId: string;
+  viewerUid: string;
+  members: Member[];
+  settings: GroupSettings;
+  /** The wish being edited. Absent (or null) means "create a new one". */
+  wish?: Wish | null;
+  role: ViewerRole;
+  onError: (message: string) => void;
+  onSaved?: () => void;
+  onDeleted?: () => void;
+}) {
+  const { t, locale } = useI18n();
+  // Initialised from the props, not from an effect: the sheet is remounted per wish by its `key`
+  // in `WishesTab`, so a live snapshot can never wipe what somebody is typing.
+  const [recipientUid, setRecipientUid] = useState(wish?.recipientUid ?? viewerUid);
+  const [title, setTitle] = useState(wish?.title ?? '');
+  const [url, setUrl] = useState(wish?.url ?? '');
+  const [description, setDescription] = useState(wish?.description ?? '');
+  const [category, setCategory] = useState(wish?.category ?? '');
+  const [price, setPrice] = useState(
+    wish?.state?.priceCents != null ? (wish.state.priceCents / 100).toFixed(2) : '',
+  );
+  const [imageUrl, setImageUrl] = useState<string | null>(wish?.imageUrl ?? null);
+  const [storeName, setStoreName] = useState<string | null>(wish?.storeName ?? null);
+  const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  const editing = wish !== null;
+  const canGiftOthers = settings.wishlistMode !== 'strict_list';
+  const canDelete = wish !== null && canDeleteWish(wish, viewerUid, role).ok;
+  const money = settings.enableMoneyTracking;
+  const priceCents = wish?.state?.priceCents ?? null;
+  /** Nobody has money on it yet, so deleting one breaks no split and the confirm may say so. */
+  const deletionIsQuiet = !wish?.state || wish.state.status === 'available';
+  const searchLinks = storeSearchLinks(title);
+  const recipientName =
+    recipientUid === viewerUid
+      ? t('wishForm.forMyself')
+      : (members.find((member) => member.uid === recipientUid)?.displayName ?? '');
+
+  const reset = () => {
+    setTitle('');
+    setUrl('');
+    setDescription('');
+    setCategory('');
+    setPrice('');
+    setImageUrl(null);
+    setStoreName(null);
+    setNote(null);
+  };
+
+  const readLink = async () => {
+    if (!url.trim()) return;
+    setReading(true);
+    setNote(null);
+    const result = await fetchMetadata(url);
+    setReading(false);
+    if (!result.ok) {
+      setNote(t('wishForm.metadataFailed'));
+      return;
+    }
+    if (!title.trim()) setTitle(result.data.title);
+    setImageUrl(result.data.imageUrl);
+    setStoreName(result.data.storeName);
+    setUrl(result.data.url);
+  };
+
+  const save = async () => {
+    if (!title.trim()) {
+      onError(t('wishForm.titleRequired'));
+      return;
+    }
+    setBusy(true);
+    try {
+      if (wish) {
+        // Exactly the rule's field whitelist: neither the price nor the recipient is here.
+        await updateWishDetails(groupId, wish.id, {
+          title: title.trim(),
+          description: description.trim() || null,
+          category: category.trim() || null,
+          url: url.trim() || null,
+          imageUrl,
+          storeName,
+        });
+      } else {
+        await createWish(groupId, {
+          title,
+          description: description.trim() || null,
+          category: category.trim() || null,
+          url: url.trim() || null,
+          imageUrl,
+          storeName,
+          priceCents: parsePriceToCents(price),
+          recipientUid,
+          createdByUid: viewerUid,
+        });
+        // The create sheet stays mounted, so it clears itself for the next wish.
+        reset();
+      }
+      onSaved?.();
+      onClose();
+    } catch {
+      onError(t('error.generic'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!wish) return;
+    setBusy(true);
+    try {
+      await deleteWish(groupId, wish.id);
+      onDeleted?.();
+      onClose();
+    } catch {
+      onError(t('error.generic'));
+      setBusy(false);
+      setConfirmingDelete(false);
+    }
+  };
+
+  return (
+    <Sheet
+      open={open}
+      title={t(editing ? 'wishForm.editTitle' : 'wishForm.title')}
+      onClose={onClose}
+      footer={
+        confirmingDelete ? (
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void remove()}
+              className="touch-target flex-1 rounded-xl bg-danger px-4 font-semibold text-surface disabled:opacity-50"
+            >
+              {busy ? t('common.saving') : t('wishForm.deleteYes')}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirmingDelete(false)}
+              className="touch-target rounded-xl border border-border px-4 text-muted disabled:opacity-50"
+            >
+              {t('wishForm.deleteNo')}
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void save()}
+              className="touch-target flex-1 rounded-xl bg-primary px-4 font-semibold text-surface hover:bg-primary-hover disabled:opacity-50"
+            >
+              {busy ? t('common.saving') : t(editing ? 'wishForm.saveEdit' : 'wishForm.save')}
+            </button>
+            <button type="button" onClick={onClose} className="touch-target rounded-xl border border-border px-4 text-muted">
+              {t('common.cancel')}
+            </button>
+          </>
+        )
+      }
+    >
+      {confirmingDelete && wish ? (
+        // One step, then the footer holds the two answers: no second dialog on top of this one.
+        <div className="space-y-3">
+          <p className="text-sm">
+            {t(deletionIsQuiet ? 'wishForm.deleteConfirm' : 'wishForm.deleteConfirmActive', {
+              title: wish.title || t('wishes.noTitle'),
+            })}
+          </p>
+          <p className="text-xs text-muted">{t('wishForm.deleteUndo')}</p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {editing ? (
+            <p className="text-sm font-semibold">
+              {t('wishForm.recipient')}: <span className="font-normal">{recipientName}</span>
+            </p>
+          ) : canGiftOthers ? (
+            <label className="block text-sm font-semibold">
+              {t('wishForm.recipient')}
+              <select
+                value={recipientUid}
+                onChange={(event) => setRecipientUid(event.target.value)}
+                className={`mt-1 ${inputClass}`}
+              >
+                <option value={viewerUid}>{t('wishForm.forMyself')}</option>
+                {members
+                  .filter((member) => member.uid !== viewerUid)
+                  .map((member) => (
+                    <option key={member.uid} value={member.uid}>
+                      {member.displayName}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          ) : null}
+
+          <label className="block text-sm font-semibold">
+            {t('wishForm.url')}
+            <span className="ml-1 font-normal text-muted">({t('common.optional')})</span>
+            <div className="mt-1 flex gap-2">
+              <input
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+                placeholder="https://"
+                type="url"
+                className={inputClass}
+              />
+              <button
+                type="button"
+                onClick={() => void readLink()}
+                disabled={reading || !url.trim()}
+                className="touch-target shrink-0 rounded-xl border border-secondary px-3 text-sm font-semibold text-secondary disabled:opacity-50"
+              >
+                {reading ? t('wishForm.fetching') : t('wishForm.fetch')}
+              </button>
+            </div>
+            <span className="mt-1 block text-xs font-normal text-muted">{t('wishForm.urlHint')}</span>
+          </label>
+
+          {note ? <p className="rounded-xl bg-primary-soft px-3 py-2 text-xs text-warning">{note}</p> : null}
+
+          <label className="block text-sm font-semibold">
+            {t('wishForm.itemTitle')}
+            <input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={200} className={`mt-1 ${inputClass}`} />
+          </label>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="block text-sm font-semibold sm:col-span-2">
+              {t('wishForm.category')}
+              <input value={category} onChange={(event) => setCategory(event.target.value)} className={`mt-1 ${inputClass}`} />
+            </label>
+            {money && !editing ? (
+              <label className="block text-sm font-semibold">
+                {t('wishForm.price')}
+                <input
+                  value={price}
+                  onChange={(event) => setPrice(event.target.value)}
+                  inputMode="decimal"
+                  placeholder="39,90"
+                  className={`numeric mt-1 ${inputClass}`}
+                />
+              </label>
+            ) : null}
+          </div>
+
+          {money && editing ? (
+            <div className="rounded-xl bg-neutral px-3 py-2">
+              <p className="text-sm font-semibold">{t('wishForm.price')}</p>
+              {wish?.state ? (
+                <>
+                  <p className="numeric mt-1 text-sm">
+                    {priceCents === null ? t('wishes.noPrice') : formatMoney(priceCents, locale)}
+                  </p>
+                  <p className="mt-1 text-xs text-muted">{t('wishForm.priceFixed')}</p>
+                </>
+              ) : (
+                // The recipient of a wish never receives its buyer space, price included.
+                <p className="mt-1 text-xs text-muted">{t('wishForm.priceBlind')}</p>
+              )}
+            </div>
+          ) : null}
+
+          <label className="block text-sm font-semibold">
+            {t('wishForm.description')}
+            <textarea
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              rows={2}
+              className={`mt-1 py-2 ${inputClass}`}
+            />
+          </label>
+
+          {searchLinks.length > 0 ? (
+            <div>
+              <p className="text-sm font-semibold">{t('wishForm.searchTitle')}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {searchLinks.map((link) => (
+                  <a
+                    key={link.id}
+                    href={link.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-full border border-border px-3 py-1 text-xs hover:border-secondary"
+                  >
+                    {link.name}
+                  </a>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-muted">{t('wishForm.searchHint')}</p>
+          )}
+
+          {canDelete ? (
+            <div className="border-t border-border pt-4">
+              <button
+                type="button"
+                onClick={() => setConfirmingDelete(true)}
+                className="touch-target text-sm font-semibold text-danger"
+              >
+                {t('wishForm.delete')}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </Sheet>
+  );
+}

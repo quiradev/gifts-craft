@@ -43,7 +43,7 @@ GitHub Pages y Firebase Hosting; el estado y la autorización viven en Firebase.
 |---|---|
 | `owner` | Todo. Único que puede borrar el grupo, transferir propiedad y nombrar/revocar admins. |
 | `admin` | Editar reglas, gestionar miembros, moderar listas, lanzar sorteos. No puede borrar el grupo ni cambiar de owner. |
-| `member` | Crear/editar sus propios deseos, reservar y colaborar en regalos ajenos, usar chats. |
+| `member` | Crear y editar sus propios deseos, editar lo que ha escrito en la lista de otra persona, borrar los de su lista, reservar y colaborar en regalos ajenos, usar chats. |
 
 Reglas de rol:
 - Un grupo tiene **exactamente un** `owner`. Transferirlo es atómico (batch).
@@ -150,6 +150,30 @@ Al teclear ≥ 3 caracteres, se generan tarjetas de búsqueda directa para:
 Amazon.es, AliExpress, El Corte Inglés, PcComponentes, MediaMarkt, Google Shopping.
 Plantillas de URL en `docs/ARCHITECTURE.md §7`. Cada tarjeta abre en pestaña nueva
 con `rel="noopener"` y ofrece "Usar este enlace" para guardarlo como deseo.
+
+### 5.4 Editar y borrar un deseo (T48)
+
+Editar es **la misma hoja** que crear, abierta desde el lápiz de la tarjeta. Quién puede lo dice
+la regla desplegada (`groups/{gid}/wishes/{wishId}` → `allow update`): el destinatario de la
+lista, quien escribió el deseo y un admin. Un miembro normal no reescribe el enlace del regalo
+que el resto del grupo está a punto de comprar.
+
+- **Campos**: título, notas, categoría, enlace, imagen y tienda — exactamente la whitelist de la
+  regla. El destinatario se **muestra, no se elige**: `recipientUid` no está en esa whitelist, así
+  que mover un deseo a otra lista es crear otro.
+- **Precio: no se edita.** Vive en `private/state`, de él salen todas las cuotas y B4 lo dejó fijo
+  al crear (`docs/DATA-MODEL.md §4.2`). La hoja lo enseña en solo lectura (`wishForm.priceFixed`);
+  en la **lista propia** ni eso, porque el destinatario es ciego a su parte privada y no hay valor
+  que enseñar (`wishForm.priceBlind`).
+- **Borrar**: el destinatario de la lista o un admin — **nunca el autor de una sorpresa**: el deseo
+  vive en la lista de otra persona y quitarlo es decisión de su dueña. La confirmación nombra el
+  deseo y avisa cuando ya hay alguien dentro, porque la reserva se va con él.
+- **El estado no estorba**: un deseo reservado o comprado se puede corregir. Lo que no se mueve es
+  el precio.
+
+✅ Editar no rompe la ceguera: la tarjeta del destinatario sigue sin estado, sin precio y sin
+compradores, y aun así se puede editar, porque la ceguera esconde la compra y no el renglón que
+esa persona escribió.
 
 ## 6. Ciclo de vida del regalo
 

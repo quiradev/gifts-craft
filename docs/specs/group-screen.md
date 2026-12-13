@@ -11,7 +11,7 @@ the empty state or how the invite code is spaced. This is the sheet you copy fro
 the screen.
 
 Sources: `src/views/GroupView.tsx`, `src/views/group/*.tsx`, `src/components/{WishCard,Sheet,
-ReserveSheet,GroupRules,RevealOverlay,AddWishSheet,ShareInvite,Shell,ProfilePanel}.tsx`,
+ReserveSheet,GroupRules,RevealOverlay,WishSheet,ShareInvite,Shell,ProfilePanel}.tsx`,
 `src/i18n/{en,es}.ts`, `DESIGN.md`. Strings below were extracted from the catalogues, not retyped.
 
 ---
@@ -92,14 +92,26 @@ talking about the same thing:
    noreferrer"`.
 7. **Buyers** — `wishes.you` / the member's name / the alias, joined with `·`.
 8. **Action** — `wishes.reserve` when available, `wishes.markBought` when the viewer is in it,
-   `wishes.join` when reserved by someone else, `common.edit` when bought.
+   `wishes.join` when reserved by someone else. A `bought` gift offers no lifecycle button: what is
+   left is correcting the item, and that is the pencil.
+9. **Edit pencil** — `✎`, top right beside the badge, `size-8`, `aria-label` from
+   `wishes.editLabel`. It shows exactly when `canEditWish(wish, viewerUid, role)` agrees with the
+   deployed rule: the recipient of the list, whoever wrote the item, or an admin. It is **not**
+   gated on `state`, so it is also on the viewer's own cards, which arrive blind.
+
+**Editing an existing item** (`WishSheet.tsx` with `wish` set, opened from the pencil) is the same
+sheet with two differences the server dictates: the recipient is shown, not chosen (`recipientUid`
+is outside the rule's field whitelist), and the price is read-only — `wishForm.priceFixed` with the
+stored value, or `wishForm.priceBlind` on the viewer's own list, whose buyer space is never read.
+`wishForm.delete` turns the footer into `wishForm.deleteYes` / `wishForm.deleteNo`, and it is only
+offered where `canDeleteWish` agrees: the list owner, or an admin — not the author of a surprise.
 
 **Three absences that must not look alike:**
 
 | Absence | Meaning | What the card does |
 |---|---|---|
-| `isRecipientBlind(wish, viewerUid)` | this is the viewer's own gift | no badge, no price, no buyers, no button — the absence *is* the design, not a hidden element (`WishCard.tsx:73`) |
-| `wish.state === null` | the buyer space has not been watched yet (the listener opens when the card approaches within 200px) | no badge, no price placeholder, no button until it arrives (`WishCard.tsx:74`) |
+| `isRecipientBlind(wish, viewerUid)` | this is the viewer's own gift | no badge, no price, no buyers, no lifecycle button — the absence *is* the design, not a hidden element (`WishCard.tsx:73`); the pencil stays, because the item is theirs |
+| `wish.state === null` | the buyer space has not been watched yet (the listener opens when the card approaches within 200px) | no badge, no price placeholder, no lifecycle button until it arrives (`WishCard.tsx:74`) |
 | `status === 'unknown'` | loaded, and the state says nothing | no badge; the card is still openable |
 
 ### 2.5 Draw tab (`DrawTab.tsx`)
@@ -237,7 +249,7 @@ All from `DESIGN.md` → `src/styles/theme.css`; nothing below introduces a valu
 Rules the screen obeys, from `DESIGN.md §Components`: a single `primary` fill per visible view; the
 status badges are mutually exclusive; no colour is used to mean state without a label.
 
-## 5. The copy, exactly (157 keys)
+## 5. The copy, exactly (170 keys)
 
 Extracted from `src/i18n/en.ts` and `src/i18n/es.ts`. Both are typed against `en`
 (`TranslationKey = keyof typeof en`), so a key that exists in one and not the other does not
@@ -393,6 +405,19 @@ compile; placeholders are `{name}`-style and are interpolated by the provider.
 | `wishForm.description` | Notes | Notas |
 | `wishForm.searchTitle` | Search this in a store | Buscar esto en una tienda |
 | `wishForm.searchHint` | Type a name to get one-click searches. | Escribe un nombre para tener búsquedas de un clic. |
+| `wishes.editLabel` | Edit “{title}” | Editar «{title}» |
+| `wishForm.editTitle` | Edit wish | Editar deseo |
+| `wishForm.saveEdit` | Save changes | Guardar cambios |
+| `wishForm.delete` | Delete this wish | Borrar este deseo |
+| `wishForm.deleteConfirm` | This removes “{title}” from the list. It cannot be undone. | Se quita «{title}» de la lista. No se puede deshacer. |
+| `wishForm.deleteConfirmActive` | Somebody is already on “{title}”: their reservation goes with it. It cannot be undone. | Alguien ya está en «{title}»: su reserva se va con el deseo. No se puede deshacer. |
+| `wishForm.deleteUndo` | The list item and its buyer space go together. | Se borran el deseo y su parte privada a la vez. |
+| `wishForm.deleteYes` | Yes, delete it | Sí, borrarlo |
+| `wishForm.deleteNo` | Keep it | Dejarlo |
+| `wishForm.priceFixed` | The price is fixed when the wish is created: this form edits the details. | El precio se fija al crear el deseo: aquí se editan los datos. |
+| `wishForm.priceBlind` | Your own list never shows prices, so there is none to edit here. | Tu propia lista no muestra precios, así que aquí no hay ninguno que editar. |
+| `wishForm.edited` | Wish updated. | Deseo actualizado. |
+| `wishForm.deleted` | Wish deleted. | Deseo borrado. |
 | `reveal.title` | Dealing the cards… | Repartiendo las tarjetas… |
 | `reveal.onlyYou` | This card is yours alone. | Esta tarjeta es solo tuya. |
 | `reveal.yours` | You give to {name} | Le regalas a {name} |
@@ -418,7 +443,7 @@ Deliberately out of this file, so nobody reads silence as a decision:
 | Chat bubbles and the chat tab | designed in `DESIGN.md §Components`, **not implemented**: `visibleTabs` has no chat destination |
 | Bottom navigation with three destinations | `DESIGN.md §Layout`; the built screen uses the tab bar inside the group instead — a real divergence worth a decision |
 | The deal animation timings | `src/styles/app.css` (`gifts-reel`, `gifts-pop`) |
-| The add-wish form | `AddWishSheet.tsx` — its own spec, next |
+| The wish form, creating and editing | `WishSheet.tsx` — create, edit and delete; its own spec, next |
 | The account panel | `ProfilePanel.tsx` (T30) |
 
 Open questions this spec cannot settle from the code, each needing an owner's answer:

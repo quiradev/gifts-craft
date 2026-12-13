@@ -12,6 +12,8 @@ import { isBudgetFlexible } from './settings';
 
 export type WishStatus = 'available' | 'reserved' | 'bought';
 export type WishAction = 'reserve' | 'join' | 'confirm' | 'release' | 'reopen';
+/** What the group document says the viewer is, resolved once in the view. */
+export type ViewerRole = 'owner' | 'admin' | 'member';
 
 export type Buyer = {
   uid: string;
@@ -216,7 +218,7 @@ export function canConfirmBought(wish: Wish, viewerUid: string): Decision {
   return ALLOW;
 }
 
-export function canRelease(wish: Wish, viewerUid: string, role: 'owner' | 'admin' | 'member'): Decision {
+export function canRelease(wish: Wish, viewerUid: string, role: ViewerRole): Decision {
   const state = wish.state;
   if (!state) return deny('not_a_buyer_view');
   if (state.status !== 'reserved') return deny('not_reserved');
@@ -224,6 +226,40 @@ export function canRelease(wish: Wish, viewerUid: string, role: 'owner' | 'admin
   // somebody else's reservation may change their own share, not empty the whole thing.
   if (state.reservedByUid === viewerUid || role !== 'member') return ALLOW;
   return deny('not_a_buyer');
+}
+
+/**
+ * Who may rewrite the public face of a wish — title, notes, category, link, image, store.
+ *
+ * Mirrors `firestore.rules` (`groups/{gid}/wishes/{wishId}` → `allow update`): the recipient of
+ * the list, whoever created the item, or an admin. Everybody else in the group can read it,
+ * reserve it and talk about it, but not swap the link the rest of the group is about to buy from.
+ *
+ * Note what this does *not* look at: `wish.state`. The recipient is blind to their own buyer
+ * space, so their cards arrive with `state === null` and must still be editable — the blindness
+ * hides the purchase, not the list item they wrote.
+ */
+export function canEditWish(wish: Wish, viewerUid: string, role: ViewerRole): Decision {
+  if (wish.recipientUid === viewerUid) return ALLOW;
+  if (wish.createdByUid === viewerUid) return ALLOW;
+  if (role !== 'member') return ALLOW;
+  return deny('not_authors');
+}
+
+/**
+ * Who may remove it: the same pair the rules let delete the public face — the recipient of the
+ * list, or an admin.
+ *
+ * The creator of a surprise is deliberately absent. The item lives in somebody else's list, the
+ * group may already have seen it, and taking it away is the list owner's call; editing is still
+ * theirs, and an admin can always delete. The price is absent from both helpers on purpose:
+ * `priceCents` is what every buyer's split is calculated from, and B4 left it fixed at creation
+ * (`docs/DATA-MODEL.md §4.2`), so the edit sheet never writes it.
+ */
+export function canDeleteWish(wish: Wish, viewerUid: string, role: ViewerRole): Decision {
+  if (wish.recipientUid === viewerUid) return ALLOW;
+  if (role !== 'member') return ALLOW;
+  return deny('not_authors');
 }
 
 /** Buyers are never shown to the recipient, and masked entirely in `hidden` mode. */
