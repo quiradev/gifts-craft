@@ -68,7 +68,7 @@ export function App() {
       {route.name === 'create' ? (
         <CreateGroup />
       ) : route.name === 'group' ? (
-        <GroupView groupId={route.groupId} tab={route.tab} />
+        <GroupView groupId={route.groupId} tab={route.tab} memberUid={route.memberUid} />
       ) : (
         <Dashboard />
       )}

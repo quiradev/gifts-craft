@@ -17,6 +17,7 @@ import { WishesTab } from './group/WishesTab';
 import { DrawTab } from './group/DrawTab';
 import { MembersTab } from './group/MembersTab';
 import { SettingsTab } from './group/SettingsTab';
+import { MemberPage } from './group/MemberPage';
 import { RevealOverlay } from '../components/RevealOverlay';
 import { GroupRules } from '../components/GroupRules';
 import { GroupHeader } from '../components/GroupHeader';
@@ -68,7 +69,7 @@ function RemovedNotice({ onForget }: { onForget: () => void }) {
   );
 }
 
-export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) {
+export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: GroupTab; memberUid?: string }) {
   const { t } = useI18n();
   const { user } = useAuth();
   const [group, setGroup] = useState<Group | null>(null);
@@ -282,6 +283,38 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
   const exclusionCount = group.exclusions?.length ?? 0;
   const tabs = visibleTabs(group.settings, exclusionCount);
   const activeTab = resolveTab(tab, group.settings, exclusionCount);
+
+  /**
+   * One member's page is a route, not a dialog: `#/g/<id>/m/<uid>`. It renders instead of the
+   * board, with its own way back, so the browser's back button and a reload both behave.
+   */
+  const pageMember = memberUid ? (members.find((entry) => entry.uid === memberUid) ?? null) : null;
+  if (memberUid) {
+    return (
+      <div className="space-y-5">
+        {pageMember ? (
+          <MemberPage
+            groupId={groupId}
+            member={pageMember}
+            members={members}
+            wishes={visibleWishes}
+            viewerUid={viewerUid}
+            viewerName={viewerName}
+            namesByUid={namesByUid}
+            settings={group.settings}
+            role={role}
+            onWatchWish={watchWish}
+            onError={(message) => setToast({ message, tone: 'error' })}
+            onInfo={(message) => setToast({ message, tone: 'info' })}
+            onBack={() => navigate(`/g/${groupId}/wishes`)}
+          />
+        ) : (
+          <p className="text-muted">{t('error.generic')}</p>
+        )}
+        {toast ? <Toast message={toast.message} tone={toast.tone} /> : null}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">

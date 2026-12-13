@@ -42,6 +42,11 @@ export type Member = {
   photoURL: string;
   role: Role;
   joinedAt: Timestamp | null;
+  /**
+   * Things this person does not want to be given. Read by every member (the record already is),
+   * written only by its owner — `firestore.rules` has a branch of its own for it.
+   */
+  avoid?: string[];
 };
 
 /** Codes are unambiguous on purpose: no 0/O, no 1/I/L. */

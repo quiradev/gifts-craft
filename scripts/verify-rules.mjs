@@ -1708,6 +1708,25 @@ async function main() {
   await check('a member CANNOT smuggle another field into their own profile', () =>
     updateDoc(doc(db, 'users', member.uid), { email: 'someone.else@example.com' }), { allow: false });
 
+  // ── la lista negra de cada persona ───────────────────────────────────────────
+  // Vive en su ficha de miembro, que ya lee todo el grupo: por eso sirve de aviso y por eso el
+  // servidor solo deja escribirla a su dueño. El tope lo valida el servidor (20 y 800 caracteres).
+  const memberRecord = doc(db, 'groups', groupRef.id, 'members', member.uid);
+  await check('a member CAN write their own blacklist', () =>
+    updateDoc(memberRecord, { avoid: ['cremas', 'camisetas'] }), { allow: true });
+
+  await check('a member CANNOT write somebody else blacklist', () =>
+    updateDoc(doc(db, 'groups', groupRef.id, 'members', owner.uid), { avoid: ['nada'] }),
+    { allow: false });
+
+  await check('a blacklist past the cap is refused', () =>
+    updateDoc(memberRecord, { avoid: Array.from({ length: 21 }, (_, index) => `cosa ${index}`) }),
+    { allow: false });
+
+  await check('a blacklist that is not a list is refused', () =>
+    updateDoc(memberRecord, { avoid: 'cremas' }), { allow: false });
+
+
   // ── el relevo del puesto de admin ───────────────────────────────────────────
   // Un admin puede irse, y si era el último admin nombrado deja el puesto a otro miembro en el
   // mismo write set. Esa es la única forma en que un admin escribe el rol de otra persona: sin

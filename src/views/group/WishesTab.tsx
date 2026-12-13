@@ -64,7 +64,18 @@ export function WishesTab({
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-xl font-bold">{t('wishes.title')}</h2>
+        <div className="flex items-center gap-2">
+          <h2 className="font-display text-xl font-bold">{t('wishes.title')}</h2>
+          {/* The way into a member page, starting with your own: that is the list you edit. */}
+          <a
+            href={`#/g/${groupId}/m/${viewerUid}`}
+            aria-label={t('member.openMine')}
+            title={t('member.openMine')}
+            className="touch-target grid size-9 place-items-center rounded-full border border-border text-muted hover:text-secondary"
+          >
+            ☺
+          </a>
+        </div>
         <button
           type="button"
           onClick={() => setAdding(true)}
@@ -105,12 +116,17 @@ export function WishesTab({
         const list = wishes.filter((wish) => wish.recipientUid === member.uid);
         return (
           <section key={member.uid} className="space-y-3">
-            <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-muted">
+            {/* The heading is the way into that person's page: list, blacklist, filters. */}
+            <a
+              href={`#/g/${groupId}/m/${member.uid}`}
+              aria-label={t('member.openTheirs', { name: member.displayName })}
+              className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-muted hover:text-secondary"
+            >
               {member.photoURL ? (
                 <img src={member.photoURL} alt="" width={24} height={24} className="size-6 rounded-full" />
               ) : null}
               {t('wishes.forName', { name: member.displayName })}
-            </h3>
+            </a>
             {list.length === 0 ? (
               <p className="rounded-2xl border border-dashed border-border bg-surface p-4 text-sm text-muted">
                 {t('wishes.emptyOthers', { name: member.displayName })}

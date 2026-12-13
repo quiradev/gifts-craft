@@ -33,6 +33,7 @@ export function WishSheet({
   members,
   settings,
   wish = null,
+  defaultRecipientUid,
   role,
   customImage = null,
   onError,
@@ -47,6 +48,8 @@ export function WishSheet({
   settings: GroupSettings;
   /** The wish being edited. Absent (or null) means "create a new one". */
   wish?: Wish | null;
+  /** Who the new wish is for, when the sheet is opened from somebody's page. */
+  defaultRecipientUid?: string;
   role: ViewerRole;
   /**
    * The photo already stored under `media/photo` for the wish being edited, if the list has
@@ -60,7 +63,9 @@ export function WishSheet({
   const { t } = useI18n();
   // Initialised from the props, not from an effect: the sheet is remounted per wish by its `key`
   // in `WishesTab`, so a live snapshot can never wipe what somebody is typing.
-  const [recipientUid, setRecipientUid] = useState(wish?.recipientUid ?? viewerUid);
+  const [recipientUid, setRecipientUid] = useState(
+    wish?.recipientUid ?? defaultRecipientUid ?? viewerUid,
+  );
   const [title, setTitle] = useState(wish?.title ?? '');
   const [url, setUrl] = useState(wish?.url ?? '');
   const [description, setDescription] = useState(wish?.description ?? '');

@@ -8,7 +8,7 @@ export type Route =
   | { name: 'login' }
   | { name: 'create' }
   | { name: 'join'; code: string }
-  | { name: 'group'; groupId: string; tab: GroupTab };
+  | { name: 'group'; groupId: string; tab: GroupTab; memberUid?: string };
 
 const TABS: GroupTab[] = ['wishes', 'draw', 'members', 'settings'];
 
@@ -18,13 +18,18 @@ const TABS: GroupTab[] = ['wishes', 'draw', 'members', 'settings'];
  */
 export function parseRoute(hash: string): Route {
   const path = hash.replace(/^#/, '');
-  const [first, second, third] = path.split('/').filter(Boolean);
+  const [first, second, third, fourth] = path.split('/').filter(Boolean);
 
   if (first === 'login') return { name: 'login' };
   if (first === 'new') return { name: 'create' };
   // `#/join/CODE` is the shareable invite link; it renders before sign-in on purpose.
   if (first === 'join' && second) return { name: 'join', code: normalizeInviteCode(second) };
   if (first === 'g' && second) {
+    // `#/g/<id>/m/<uid>` is one member's page: a route of its own so the back button, a reload
+    // and a shared link all behave.
+    if (third === 'm' && fourth) {
+      return { name: 'group', groupId: second, tab: 'members', memberUid: fourth };
+    }
     const tab = TABS.find((candidate) => candidate === third) ?? 'wishes';
     return { name: 'group', groupId: second, tab };
   }

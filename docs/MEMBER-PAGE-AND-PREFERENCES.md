@@ -140,7 +140,6 @@ la hoja de añadir con una casilla más. Es la tarjeta más grande de las cuatro
 dejar un grupo sin ver algo que ya existe si se despliega mal; va la última.
 
 ## Decisiones (recomendación, para que el dueño confirme o corrija)
-
 | # | Pregunta | Recomendación |
 |---|---|---|
 | D1 | ¿La lista negra la ve el propio destinatario? | **Sí.** Es su ficha; ocultársela sería absurdo. La ve todo el grupo, incluido él. |
@@ -163,3 +162,22 @@ dejar un grupo sin ver algo que ya existe si se despliega mal; va la última.
 
 Orden de construcción: T59 y T60 pueden ir en paralelo (no se tocan); T61 necesita las dos; T62 va
 después de T61 porque la ficha es donde se ve el candado.
+
+## Respuestas del dueño (2026-12-13, esta conversación)
+
+- **D3 resuelta:** un admin **no** puede leer las ideas «solo yo». Su autoridad es la regla del grupo
+  y sus miembros; sobre los deseos es un miembro más. La regla lo deja así sin ninguna excepción.
+- **D4 cambia, y a mejor:** el autor **sí** puede convertir una idea privada en un deseo compartido
+  (y al revés). No es un campo: es **mover el documento** — se crea en la ruta de destino y se borra
+  de la de origen en el mismo lote. Eso es lo que impide que la visibilidad sea un dato que pueda
+  mentir.
+- **«Misma tabla con un `type`»: sí al `type`, no a una sola ruta.** El campo `type` entra en cada
+  documento para no volver a inventar una colección cuando aparezca otro tipo de idea. La
+  **visibilidad** no puede ser un campo de la misma colección, por dos razones medidas, no de
+  estilo: (1) Firestore decide una *consulta* entera, no documento a documento, así que un listado
+  sin filtro de visibilidad moriría con `permission-denied` en cuanto existiera una idea privada; y
+  (2) los documentos escritos **antes** de ese campo no llevarían `visibility`, de modo que un
+  `where('visibility','==','group')` los dejaría fuera del listado: desaparecerían de la pantalla
+  sin que nadie los hubiera borrado. Por eso la clase de visibilidad es la **ruta** (`surprises`
+  para lo que ve el grupo, `ideas` para lo que solo ve su autor) y el `type` es el discriminante
+  dentro de cada una.

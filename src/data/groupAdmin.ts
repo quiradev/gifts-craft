@@ -41,6 +41,40 @@ export async function updateGroupSettings(groupId: string, settings: GroupSettin
 }
 
 /**
+ * The blacklist of one member, written by that member only.
+ *
+ * A field of the membership record on purpose: every member already reads that record — that is
+ * the audience — and the rules have a branch that only lets its owner change `avoid`. The shape
+ * (20 entries of 40 characters) is normalised here so the form and the rules agree.
+ */
+export async function updateMemberAvoid(input: {
+  groupId: string;
+  uid: string;
+  avoid: string[];
+}): Promise<void> {
+  const firestore = requireDb();
+  await updateDoc(doc(firestore, 'groups', input.groupId, 'members', input.uid), {
+    avoid: normalizeAvoid(input.avoid),
+  });
+}
+
+/** Trim, drop empties, dedupe case-insensitively, keep order, cap at what the rules accept. */
+export function normalizeAvoid(entries: string[]): string[] {
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const entry of entries) {
+    const value = entry.trim().slice(0, 40);
+    if (!value) continue;
+    const key = value.toLocaleLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    clean.push(value);
+    if (clean.length === 20) break;
+  }
+  return clean;
+}
+
+/**
  * Renaming is independent from the rules: a group can change name without touching a preset.
  *
  * The invite document carries a *copy* of the name, because the invitation card behind a
