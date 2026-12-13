@@ -203,7 +203,8 @@ export const es: Record<keyof typeof en, string> = {
   'settings.title': 'Reglas del grupo',
   'settings.name': 'Nombre del grupo',
   'settings.mode': 'Preset',
-  'settings.modeHint': 'El preset es solo un punto de partida: todas las reglas de abajo se pueden cambiar en cualquier momento, con el grupo que sea.',
+  'settings.modeHint':
+    'Elegir otro preset cambia el tipo de grupo, no borra lo que ya habías ajustado: tus límites se quedan donde están (el amigo invisible fija un regalo por persona).',
   'settings.money': 'Control de dinero',
   'settings.moneyHint': 'Activa precios, reparto de cuotas y el check de pagado.',
   'settings.budget': 'Presupuesto por {scope}',

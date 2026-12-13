@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useI18n } from '../../i18n';
 import type { TranslationKey } from '../../i18n';
-import { DEFAULT_PRESETS, normalizeSettings, validateSettings } from '../../lib/settings';
+import { normalizeSettings, validateSettings } from '../../lib/settings';
 import type { GroupSettings, GameMode } from '../../lib/settings';
 import { updateGroupName, updateGroupSettings, deleteGroupCascade } from '../../data/groupAdmin';
 import type { Group } from '../../data/groups';
@@ -152,7 +152,7 @@ export function SettingsTab({
               <button
                 key={mode}
                 type="button"
-                onClick={() => setSettings(normalizeSettings({ ...DEFAULT_PRESETS[mode], mode }))}
+                onClick={() => setSettings((current) => normalizeSettings({ ...current, mode }))}
                 className={`touch-target rounded-full px-4 text-sm font-semibold ${
                   settings.mode === mode ? 'bg-secondary text-neutral' : 'border border-border text-muted'
                 }`}

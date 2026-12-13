@@ -19,12 +19,15 @@ WishDetailSheet,GroupRules,RevealOverlay,WishSheet,ShareInvite,Shell,ProfilePane
 ## 1. The route and the tabs
 
 - Route: `#/g/<groupId>/<tab>`, hash routing, no server rewrites (`src/app/router.ts`).
-- Tabs come from `visibleTabs(settings.mode)` (`src/app/groupTabs.ts`): `wishes`, `draw`, `members` —
-  and `all_to_all` drops `draw`, because everybody gives to everybody and the tab could only explain
-  why it is empty. **`settings` is not a tab**: it lives behind the gear next to the group name
-  (`#/g/<id>/settings`), because this screen is the lists plus the draw, not an admin console.
+- Tabs come from `visibleTabs(settings, exclusionCount)` (`src/app/groupTabs.ts`): `wishes`, `draw`,
+  `members` — and `draw` is dropped whenever the rules cannot name a pairing: `all_to_all`, always,
+  because everybody gives to everybody; and `custom` with no gifts-per-person count
+  (`maxGifts`/`minGifts` both `null`) and no vetoed pair, which is a "todos a todos" by another name.
+  A `custom` group that sets a count or excludes a couple keeps the tab. **`settings` is not a tab**:
+  it lives behind the gear next to the group name (`#/g/<id>/settings`), because this screen is the
+  lists plus the draw, not an admin console.
 - A URL naming a tab the mode hides (an old link, a bookmark) is resolved by
-  `resolveTab(tab, mode)` to `wishes` instead of showing a blank screen.
+  `resolveTab(tab, settings, exclusionCount)` to `wishes` instead of showing a blank screen.
 - Labels come from one map, `TAB_LABELS` (`src/views/GroupView.tsx`): `tab.wishes`, `tab.draw`,
   `tab.members`, `tab.settings` (the last one only for the gear's `aria-label` and `title`).
 - The tab bar is a horizontal scroller (`overflow-x-auto`) that never wraps: at 320px three tabs
@@ -62,7 +65,7 @@ talking about the same thing:
 | Band | When | Look |
 |---|---|---|
 | `RemovedNotice` (`GroupView.tsx:280`) | the viewer is no longer a member (`permission-denied` from the group or its members) | `border-danger/40`, title `group.removed.title`, body `group.removed.body`, one action `group.removed.action` |
-| Tab bar (`GroupView.tsx:283`) | hidden while `removed`; in `all_to_all` there are two tabs, not three | pills: active is `bg-secondary text-neutral`, the rest `text-muted hover:text-secondary` |
+| Tab bar (`GroupView.tsx:283`) | hidden while `removed`; two tabs, not three, when `visibleTabs` drops `draw` (`all_to_all`, or `custom` with nothing to pair) | pills: active is `bg-secondary text-neutral`, the rest `text-muted hover:text-secondary` |
 | Load error (`GroupView.tsx:300`) | the snapshot failed for a reason other than permission | `bg-primary-soft text-danger`, `role="alert"`, `state.loadFailed` |
 | Toast (`GroupView.tsx:306`) | after any action reports back | `role="status"`, `bg-primary-soft text-danger` for errors, `bg-neutral` for info, dismisses itself after 6 s |
 

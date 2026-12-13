@@ -259,8 +259,9 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
     group.ownerUid === viewerUid ? 'owner' : group.adminUids?.includes(viewerUid) ? 'admin' : 'member';
   const isAdmin = role !== 'member';
   const viewerName = namesByUid.get(viewerUid) ?? user?.displayName ?? '';
-  const tabs = visibleTabs(group.settings.mode);
-  const activeTab = resolveTab(tab, group.settings.mode);
+  const exclusionCount = group.exclusions?.length ?? 0;
+  const tabs = visibleTabs(group.settings, exclusionCount);
+  const activeTab = resolveTab(tab, group.settings, exclusionCount);
 
   return (
     <div className="space-y-5">

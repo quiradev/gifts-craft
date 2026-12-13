@@ -200,7 +200,8 @@ export const en = {
   'settings.title': 'Group rules',
   'settings.name': 'Group name',
   'settings.mode': 'Preset',
-  'settings.modeHint': 'A preset is only a starting point: every rule below stays editable at any time, whatever the group was created with.',
+  'settings.modeHint':
+    'Switching preset changes the kind of gift exchange; it does not wipe what you already tuned — your limits stay as they are (Secret Santa fixes one gift per person).',
   'settings.money': 'Money tracking',
   'settings.moneyHint': 'Enables prices, split shares and the paid check.',
   'settings.budget': 'Budget per {scope}',

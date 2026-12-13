@@ -1,4 +1,4 @@
-import type { GameMode } from '../lib/settings';
+import type { GroupSettings } from '../lib/settings';
 import type { GroupTab } from './router';
 
 /**
@@ -9,13 +9,25 @@ import type { GroupTab } from './router';
  * behind the gear next to the title (`#/g/<id>/settings`), because the group screen is the
  * wishlists plus the draw, not an admin console.
  */
-export function visibleTabs(mode: GameMode): GroupTab[] {
-  if (mode === 'all_to_all') return ['wishes', 'members'];
+export function visibleTabs(settings: GroupSettings, exclusionCount = 0): GroupTab[] {
+  if (settings.mode === 'all_to_all') return ['wishes', 'members'];
+  // A `custom` group with no number of gifts per person and no veto list is a "todos a todos"
+  // by another name, and the owner who tuned a budget instead of picking the preset was still
+  // shown a draw tab with nothing behind it. The draw stays the moment the rules can name a
+  // pairing: a gift count per person, or an excluded pair.
+  if (
+    settings.mode === 'custom' &&
+    exclusionCount === 0 &&
+    settings.maxGifts === null &&
+    settings.minGifts === null
+  ) {
+    return ['wishes', 'members'];
+  }
   return ['wishes', 'draw', 'members'];
 }
 
 /** A tab the mode hides (an old link, a bookmark) falls back to the list it always has. */
-export function resolveTab(tab: GroupTab, mode: GameMode): GroupTab {
+export function resolveTab(tab: GroupTab, settings: GroupSettings, exclusionCount = 0): GroupTab {
   if (tab === 'settings') return tab;
-  return visibleTabs(mode).includes(tab) ? tab : 'wishes';
+  return visibleTabs(settings, exclusionCount).includes(tab) ? tab : 'wishes';
 }
