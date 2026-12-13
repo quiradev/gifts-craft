@@ -10,15 +10,17 @@ cuando esté todo.
 
 | Qué | Estado |
 |---|---|
-| Reglas de Firestore | **Hay cambios sin publicar.** Lo desplegado es del 2026-12-13 a las 21:35Z (release `ea2ca412…`, sha256 `ce4e71cf…`), con la prioridad 1–5 (T60) además de T57, T37 y T12. El fichero del árbol añade las **ramas `media`** de T64 (la foto del deseo) y **no están desplegadas**: hasta publicarlas, guardar una foto falla con «faltan las reglas nuevas de Firestore». |
-| `npm run verify:rules` | **138/138 en verde** en la pasada del despliegue de T60. El árbol tiene ahora **149 casos** (los 11 de T64), que hay que correr **después** de desplegar. Limpieza 14/14 documentos. |
-| Bundle (sitio) | **Parcial**: lo que sirve Pages es la build de `T57` (`987fba2`, 21:06Z). `main` va por delante con documentación, T58, T60 y ahora T63+T64: el arreglo del aviso, el selector de prioridad, los iconos y la foto del deseo **no están publicados**. |
-| Documentación | Queda **un commit local** (`docs(pending,tasks)`) con este fichero y el registro del task; el código y las reglas que describe ya están en `origin/main`. |
+| Reglas de Firestore | **Hay cambios sin publicar.** Lo desplegado es del 2026-12-13 a las 21:59Z (release `5c555d78…`, sha256 `1015164c…`): prioridad 1–5 (T60) y lista negra (T59). El árbol añade además las **ramas `media`** de T64 (la foto del deseo) y **no están desplegadas**: hasta publicarlas, guardar una foto falla con «faltan las reglas nuevas de Firestore». |
+| `npm run verify:rules` | **142/142 en verde** en la pasada del despliegue de T59; el árbol tiene **153 casos** (los 11 de T64) que hay que correr **después** del despliegue. Limpieza 14/14 documentos. |
+| Bundle (sitio) | **Parcial**: lo que sirve Pages es la build de `T57` (`987fba2`, 21:06Z). `main` va por delante con documentación, T58, T60, T63+T64 y T59/T61: el arreglo del aviso, el selector de prioridad, los iconos, la foto del deseo y la ficha de miembro **no están publicados**. |
+| Documentación | Los commits son locales y se publican con el push. |
 | Aviso de versión (T58) | **Arreglado en local, sin publicar**: el registro del service worker no fijaba `updateViaCache` y Pages sirve `sw.js` con `max-age=600`, así que la comprobación se resolvía desde la caché y la pulsación recargaba la misma build. Falta confirmarlo en tu dispositivo con un despliegue real. |
 | Prioridad 1–5 (T60) | **Reglas publicadas**; el selector y la escala de la tarjeta van en el bundle, que aún no está subido. |
 | Iconos y cabecera (T63) | **En `main`, sin publicar**: Material Icons autohospedado, la cabecera del grupo con el nombre a varias líneas y los controles como iconos, y el menú flotante `⋮` en la lista de miembros en móvil. Probado en navegador a 390 px y 1280 px. |
 | Foto del deseo (T64) | **Reglas escritas, sin desplegar**; el bundle tampoco está publicado. Galería o cámara, la imagen se reduce en el móvil antes de subirla (una foto de 3024×2016 se queda en 34 635 caracteres). |
-| Lo que viene | Lista negra (T59), página de miembro (T61) e ideas «solo yo» (T62): especificados en `docs/MEMBER-PAGE-AND-PREFERENCES.md`, sin construir. |
+| Lista negra y ficha (T59, T61) | **Fusionadas en `main` en este paso**: lista negra en la ficha del miembro (regla desplegada) y página `#/g/<id>/m/<uid>` con filtros y orden. |
+| `NaN` en el aviso de reglas | **Arreglado**: un grupo creado antes del freno ya no pinta «NaN €»; el mapa de ajustes se completa con sus valores por defecto al leerlo. |
+| Lo que viene | Ideas «solo yo» (T62): especificada, con las decisiones del dueño en `docs/MEMBER-PAGE-AND-PREFERENCES.md`. |
 | Paseo de dos cuentas | **No hecho** por el agente (requiere tu navegador y dos sesiones). Es el único hueco que queda en la interfaz. |
 
 ## 1. Qué acaba de entrar en producción (reglas)
