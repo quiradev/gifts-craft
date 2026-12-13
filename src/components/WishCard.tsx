@@ -19,12 +19,21 @@ const STATUS_LABEL: Record<string, TranslationKey> = {
 };
 
 /**
- * A wish card. Two different absences look alike in the data and must not look alike here:
- *   - `isRecipientBlind` — the viewer is the person the gift is for. No status, no buyers,
- *     no action; the absence is the design, not a hidden element.
+ * A wish card. The whole card is one button: it opens the wish in full (`WishDetailSheet`), which is
+ * also where the lifecycle actions live. A card is a *summary* — the notes clamped to two lines, no
+ * category, no room for the link — so the only honest thing a tap can do is show the whole item. A
+ * second "I will get this" button here would be a second door into the same sheet, labelled before
+ * the person has read what the thing is.
+ *
+ * The card therefore holds no links either: an `<a>` inside a `<button>` is not valid HTML, and the
+ * store link is one tap away in the sheet. What a tap does is the same everywhere on the card.
+ *
+ * Two different absences look alike in the data and must not look alike here:
+ *   - `isRecipientBlind` — the viewer is the person the gift is for. No status, no buyers, no
+ *     price; the absence is the design, not a hidden element.
  *   - `state === null` on somebody else's card — the buyer space has not been watched yet
  *     (the listener opens when the card approaches the screen). Nothing is known yet, so the
- *     card shows no status and no price placeholder, and offers no action until it arrives.
+ *     card shows no status and no price placeholder.
  */
 export function WishCard({
   wish,
@@ -41,9 +50,9 @@ export function WishCard({
   viewerUid: string;
   namesByUid: Map<string, string>;
   /**
-   * The viewer may rewrite this item — the recipient of the list, whoever wrote it, or an admin
-   * (`canEditWish`, which is the deployed rule). Note that it is independent of `blind`: the
-   * recipient of a wish is blind to its buyer space and still owns the list item.
+   * The viewer may rewrite this item — the recipient of the list, or whoever wrote it
+   * (`canEditWish`). Note that it is independent of `blind`: the recipient of a wish is blind to
+   * its buyer space and still owns the list item.
    */
   canEdit?: boolean;
   /** Called once, when the card first approaches the viewport. */
@@ -55,9 +64,9 @@ export function WishCard({
   const cardRef = useRef<HTMLElement | null>(null);
 
   /**
-   * The buyer space of a wish is its own document, so it is subscribed per card — but only
-   * when the card is near the screen. A long board then holds the listeners of what is being
-   * looked at, not one per wish.
+   * The buyer space of a wish is its own document, so it is subscribed per card — but only when
+   * the card is near the screen. A hundred-wish board then loads the states of what is being
+   * looked at, not a hundred.
    */
   useEffect(() => {
     if (!onWatch) return;
@@ -83,103 +92,88 @@ export function WishCard({
   const loaded = wish.state !== null;
   const status = effectiveStatus(wish);
   const buyers = visibleBuyers({ settings, wish, viewerUid });
-  const mine = buyers.some((buyer) => buyer.isMe);
   const price = wish.state?.priceCents ?? null;
   const store = wish.storeName ?? wish.url;
 
   return (
-    <article ref={cardRef} className="flex gap-3 rounded-2xl border border-border bg-surface p-3">
-      <div className="size-20 shrink-0 overflow-hidden rounded-xl bg-primary-soft">
-        {wish.imageUrl ? (
-          <img src={wish.imageUrl} alt="" className="size-full object-cover" loading="lazy" />
-        ) : (
-          <span aria-hidden="true" className="grid size-full place-items-center text-lg font-semibold text-primary">
-            {(wish.storeName ?? wish.title).slice(0, 2).toUpperCase()}
-          </span>
-        )}
-      </div>
+    <article ref={cardRef} className="rounded-2xl border border-border bg-surface">
+      <button
+        type="button"
+        onClick={() => onOpen(wish)}
+        aria-label={t('wishes.openLabel', { title: wish.title || t('wishes.noTitle') })}
+        className="flex w-full gap-3 rounded-2xl p-3 text-left"
+      >
+        <span className="size-20 shrink-0 overflow-hidden rounded-xl bg-primary-soft">
+          {wish.imageUrl ? (
+            <img src={wish.imageUrl} alt="" className="size-full object-cover" loading="lazy" />
+          ) : (
+            <span className="grid size-full place-items-center text-lg font-semibold text-primary">
+              {(wish.storeName ?? wish.title).slice(0, 2).toUpperCase()}
+            </span>
+          )}
+        </span>
 
-      <div className="min-w-0 flex-1">
-        <div className="flex items-start justify-between gap-2">
-          <h3 className="line-clamp-2 text-sm font-semibold">{wish.title || t('wishes.noTitle')}</h3>
-          <div className="flex shrink-0 items-center gap-1">
+        <span className="min-w-0 flex-1">
+          <span className="flex items-start justify-between gap-2">
+            <span className="line-clamp-2 text-sm font-semibold">{wish.title || t('wishes.noTitle')}</span>
             {!blind && loaded && status !== 'unknown' ? (
               <span
-                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${
                   STATUS_STYLE[status] ?? STATUS_STYLE.available
                 }`}
               >
                 {t(STATUS_LABEL[status] ?? 'wishes.status.available')}
               </span>
             ) : null}
-            {canEdit && onEdit ? (
-              <button
-                type="button"
-                onClick={() => onEdit(wish)}
-                aria-label={t('wishes.editLabel', { title: wish.title || t('wishes.noTitle') })}
-                title={t('common.edit')}
-                className="touch-target -mr-1 grid size-8 place-items-center rounded-full text-muted hover:text-secondary"
-              >
-                ✎
-              </button>
+          </span>
+
+          {wish.description ? (
+            <span className="mt-1 block line-clamp-2 text-sm text-muted">{wish.description}</span>
+          ) : null}
+
+          <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+            {settings.enableMoneyTracking ? (
+              <span className="numeric">
+                {price !== null
+                  ? formatMoney(price, locale)
+                  : loaded
+                    ? t('wishes.noPrice')
+                    : // Not watched yet: unknown is not the same as "no price".
+                      null}
+              </span>
             ) : null}
-          </div>
-        </div>
+            {store ? <span className="truncate">{store}</span> : null}
+          </span>
 
-        {wish.description ? <p className="mt-1 line-clamp-2 text-sm text-muted">{wish.description}</p> : null}
-
-        <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-          {settings.enableMoneyTracking ? (
-            <span className="numeric">
-              {price !== null
-                ? formatMoney(price, locale)
-                : loaded
-                  ? t('wishes.noPrice')
-                  : // Not watched yet: unknown is not the same as "no price".
-                    null}
+          {!blind && loaded && buyers.length > 0 ? (
+            <span className="mt-1 block text-xs text-muted">
+              {buyers
+                .map((buyer) =>
+                  buyer.isMe
+                    ? t('wishes.you')
+                    : buyer.label.startsWith('#')
+                      ? `${t('wishes.buyers', { count: '' }).trim()}${buyer.label.replace('#', '')}`
+                      : (namesByUid.get(buyer.uid) ?? buyer.label),
+                )
+                .join(' · ')}
             </span>
           ) : null}
-          {store ? (
-            wish.url ? (
-              <a
-                href={wish.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline decoration-dotted underline-offset-2"
-              >
-                {wish.storeName ?? 'link'}
-              </a>
-            ) : (
-              <span>{store}</span>
-            )
-          ) : null}
-        </p>
+        </span>
+      </button>
 
-        {!blind && loaded && buyers.length > 0 ? (
-          <p className="mt-1 text-xs text-muted">
-            {buyers
-              .map((buyer) =>
-                buyer.isMe
-                  ? t('wishes.you')
-                  : buyer.label.startsWith('#')
-                    ? `${t('wishes.buyers', { count: '' }).trim()}${buyer.label.replace('#', '')}`
-                    : (namesByUid.get(buyer.uid) ?? buyer.label),
-              )
-              .join(' · ')}
-          </p>
-        ) : null}
-
-        {/* Lifecycle only: editing is the pencil above, and a bought gift has no next step. */}
-        {!blind && loaded && status !== 'bought' ? (
+      {canEdit && onEdit ? (
+        <div className="flex justify-end px-2 pb-2">
           <button
             type="button"
-            onClick={() => onOpen(wish)}
-            className="touch-target mt-2 rounded-xl border border-border px-3 text-xs font-semibold text-secondary hover:border-secondary"
+            onClick={() => onEdit(wish)}
+            aria-label={t('wishes.editLabel', { title: wish.title || t('wishes.noTitle') })}
+            title={t('common.edit')}
+            className="touch-target grid size-8 place-items-center rounded-full text-muted hover:text-secondary"
           >
-            {status === 'available' ? t('wishes.reserve') : mine ? t('wishes.markBought') : t('wishes.join')}
+            ✎
           </button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
     </article>
   );
 }

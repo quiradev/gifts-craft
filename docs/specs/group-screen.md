@@ -11,7 +11,7 @@ the empty state or how the invite code is spaced. This is the sheet you copy fro
 the screen.
 
 Sources: `src/views/GroupView.tsx`, `src/views/group/*.tsx`, `src/components/{WishCard,Sheet,
-ReserveSheet,GroupRules,RevealOverlay,WishSheet,ShareInvite,Shell,ProfilePanel}.tsx`,
+WishDetailSheet,GroupRules,RevealOverlay,WishSheet,ShareInvite,Shell,ProfilePanel}.tsx`,
 `src/i18n/{en,es}.ts`, `DESIGN.md`. Strings below were extracted from the catalogues, not retyped.
 
 ---
@@ -76,43 +76,44 @@ talking about the same thing:
    `wishes.forName`; inside, the member's cards on a grid (`sm:grid-cols-2`), or the dashed
    `wishes.emptyOthers` when they have none.
 
-#### The wish card (`WishCard.tsx:82`)
+#### The wish card (`WishCard.tsx`)
 
-`article`, `flex gap-3`, `rounded-2xl border border-border bg-surface p-3`:
+`article`, `rounded-2xl border border-border bg-surface`, and **the whole card is one button**:
+`w-full`, `flex gap-3`, `p-3`, `text-left`, `aria-label` from `wishes.openLabel`. A tap opens the
+wish in `WishDetailSheet`, which is also where the lifecycle actions live — the card is a summary,
+so the only honest thing a tap can do is show the whole item. It holds no links for the same reason
+(an `<a>` inside a `<button>` is invalid): the store link is one tap away in the sheet.
 
 1. **Thumbnail** 80×80, `rounded-xl`, `bg-primary-soft`; the image `loading="lazy"`, or the first
    two letters of the store or title when there is no image.
-3. **Title** — `line-clamp-2 text-sm font-semibold`, `wishes.noTitle` when empty.
-4. **Status badge** — top right, `rounded-full px-2 py-0.5 text-[11px] uppercase tracking-wide`,
+2. **Title** — `line-clamp-2 text-sm font-semibold`, `wishes.noTitle` when empty.
+3. **Status badge** — top right, `rounded-full px-2 py-0.5 text-[11px] uppercase tracking-wide`,
    one of `wishes.status.available` (`bg-neutral text-muted`), `.reserved` (`bg-tertiary
    text-secondary`), `.bought` (`bg-success text-surface`). Never two at once.
-5. **Description** — `line-clamp-2 text-sm text-muted`.
-6. **Price and store** — one line, `text-xs text-muted`; the price in `numeric` (or `wishes.noPrice`
-   once the buyer space has loaded), the store as a dotted-underline external link, `rel="noopener
-   noreferrer"`.
-7. **Buyers** — `wishes.you` / the member's name / the alias, joined with `·`.
-8. **Action** — `wishes.reserve` when available, `wishes.markBought` when the viewer is in it,
-   `wishes.join` when reserved by someone else. A `bought` gift offers no lifecycle button: what is
-   left is correcting the item, and that is the pencil.
-9. **Edit pencil** — `✎`, top right beside the badge, `size-8`, `aria-label` from
+4. **Description** — `line-clamp-2 text-sm text-muted`.
+5. **Price and store** — one line, `text-xs text-muted`; the price in `numeric` (or `wishes.noPrice`
+   once the buyer space has loaded), the store as plain text (see above: no link inside the button).
+6. **Buyers** — `wishes.you` / the member's name / the alias, joined with `·`.
+7. **Edit pencil** — `✎`, in a small row under the card, `size-8`, `aria-label` from
    `wishes.editLabel`. It shows exactly when `canEditWish(wish, viewerUid)` agrees with the
    deployed rule: the recipient of the list, or whoever wrote the item — **not an admin**, which
    is why the helper takes no role (T49). It is **not** gated on `state`, so it is also on the
    viewer's own cards, which arrive blind.
 
-**Editing an existing item** (`WishSheet.tsx` with `wish` set, opened from the pencil) is the same
-sheet with two differences the server dictates: the recipient is shown, not chosen (`recipientUid`
-is outside the rule's field whitelist), and the price is read-only — `wishForm.priceFixed` with the
-stored value, or `wishForm.priceBlind` on the viewer's own list, whose buyer space is never read.
-`wishForm.delete` turns the footer into `wishForm.deleteYes` / `wishForm.deleteNo`, and it is only
-offered where `canDeleteWish` agrees: the list owner, or an admin — not the author of a surprise.
+**Editing an existing item** (`WishSheet.tsx` with `wish` set, opened from the pencil or from the
+detail sheet's `common.edit`) is the same form that creates one, with two differences the server
+dictates: the recipient is shown, not chosen (`recipientUid` is outside the rule's field whitelist),
+and the price is read-only — `wishForm.priceFixed` with the stored value, or `wishForm.priceBlind`
+on the viewer's own list, whose buyer space is never read. `wishForm.delete` turns the footer into
+`wishForm.deleteYes` / `wishForm.deleteNo`, and it is only offered where `canDeleteWish` agrees:
+the list owner, or an admin — not the author of a surprise.
 
 **Three absences that must not look alike:**
 
 | Absence | Meaning | What the card does |
 |---|---|---|
-| `isRecipientBlind(wish, viewerUid)` | this is the viewer's own gift | no badge, no price, no buyers, no lifecycle button — the absence *is* the design, not a hidden element (`WishCard.tsx:73`); the pencil stays, because the item is theirs |
-| `wish.state === null` | the buyer space has not been watched yet (the listener opens when the card approaches within 200px) | no badge, no price placeholder, no lifecycle button until it arrives (`WishCard.tsx:74`) |
+| `isRecipientBlind(wish, viewerUid)` | this is the viewer's own gift | no badge, no price, no buyers — the absence *is* the design, not a hidden element; the card still opens, because the notes and the link are theirs to read |
+| `wish.state === null` | the buyer space has not been watched yet (the listener opens when the card approaches within 200px) | no badge, no price placeholder until it arrives; the card still opens |
 | `status === 'unknown'` | loaded, and the state says nothing | no badge; the card is still openable |
 
 ### 2.5 Draw tab (`DrawTab.tsx`)
@@ -168,33 +169,42 @@ offered where `canDeleteWish` agrees: the list owner, or an admin — not the au
    `settings.deleteGroupHint`, `settings.deleteGroup` → `settings.deleteGroupConfirm` →
    `settings.deleteGroup` (`settings.deleting` while it runs) / `settings.deleteNo`.
 
-### 2.8 The reserve sheet (`ReserveSheet.tsx` over `Sheet.tsx`)
+### 2.8 The wish in full (`WishDetailSheet.tsx` over `Sheet.tsx`)
 
-`Sheet` is a bottom sheet on phones (`items-end`, `rounded-t-3xl`, max `92dvh`, scrolls) and a
-centred dialog from 640px (`sm:max-w-lg`, `rounded-3xl`, level-2 shadow). It is `role="dialog"`
-`aria-modal="true"`, the focus is trapped (`useFocusTrap`), Escape closes, and focus returns to
-whatever opened it. Header: the title in Bricolage and a ✕ with `common.close`.
+The card's only destination, and the whole gift lifecycle in one place — reading and acting are the
+same tap. `Sheet` is a bottom sheet on phones (`items-end`, `rounded-t-3xl`, max `92dvh`, scrolls)
+and a centred dialog from 640px (`sm:max-w-lg`, `rounded-3xl`, level-2 shadow). It is
+`role="dialog"` `aria-modal="true"`, the focus is trapped (`useFocusTrap`), Escape closes, and focus
+returns to whatever opened it. Header: `wishDetail.title` in Bricolage and a ✕ with `common.close`.
 
 Body order:
 
-1. **Gift row** — 64px thumbnail, title, `wishes.forName`, and `reserve.total` in `numeric` when
-   money tracking is on.
-2. **Mode** (`reserve.mode`, only when available and collaborations allowed): radio
+1. **Gift row** — 80px thumbnail (or the initials), the full title (`text-base`, not clamped),
+   `wishes.forName`, the category as a pill, and `reserve.total` in `numeric` when money tracking is
+   on **and the viewer is not the recipient**.
+2. **Notes** — the whole `description`, `whitespace-pre-line` (`line-clamp-2` on the card is where
+   they get cut).
+3. **Store link** — `storeName` or the URL, dotted underline, `target="_blank"` +
+   `rel="noopener noreferrer"`; the card cannot hold it, the sheet can.
+4. **Edit** (`common.edit` in the footer, only when `canEditWish` agrees) — hands the item to
+   `WishSheet`, closing the detail first.
+5. **Mode** (`reserve.mode`, only when available and collaborations allowed): radio
    `reserve.solo` / `reserve.withOthers`, plus `reserve.keepOpen` when sharing.
-3. **Amount** (`reserve.amountMine`, `numeric`, decimal keyboard): when the price is split,
+6. **Amount** (`reserve.amountMine`, `numeric`, decimal keyboard): when the price is split,
    `reserve.splitEven` lists the proposed shares; `reserve.incomplete` warns how much is left
    uncovered, `reserve.splitOver` notes an over-split.
-4. **Budget block** (only when the viewer is about to take a share): `reserve.budgetTitle` with the
-   scope, `reserve.budgetCommitted`, then `reserve.budgetLeft` or — when it does not fit —
-   `reserve.budgetOver` (flexible, `text-warning`) or `reserve.budgetBlocked` (strict,
-   `text-danger`, and the submit button is disabled), plus `reserve.belowMin` when the price is
-   under the group's minimum.
-5. **Who is in** (`reserve.buyersTitle`): each buyer's name, alias or `wishes.you`, their amount in
+7. **Budget block** — only when the viewer is about to take a share, and **never for the recipient**
+   (their buyer space is never read, so the box would be empty): `reserve.budgetTitle` with the
+   scope, `reserve.budgetCommitted`, then `reserve.budgetLeft` or, when it does not fit,
+   `reserve.budgetOver` (flexible, `text-warning`) / `reserve.budgetBlocked` (strict, `text-danger`,
+   and the submit button is disabled), plus `reserve.belowMin` under the group's minimum.
+8. **Who is in** (`reserve.buyersTitle`): each buyer's name, alias or `wishes.you`, their amount in
    `numeric`, and a `reserve.paid` / `reserve.pending` pill — tappable for the viewer and for
    admins, a plain label for everyone else.
-6. **Hidden mode note** (`reserve.hiddenNotice`) when `visibilityMode === 'hidden'`.
+9. **Hidden mode note** (`reserve.hiddenNotice`) when `visibilityMode === 'hidden'`.
 
-Footer — one primary action for the state, never two:
+Footer — one primary action for the state, never two, plus `common.edit` on the left when the
+viewer may rewrite the item (the recipient of the list, or its author):
 
 | State | Primary | Secondary |
 |---|---|---|
@@ -250,7 +260,7 @@ All from `DESIGN.md` → `src/styles/theme.css`; nothing below introduces a valu
 Rules the screen obeys, from `DESIGN.md §Components`: a single `primary` fill per visible view; the
 status badges are mutually exclusive; no colour is used to mean state without a label.
 
-## 5. The copy, exactly (170 keys)
+## 5. The copy, exactly (171 keys)
 
 Extracted from `src/i18n/en.ts` and `src/i18n/es.ts`. Both are typed against `en`
 (`TranslationKey = keyof typeof en`), so a key that exists in one and not the other does not
@@ -355,7 +365,6 @@ compile; placeholders are `{name}`-style and are interpolated by the provider.
 | `settings.deleteGroup` | Delete group | Eliminar grupo |
 | `settings.deleteNo` | Keep it | Dejarlo |
 | `reserve.alreadyTaken` | Someone got there first. Refresh to see who has it. | Alguien se ha adelantado. Actualiza para ver quién lo tiene. |
-| `reserve.title` | Take this gift | Coger este regalo |
 | `reserve.confirm` | Reserve | Reservar |
 | `wishes.join` | Join this gift | Apuntarme a este regalo |
 | `wishes.markBought` | Mark as bought | Marcar comprado |
@@ -407,6 +416,8 @@ compile; placeholders are `{name}`-style and are interpolated by the provider.
 | `wishForm.searchTitle` | Search this in a store | Buscar esto en una tienda |
 | `wishForm.searchHint` | Type a name to get one-click searches. | Escribe un nombre para tener búsquedas de un clic. |
 | `wishes.editLabel` | Edit “{title}” | Editar «{title}» |
+| `wishes.openLabel` | View “{title}” | Ver «{title}» |
+| `wishDetail.title` | This wish | Este deseo |
 | `wishForm.editTitle` | Edit wish | Editar deseo |
 | `wishForm.saveEdit` | Save changes | Guardar cambios |
 | `wishForm.delete` | Delete this wish | Borrar este deseo |

@@ -128,6 +128,8 @@ merging them back was a manual job).
 | T48 | Editar y borrar un deseo desde la tarjeta: el lápiz que faltaba | `default` | T10 | — | done |
 | T49 | Solo edita el dueño de la lista (y el autor de una sorpresa): un admin deja de reescribir deseos ajenos | `default` | T48 | — | review · regla escrita, despliegue pendiente |
 | T50 | El botón "Recargar" del aviso de versión no hacía nada: recarga siempre, y a la segunda pulsación se lleva el worker por delante | `default` | T31 | — | review · reproducido y arreglado en local, falta el dispositivo del dueño |
+| T51 | Tocar un deseo lo abre en detalle: la tarjeta es un botón y la hoja enseña notas, categoría y enlace | `default` | T48 | — | review · marcado verificado con SSR, falta el paseo con datos reales |
+| T52 | Elegir un deseo al azar entre los libres, y pasar de uno a otro sin cerrar la hoja | `default` | T51 | — | blocked · idea del dueño, faltan tres decisiones |
 
 `—` in the Kanban column means the task was delivered in the foreground by the orchestrator,
 so there was never a card to claim: T10, T11, T14, T18, T19 and T48 are execution records in this
@@ -559,6 +561,67 @@ que es exactamente lo que T25/T26 tienen escritos y bloqueados. No se hicieron a
 puede verificar una regla de lectura sin emulador ni credenciales**, y una regla de ceguera sin
 probar es peor que la ausencia.
 
+### T51 — El deseo entero, en una hoja (review)
+
+**El hueco, del dueño:** «no permite hacer clic en un deseo para ver las notas o toda la información
+de ese deseo, tipo el enlace que ha puesto». Y era literal: la tarjeta corta las notas a dos líneas
+(`line-clamp-2`), no tiene sitio para la categoría y el enlace desaparecía dentro del `<button>`…
+salvo que el dueño de la lista no podía abrir **nada**, porque su tarjeta no tenía ni un botón.
+
+**Una hoja, no dos.** La tentación era un visor de solo lectura y dejar las acciones donde estaban.
+Se descartó: dos puertas a la misma cosa, y la de actuar se llamaba «Lo compro yo» antes de que
+nadie hubiera leído qué era. `ReserveSheet` pasa a **`WishDetailSheet`** y hace las dos cosas —
+enseña el artículo entero y conserva el ciclo de vida (reservar, unirse, pagar tu parte, marcar
+comprado, liberar).
+
+**Lo que cambió:**
+
+- `WishCard`: **la tarjeta entera es un botón** (`wishes.openLabel`) que abre la hoja. Se va el botón
+  de ciclo de vida (era una segunda puerta) y se va el `<a>` del enlace (un enlace dentro de un
+  `<button>` no es HTML válido); el enlace vive en la hoja. El lápiz queda en una fila bajo la
+  tarjeta, fuera del botón.
+- `WishDetailSheet`: miniatura de 80, título completo sin recortar, categoría en píldora, **notas
+  completas** (`whitespace-pre-line`: los saltos de línea que escribió la persona se respetan) y el
+  enlace de la tienda con `target="_blank"`; `common.edit` en el pie para quien puede reescribirlo
+  (cierra el detalle y abre el formulario).
+- **Un fallo que esto destapó:** con la hoja abierta por el destinatario, el bloque de dinero (mi
+  parte, presupuesto, reparto) aparecía vacío delante de la persona a la que se le regala. Antes no
+  se veía porque no había forma de abrirla. Ahora va con `!blind`, no con `state`.
+- i18n: entran `wishDetail.title` y `wishes.openLabel`; **`reserve.title` muere** (era el título de
+  la hoja antigua y ya no lo usa nadie).
+
+**Verificado:** volcado del marcado con `react-dom/server` en cuatro configuraciones — detalle con
+comprador, detalle del destinatario (con notas y enlace, sin precio, sin estado y sin caja de
+dinero), tarjeta con comprador y tarjeta del destinatario con su lápiz —, `tsc --noEmit` limpio,
+**101 tests** y build verde. **Falta el paseo con datos reales**: este contenedor no tiene sesión ni
+Firestore, así que el clic no se ha caminado contra el proyecto.
+
+### T52 — Azar y deslizar entre deseos (blocked, faltan decisiones)
+
+Idea del dueño, en la misma frase: «un botón de aleatorio que haga una animación… hala, tú compras
+esto», «que solo coja los que no están escogidos», «que a los escogidos los siga viendo, pero me
+diga quién lo ha seleccionado si las reglas del grupo lo permiten», y «vas de izquierda a derecha
+para seleccionar un deseo».
+
+Lo que **no** hace falta decidir porque ya está: `available` / `reserved` / `bought` existen, y
+quién tiene cada regalo ya se enseña según `visibilityMode` (en `hidden`, alias `#1`, `#2`… — la
+identidad no la esconde la interfaz, la esconde la regla; si el grupo está en `hidden`, «quién lo ha
+seleccionado» no se puede decir sin romper lo que ese modo promete).
+
+Lo que sí:
+
+1. **¿Quién puede echar el dado?** ¿Cualquiera sobre los deseos que puede reservar, o en modo sorteo
+   solo sobre la lista de su asignado? Lo segundo necesita T33.
+2. **¿El azar reserva, o solo propone?** Propuesta por defecto: proponer y abrir la hoja con el botón
+   de reservar, sin escribir nada. Reservar solo es un clic más y no puede dejar un regalo cogido
+   por accidente.
+3. **¿La animación es el carrusel del reveal?** `gifts-reel` ya existe (`src/styles/app.css`); la
+   alternativa es una fila de miniaturas que se detiene en la elegida, sin dependencia nueva.
+
+Nada construido: primero las tres respuestas, luego una función pura (`pickRandomReservable`) con
+sus casos — ninguno libre, uno solo, el propio excluido — y la hoja pasando de uno a otro con
+botones anterior/siguiente.
+
 ### T20 — Technical mode
 **Why:** the developer needs to see every group and its state to debug, without that panel being
 reachable by accident and without exposing gift details to whoever is looking over their shoulder.
@@ -851,3 +914,4 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-13 | **T49: la lista es de su dueña.** Aclaración del dueño: cada persona tiene una lista y solo ella la edita; **un admin no reescribe deseos ajenos**, modera borrando (que es lo que además sostiene la cascada de T18). `firestore.rules` pierde la rama `|| isAdmin(gid)` del `allow update` de `wishes`, y `canEditWish` deja de recibir el rol —no lo ignora, no lo tiene—; `canDeleteWish` conserva el admin, con el comentario de la regla explicando por qué. `tsc` limpio, **95/95** tests (el caso «admins included» en las dos formas), build verde. **Las reglas no están desplegadas**: sin `.env`/CLI/Java en este contenedor no hay despliegue ni `verify:rules`, así que el servidor sigue aceptando la escritura de un admin hasta que se liberen en ULTRON — la interfaz ya no la ofrece. En la misma frase el dueño pidió tres cosas que **no** hace esta tarjeta y que hoy no se cumplen: la sorpresa visible al destinatario (su cara pública la lee todo el grupo; solo `private/state` está ciego), la sorpresa visible solo para quien regala en modo sorteo (eso es la visibilidad por reparto de T25, y contradice el diseño escrito de T12), y el precio de una sorpresa oculto al resto (`priceCents` vive en `private/state`, legible por cualquier miembro). La cuarta —sin pestaña de sorteo en «todos a todos»— ya estaba hecha en T47. |
 | 2026-12-13 | **La visibilidad de la sorpresa, decidida y alineada.** El dueño la cerró en una frase: la sorpresa la meten otros y **el dueño de la lista no la ve ni sabe que existe**; en modo sorteo la ve **solo quien le regala**, en «todos a todos» todo el grupo; y el precio de una sorpresa no se le enseña al resto. `MODES §11.3` deja de decir «legible por todos menos el destinatario» y pasa a una tabla por modo con la regla escrita para cada uno; `PRODUCT-SPEC §5.1` y `§7.1` recogen la promesa fuerte (el destinatario no recibe el documento, no un documento con campos vacíos). El precio de una sorpresa no pide regla propia: viaja en el documento que solo leen los que regalan — y por eso **no** se arregla con un campo en la colección que hoy lee todo el grupo. Consecuencia de orden: la regla del ciclo se apoya en el reparto, así que **T33 (B1) va antes que T12**, y T12 se declara dependiente de ella. Nada construido: es la decisión escrita, y ninguna regla de ceguera se despliega sin emulador o credenciales. |
 | 2026-12-13 | **T50: el botón de recargar ya recarga.** El dueño lo reportó sobre lo desplegado: el aviso de versión nueva sale, «Ahora no» funciona y **«Recargar» no hace nada**; a mano, dos o tres recargas y entonces sí. La causa estaba en el atajo: `updateServiceWorker(true)` del plugin recarga **solo** desde `controllerchange`, y si el evento se pierde (worker que se activó solo, pestaña nunca controlada, instalación que no llegó a `waiting`) el clic se queda sin nada que hacer; encima, con `prompt` la navegación la sirve el worker viejo, que es por lo que hacen falta varias. Ahora `applyUpdate()` (`src/lib/pwa.ts`) pide `SKIP_WAITING`, espera el relevo con **tope de 1,5 s** y **recarga siempre**; sin worker en espera recarga y ya; y a la **segunda pulsación** en la misma pestaña se lleva el worker por delante (`unregister` + borrar cachés), que es exactamente lo que el dueño hacía a mano. Contador en `sessionStorage`, botón deshabilitado con `pwa.update.working` y liberado a los 3 s si la navegación no ocurre. Verificado con un banco local de dos builds consecutivos en `localhost`: reproduce el aviso, clic real, recarga al bundle nuevo en los dos caminos; `tsc` limpio, **101 tests** (6 nuevos) y build verde. Falta el dispositivo del dueño, y ojo: el arreglo viaja en el bundle, así que la primera actualización posterior hay que hacerla todavía a mano. |
+| 2026-12-13 | **T51: el deseo entero, en una hoja.** El dueño lo dijo simple: «no permite hacer clic en un deseo para ver las notas o toda la información… el enlace que ha puesto». Era literal — `line-clamp-2` en las notas, sin categoría, el enlace metido en un `<button>` — y el destinatario no podía abrir **nada**. Ahora **la tarjeta entera es un botón** (`wishes.openLabel`) y `ReserveSheet` pasa a **`WishDetailSheet`**: una sola hoja que enseña miniatura, título completo, categoría, notas enteras (`whitespace-pre-line`) y el enlace de la tienda, y que conserva el ciclo de vida entero. Se va el botón «Lo compro yo» de la tarjeta (era una segunda puerta, etiquetada antes de leer qué era) y `common.edit` entra en el pie de la hoja. De paso, un fallo que solo se veía al poder abrir tu propia lista: el bloque de dinero salía vacío delante del destinatario; ahora va con `!blind`. `reserve.title` muere. Verificado con `react-dom/server` en cuatro configuraciones, `tsc` limpio, **101 tests** y build verde; falta el paseo con datos reales. Queda registrada **T52** (azar entre los libres + deslizar entre deseos) con las tres decisiones que necesita, sin construir nada. |

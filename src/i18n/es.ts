@@ -137,6 +137,8 @@ export const es: Record<keyof typeof en, string> = {
   'wishes.noPrice': 'Sin precio',
   'wishes.noTitle': 'Sin título',
   'wishes.editLabel': 'Editar «{title}»',
+  'wishes.openLabel': 'Ver «{title}»',
+  'wishDetail.title': 'Este deseo',
 
   'wishForm.title': 'Nuevo deseo',
   'wishForm.recipient': 'Para quién',
@@ -170,7 +172,6 @@ export const es: Record<keyof typeof en, string> = {
   'wishForm.edited': 'Deseo actualizado.',
   'wishForm.deleted': 'Deseo borrado.',
 
-  'reserve.title': 'Coger este regalo',
   'reserve.mode': 'Cómo quieres hacerlo',
   'reserve.solo': 'Yo solo',
   'reserve.withOthers': 'Con más gente',

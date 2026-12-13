@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useI18n } from '../../i18n';
 import { WishCard } from '../../components/WishCard';
 import { WishSheet } from '../../components/WishSheet';
-import { ReserveSheet } from '../../components/ReserveSheet';
+import { WishDetailSheet } from '../../components/WishDetailSheet';
 import { canEditWish } from '../../lib/wishes';
 import type { ViewerRole, Wish } from '../../lib/wishes';
 import type { GroupSettings } from '../../lib/settings';
@@ -157,7 +157,7 @@ export function WishesTab({
         onDeleted={() => onInfo?.(t('wishForm.deleted'))}
       />
 
-      <ReserveSheet
+      <WishDetailSheet
         open={live !== null}
         onClose={() => setOpened(null)}
         wish={live}
@@ -169,6 +169,10 @@ export function WishesTab({
         namesByUid={namesByUid}
         role={role}
         onError={onError}
+        onEdit={(next) => {
+          setOpened(null);
+          setEditing(next);
+        }}
       />
     </div>
   );

@@ -2,17 +2,22 @@ import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../i18n';
 import { Sheet, inputClass } from './Sheet';
 import type { Wish } from '../lib/wishes';
-import { canRelease, effectiveStatus, projectBudget } from '../lib/wishes';
+import { canEditWish, canRelease, effectiveStatus, isRecipientBlind, projectBudget } from '../lib/wishes';
 import { formatMoney, splitEvenly } from '../lib/money';
 import { confirmBought, joinWish, releaseWish, reserveWish, setBuyerPaid } from '../data/wishes';
 import type { GroupSettings } from '../lib/settings';
 
 /**
- * One sheet for the whole gift lifecycle: reserve, join, pay your share, mark bought,
- * release. Which parts show depends on the state and on the group rules, never on a
- * hidden element.
+ * The wish, in full — and the whole gift lifecycle in the same place: reserve, join, pay your
+ * share, mark bought, release.
+ *
+ * It is one sheet and not two on purpose. The card clamps the notes to two lines and cannot show
+ * the category, and opening a *detail* view that could not act — or an *action* view that hid the
+ * notes — would mean tapping a gift twice to do one thing. Which parts show depends on the state
+ * and on the group rules, never on a hidden element; for the recipient of the list that means the
+ * notes and the link, and no price, no status and no buyers, because that is all they receive.
  */
-export function ReserveSheet({
+export function WishDetailSheet({
   open,
   onClose,
   wish,
@@ -24,6 +29,7 @@ export function ReserveSheet({
   namesByUid,
   role,
   onError,
+  onEdit,
 }: {
   open: boolean;
   onClose: () => void;
@@ -36,6 +42,8 @@ export function ReserveSheet({
   namesByUid: Map<string, string>;
   role: 'owner' | 'admin' | 'member';
   onError: (message: string) => void;
+  /** Hands the item to the edit form. Absent when the viewer may not rewrite it. */
+  onEdit?: (wish: Wish) => void;
 }) {
   const { t, locale } = useI18n();
   const [withOthers, setWithOthers] = useState(false);
@@ -50,6 +58,14 @@ export function ReserveSheet({
   const mineUid = mine?.uid ?? null;
   const price = state?.priceCents ?? null;
   const money = settings.enableMoneyTracking;
+  /**
+   * The recipient of a wish is blind to its buyer space, and they can now open this sheet for their
+   * own list. Everything below that only makes sense to somebody who may take a share — the split,
+   * the budget, the buyers — is gated on this, not on `state`: an empty money box in front of the
+   * person the gift is for is exactly the leak the field whitelist exists to prevent.
+   */
+  const blind = wish ? isRecipientBlind(wish, viewerUid) : false;
+  const canEdit = wish ? canEditWish(wish, viewerUid).ok : false;
 
   useEffect(() => {
     if (!open) return;
@@ -108,7 +124,7 @@ export function ReserveSheet({
   return (
     <Sheet
       open={open}
-      title={t('reserve.title')}
+      title={t('wishDetail.title')}
       onClose={onClose}
       footer={
         <>
@@ -180,13 +196,28 @@ export function ReserveSheet({
       }
     >
       <div className="space-y-4">
+        {/* What the person actually wrote. The card clamps the notes to two lines and has no room
+            for the category, so this is the only place the whole item can be read. */}
         <div className="flex gap-3">
-          <div className="size-16 shrink-0 overflow-hidden rounded-xl bg-primary-soft">
-            {wish.imageUrl ? <img src={wish.imageUrl} alt="" className="size-full object-cover" /> : null}
+          <div className="size-20 shrink-0 overflow-hidden rounded-xl bg-primary-soft">
+            {wish.imageUrl ? (
+              <img src={wish.imageUrl} alt="" className="size-full object-cover" />
+            ) : (
+              <span aria-hidden="true" className="grid size-full place-items-center text-lg font-semibold text-primary">
+                {(wish.storeName ?? wish.title).slice(0, 2).toUpperCase()}
+              </span>
+            )}
           </div>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">{wish.title}</p>
-            <p className="text-xs text-muted">{t('wishes.forName', { name: namesByUid.get(wish.recipientUid) ?? '' })}</p>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-base font-semibold leading-snug">{wish.title || t('wishes.noTitle')}</h3>
+            <p className="text-xs text-muted">
+              {t('wishes.forName', { name: namesByUid.get(wish.recipientUid) ?? '' })}
+            </p>
+            {wish.category ? (
+              <p className="mt-1 inline-flex rounded-full bg-neutral px-2 py-0.5 text-[11px] uppercase tracking-wide text-muted">
+                {wish.category}
+              </p>
+            ) : null}
             {money && price !== null ? (
               <p className="numeric mt-1 text-sm">
                 {t('reserve.total')}: {formatMoney(price, locale)}
@@ -194,6 +225,33 @@ export function ReserveSheet({
             ) : null}
           </div>
         </div>
+
+        {wish.description ? (
+          <p className="whitespace-pre-line text-sm leading-relaxed">{wish.description}</p>
+        ) : null}
+
+        {wish.url ? (
+          <a
+            href={wish.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block truncate text-sm font-semibold text-secondary underline decoration-dotted underline-offset-2"
+          >
+            {wish.storeName ?? wish.url}
+          </a>
+        ) : wish.storeName ? (
+          <p className="text-sm text-muted">{wish.storeName}</p>
+        ) : null}
+
+        {canEdit && onEdit ? (
+          <button
+            type="button"
+            onClick={() => onEdit(wish)}
+            className="touch-target rounded-xl border border-border px-4 text-sm font-semibold text-muted"
+          >
+            {t('common.edit')}
+          </button>
+        ) : null}
 
         {status === 'available' && settings.allowCollaborations ? (
           <fieldset className="space-y-2">
@@ -234,7 +292,7 @@ export function ReserveSheet({
           </fieldset>
         ) : null}
 
-        {money ? (
+        {money && !blind ? (
           <div className="space-y-2 rounded-xl bg-neutral p-3">
             <label className="block text-sm font-semibold">
               {t('reserve.amountMine')}

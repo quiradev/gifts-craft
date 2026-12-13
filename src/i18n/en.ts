@@ -133,6 +133,8 @@ export const en = {
   'wishes.noPrice': 'No price',
   'wishes.noTitle': 'Untitled',
   'wishes.editLabel': 'Edit “{title}”',
+  'wishes.openLabel': 'View “{title}”',
+  'wishDetail.title': 'This wish',
 
   'wishForm.title': 'New wish',
   'wishForm.recipient': 'Whose list',
@@ -166,7 +168,6 @@ export const en = {
   'wishForm.edited': 'Wish updated.',
   'wishForm.deleted': 'Wish deleted.',
 
-  'reserve.title': 'Take this gift',
   'reserve.mode': 'How do you want to do it',
   'reserve.solo': 'On my own',
   'reserve.withOthers': 'With others',
