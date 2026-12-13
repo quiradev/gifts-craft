@@ -126,6 +126,7 @@ merging them back was a manual job).
 | T46 | Decide the blindness gaps in writing: B1, B3, B5, M3 | `architect` | T07 | `t_b3e890e5` | done |
 | T47 | El grupo es los deseos: ajustes tras un engranaje junto al título, y el sorteo solo si hace falta | `default` | — | `t_b1ecf40e` | done |
 | T48 | Editar y borrar un deseo desde la tarjeta: el lápiz que faltaba | `default` | T10 | — | done |
+| T49 | Solo edita el dueño de la lista (y el autor de una sorpresa): un admin deja de reescribir deseos ajenos | `default` | T48 | — | review · regla escrita, despliegue pendiente |
 
 `—` in the Kanban column means the task was delivered in the foreground by the orchestrator,
 so there was never a card to claim: T10, T11, T14, T18, T19 and T48 are execution records in this
@@ -427,9 +428,9 @@ dueño del 2026-12-12 quedan escritas en `docs/GROUP-HISTORY.md §2.1, §3.3 y �
 
 **El hueco:** la matriz de roles de `PRODUCT-SPEC §3` prometía "crear/editar sus propios deseos",
 la regla desplegada ya dejaba escribir la cara pública a tres personas (destinatario, autor y
-admin) y `src/data/wishes.ts` tenía `updateWishDetails` y `deleteWish` **sin un solo llamante**:
-no había forma de llegar a ninguna de las dos desde la interfaz. Un dedazo en el enlace solo se
-arreglaba borrando el deseo entero, y para eso tampoco había botón.
+admin — T49 lo dejó en dos) y `src/data/wishes.ts` tenía `updateWishDetails` y `deleteWish`
+**sin un solo llamante**: no había forma de llegar a ninguna de las dos desde la interfaz. Un
+dedazo en el enlace solo se arreglaba borrando el deseo entero, y para eso tampoco había botón.
 
 **Lo construido:** un lápiz en la tarjeta (`wishes.editLabel`) que abre **la misma hoja** de crear
 —`AddWishSheet` pasa a `WishSheet`, con `wish` para editar— ya rellenada. Sin formulario nuevo,
@@ -476,6 +477,44 @@ importan (el destinatario **sí** reescribe su deseo, un miembro ajeno **no**), 
 autor de una sorpresa no tiene caso propio. No se añadió desde aquí a propósito: este contenedor
 no tiene `.env` ni credenciales, el script no puede correr, y un caso escrito sin ejecutar es un
 rojo a ciegas en la máquina del dueño. Queda como una línea para el próximo pase de reglas.
+
+### T49 — Solo el dueño de la lista edita (review: regla escrita, despliegue pendiente)
+
+**La decisión del dueño (2026-12-13):** cada persona tiene una lista y es suya. Se crea y se edita
+en ella; **un admin no reescribe el deseo de nadie**. Lo único que un admin conserva es *borrar*
+—que además es lo que sostiene el borrado del grupo entero (T18): la cascada quita todos los
+deseos y sus `private/state` como creador del grupo, que no es el destinatario de casi ninguno— y
+editar las reglas del grupo.
+
+**Lo cambiado:** `firestore.rules` (`wishes/{wishId}` → `allow update`) pierde la rama
+`|| isAdmin(gid)`; queda destinatario o autor. `canEditWish` pierde el rol **del todo** (no es que
+lo ignore: ya no lo recibe), así que no hay una rama que se pueda equivocar ni una tarjeta que
+pinte el lápiz "porque admin". `canDeleteWish` sigue con el admin, y ahora el comentario de la
+regla dice por qué.
+
+**Verificado:** `tsc --noEmit` limpio, `npm test` **95/95**, con el caso «keeps everybody else out,
+admins included» en las dos formas (sorpresa de otro y deseo propio ajeno). Build verde.
+
+**Pendiente, y no es opcional:** las reglas **no están desplegadas** desde aquí (este contenedor no
+tiene `.env`, ni firebase CLI, ni Java) y `npm run verify:rules` tampoco se ha corrido. Hasta que
+se liberen, el servidor sigue aceptando la escritura de un admin: la interfaz ya no se la ofrece,
+que es lo que se ve, pero la regla es la que manda. Orden: `firebase deploy --only
+firestore:rules` → `npm run verify:rules`. **Ojo:** la suite no tiene caso propio para «un admin
+NO reescribe un deseo ajeno», y ese es justo el que conviene escribir al desplegar.
+
+**Lo que esta tarjeta NO hace, y el dueño pidió en la misma frase:**
+
+| Petición | Estado real | Dónde vive |
+|---|---|---|
+| El dueño de la lista no ve las **sorpresas** que le han metido | **No se cumple.** Hoy la cara pública del deseo la lee todo el grupo, y el destinatario solo queda ciego a `private/state` (estado, precio, compradores). Título y enlace de una sorpresa **sí** se le muestran. | T12 (ruta `recipientWishes/{rid}/surprises`) y T25 |
+| En modo sorteo la sorpresa la ve **solo quien tiene que regalar**; en «todos a todos», todo el grupo | **No se cumple**, y contradice el diseño escrito de T12 («legible por todos menos el destinatario»): lo que el dueño describe es la visibilidad por reparto de T25. Hay que alinear T12 con esa frase antes de construirla. | T12, T25 |
+| El **precio de una sorpresa** no se le enseña al resto | **No se cumple**: `priceCents` está en `private/state`, que lee cualquier miembro que no sea el destinatario. | B3/T26 (`wishes/{id}/buyers/{uid}` + `state` sin importes) |
+| En «todos a todos» no hay pestaña de sorteo | **Ya está hecho** (T47): `visibleTabs` la quita y un enlace viejo cae en deseos. | `src/app/groupTabs.ts:12` |
+
+Las tres primeras no son un campo ni un botón: piden mover documentos y cambiar reglas de lectura,
+que es exactamente lo que T25/T26 tienen escritos y bloqueados. No se hicieron aquí porque **no se
+puede verificar una regla de lectura sin emulador ni credenciales**, y una regla de ceguera sin
+probar es peor que la ausencia.
 
 ### T20 — Technical mode
 **Why:** the developer needs to see every group and its state to debug, without that panel being
@@ -625,6 +664,11 @@ except the recipient, writable by any member when `wishlistMode != 'strict_list'
 and `isSurprise` disappear and `createWish` stops writing them. `recipientWishes/{rid}/items`
 arrives with T25, not here. Cost: one lazy query per opened recipient. Not built yet.
 
+**Pendiente de alinear (2026-12-13):** el dueño pidió que en modo sorteo la sorpresa la vea **solo
+quien tiene que regalar**, no todo el grupo. Eso es la visibilidad por reparto de T25, y hasta que
+se decida en voz alta este párrafo («legible por todos menos el destinatario») y T25 dicen cosas
+distintas. No construir contra los dos a la vez.
+
 ### T13 — Chats
 Negotiation thread per reserved gift (with aliases in `hidden` mode) and the per-recipient
 chat the recipient can never read.
@@ -758,3 +802,4 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-12 | **T02 escrita desde el código, no desde el deseo.** `docs/specs/group-screen.md`: orden del DOM de cada superficie de `#/g/<id>/<tab>` (chrome, cabecera del grupo, bandas de aviso, las tres pestañas, la tarjeta de deseo, la hoja de reserva), matriz de estados (cargando/vacío/error/sin conexión/sin permiso/congelado), tokens usados (todos existentes, ningún color nuevo) y la copia exacta en+es de las **157 claves** que pinta la pantalla, extraídas de los catálogos. Recoge lo que un lector asumiría mal: `settings` no es una pestaña sino el engranaje, `all_to_all` no tiene pestaña de sorteo, y las tres ausencias de una tarjeta (regalo propio, espacio del comprador aún sin escuchar, estado `unknown`) no pueden parecerse. Deja abiertas tres preguntas para el dueño: la barra inferior con chat de `DESIGN.md` (no construida), `state.loading` sin esqueleto y el toast de 6 s. |
 | 2026-12-12 | **T08: respuestas con fecha y fuente, no con opinión.** `docs/RESEARCH.md`. App Check: la clave de reCAPTCHA cubre los subdominios del dominio que añadas, así que `github.io` no se añade (cubriría todos los Pages del mundo) — van los hosts exactos; `localhost` nunca en la clave de producción y el repo ya sólo aplica el debug token en DEV (`src/firebase.ts:78`); tope de 250 dominios. Instalación: la lista vigente de Chrome ya **no** exige service worker (retirado en Chrome 108 móvil / 112 escritorio) y el manifest del build cumple los cuatro campos y los iconos 192/512 + maskable (medido). Scope: por defecto es el directorio del worker; medido en Pages, `registration.scope` = `https://quiradev.github.io/gifts-craft/`, sin necesidad de `Service-Worker-Allowed`. Se añade la tabla medida de cabeceras de los dos hosts (Pages `max-age=600` en `/`, sin cabecera en `sw.js`) y los límites de Pages (1 GB, 100 GB/mes, 10 builds/hora). Lo no comprobado queda dicho: instalación real en dispositivo, heurísticos de engagement y aceptación del token de App Check de extremo a extremo. |
 | 2026-12-13 | **T48: el lápiz que faltaba.** Editar un deseo ya existía en todas partes menos en la interfaz: `PRODUCT-SPEC §3` lo prometía, `firestore.rules` dejaba escribir la cara pública al destinatario, al autor y a un admin, y `updateWishDetails`/`deleteWish` llevaban tiempo en `src/data/wishes.ts` sin un solo llamante. Ahora la tarjeta lleva un lápiz (`canEditWish`, copia cliente de la regla) que abre **la misma hoja** de crear —`AddWishSheet` → `WishSheet`— ya rellenada, y borrar está donde la regla lo permite (destinatario de la lista o admin), con confirmación que nombra el deseo y avisa si ya hay alguien dentro. Dos ausencias son decisión, no olvido: el destinatario se muestra y no se elige (`recipientUid` fuera de la whitelist) y el precio no se edita (B4 lo congeló al crear; en la lista propia ni se enseña, porque el destinatario es ciego a su parte privada). Verificado: `tsc` limpio, **95/95** tests (5 nuevos), build verde con las cadenas dentro y `bg-danger` en el CSS, y el marcado de la hoja volcado con `react-dom/server` en cinco configuraciones. **No desplegado ni recorrido en vivo:** este contenedor no tiene `.env`, ni firebase CLI, ni Java, así que `npm run verify:rules` y el paseo en navegador contra el proyecto quedan para ULTRON; no hay cambios de reglas que desplegar, así que el commit no mueve el servidor. |
+| 2026-12-13 | **T49: la lista es de su dueña.** Aclaración del dueño: cada persona tiene una lista y solo ella la edita; **un admin no reescribe deseos ajenos**, modera borrando (que es lo que además sostiene la cascada de T18). `firestore.rules` pierde la rama `|| isAdmin(gid)` del `allow update` de `wishes`, y `canEditWish` deja de recibir el rol —no lo ignora, no lo tiene—; `canDeleteWish` conserva el admin, con el comentario de la regla explicando por qué. `tsc` limpio, **95/95** tests (el caso «admins included» en las dos formas), build verde. **Las reglas no están desplegadas**: sin `.env`/CLI/Java en este contenedor no hay despliegue ni `verify:rules`, así que el servidor sigue aceptando la escritura de un admin hasta que se liberen en ULTRON — la interfaz ya no la ofrece. En la misma frase el dueño pidió tres cosas que **no** hace esta tarjeta y que hoy no se cumplen: la sorpresa visible al destinatario (su cara pública la lee todo el grupo; solo `private/state` está ciego), la sorpresa visible solo para quien regala en modo sorteo (eso es la visibilidad por reparto de T25, y contradice el diseño escrito de T12), y el precio de una sorpresa oculto al resto (`priceCents` vive en `private/state`, legible por cualquier miembro). La cuarta —sin pestaña de sorteo en «todos a todos»— ya estaba hecha en T47. |

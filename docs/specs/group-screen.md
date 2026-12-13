@@ -95,9 +95,10 @@ talking about the same thing:
    `wishes.join` when reserved by someone else. A `bought` gift offers no lifecycle button: what is
    left is correcting the item, and that is the pencil.
 9. **Edit pencil** — `✎`, top right beside the badge, `size-8`, `aria-label` from
-   `wishes.editLabel`. It shows exactly when `canEditWish(wish, viewerUid, role)` agrees with the
-   deployed rule: the recipient of the list, whoever wrote the item, or an admin. It is **not**
-   gated on `state`, so it is also on the viewer's own cards, which arrive blind.
+   `wishes.editLabel`. It shows exactly when `canEditWish(wish, viewerUid)` agrees with the
+   deployed rule: the recipient of the list, or whoever wrote the item — **not an admin**, which
+   is why the helper takes no role (T49). It is **not** gated on `state`, so it is also on the
+   viewer's own cards, which arrive blind.
 
 **Editing an existing item** (`WishSheet.tsx` with `wish` set, opened from the pencil) is the same
 sheet with two differences the server dictates: the recipient is shown, not chosen (`recipientUid`

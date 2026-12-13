@@ -50,10 +50,12 @@ export function WishesTab({
 
   /**
    * One predicate for both lists: the pencil appears exactly where the rules would accept the
-   * write, and it appears for the viewer's own cards too — those arrive blind (`state === null`)
-   * and the blindness hides the purchase, not the item they wrote.
+   * write — the viewer's own list, or an item they wrote into somebody else's — and it appears
+   * for the viewer's own cards too, which arrive blind (`state === null`): the blindness hides
+   * the purchase, not the item they wrote. No role is consulted: an admin does not rewrite a
+   * list that is not theirs (T49).
    */
-  const canEdit = (wish: Wish) => canEditWish(wish, viewerUid, role).ok;
+  const canEdit = (wish: Wish) => canEditWish(wish, viewerUid).ok;
 
   return (
     <div className="space-y-6">

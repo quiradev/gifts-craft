@@ -250,22 +250,26 @@ describe('editing a wish somebody already created', () => {
     // not be read as "no permission": the blindness hides the purchase, not the list item.
     const redacted = redactFor(wish(), 'marta');
     expect(effectiveStatus(redacted)).toBe('unknown');
-    expect(canEditWish(redacted, 'marta', 'member')).toEqual({ ok: true });
+    expect(canEditWish(redacted, 'marta')).toEqual({ ok: true });
   });
 
   it('lets whoever wrote it edit it, even inside somebody else list', () => {
     // A surprise: ana wrote it into Marta's list, so both of them can fix it.
     const surprise = wish({ recipientUid: 'marta', createdByUid: 'ana' });
-    expect(canEditWish(surprise, 'ana', 'member').ok).toBe(true);
-    expect(canEditWish(surprise, 'marta', 'member').ok).toBe(true);
+    expect(canEditWish(surprise, 'ana').ok).toBe(true);
+    expect(canEditWish(surprise, 'marta').ok).toBe(true);
   });
 
-  it('a plain member is kept out of somebody else list', () => {
+  it('keeps everybody else out, admins included (T49)', () => {
+    // The owner's decision of 2026-12-13: an admin moderates by deleting the item, not by
+    // rewriting a list that is not theirs. That is why the helper takes no role at all — there
+    // is no branch to get wrong, and no way for a card to offer the pencil "because admin".
     const surprise = wish({ recipientUid: 'marta', createdByUid: 'ana' });
-    expect(canEditWish(surprise, 'luis', 'member')).toEqual({ ok: false, code: 'not_authors' });
-    // An admin is the exception the rules write down, and the owner counts as one.
-    expect(canEditWish(surprise, 'luis', 'admin').ok).toBe(true);
-    expect(canEditWish(surprise, 'luis', 'owner').ok).toBe(true);
+    expect(canEditWish(surprise, 'luis')).toEqual({ ok: false, code: 'not_authors' });
+    expect(canEditWish(wish({ recipientUid: 'marta', createdByUid: 'marta' }), 'luis')).toEqual({
+      ok: false,
+      code: 'not_authors',
+    });
   });
 
   it('does not read the status: a reserved item is still editable by its authors', () => {
@@ -280,11 +284,13 @@ describe('editing a wish somebody already created', () => {
         buyers: [{ uid: 'luis', alias: '#1', amountCents: 4000, paid: false }],
       },
     );
-    expect(canEditWish(reserved, 'marta', 'member').ok).toBe(true);
-    expect(canEditWish(reserved, 'ana', 'member').ok).toBe(true);
+    expect(canEditWish(reserved, 'marta').ok).toBe(true);
+    expect(canEditWish(reserved, 'ana').ok).toBe(true);
   });
 
   it('lets the list owner or an admin delete, and nobody else', () => {
+    // Deleting keeps the admin branch, and it has to: the group cascade of T18 removes every
+    // wish and its private state as the owner, who is not the recipient of most of them.
     const surprise = wish({ recipientUid: 'marta', createdByUid: 'ana' });
     expect(canDeleteWish(surprise, 'marta', 'member').ok).toBe(true);
     expect(canDeleteWish(surprise, 'luis', 'admin').ok).toBe(true);

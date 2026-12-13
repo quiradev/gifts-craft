@@ -42,7 +42,7 @@ GitHub Pages y Firebase Hosting; el estado y la autorización viven en Firebase.
 | Rol | Poderes |
 |---|---|
 | `owner` | Todo. Único que puede borrar el grupo, transferir propiedad y nombrar/revocar admins. |
-| `admin` | Editar reglas, gestionar miembros, moderar listas, lanzar sorteos. No puede borrar el grupo ni cambiar de owner. |
+| `admin` | Editar reglas, gestionar miembros, **borrar** deseos ajenos (modera borrando, no reescribiendo: la lista es de su dueña), lanzar sorteos. No puede borrar el grupo ni cambiar de owner. |
 | `member` | Crear y editar sus propios deseos, editar lo que ha escrito en la lista de otra persona, borrar los de su lista, reservar y colaborar en regalos ajenos, usar chats. |
 
 Reglas de rol:
@@ -154,9 +154,11 @@ con `rel="noopener"` y ofrece "Usar este enlace" para guardarlo como deseo.
 ### 5.4 Editar y borrar un deseo (T48)
 
 Editar es **la misma hoja** que crear, abierta desde el lápiz de la tarjeta. Quién puede lo dice
-la regla desplegada (`groups/{gid}/wishes/{wishId}` → `allow update`): el destinatario de la
-lista, quien escribió el deseo y un admin. Un miembro normal no reescribe el enlace del regalo
-que el resto del grupo está a punto de comprar.
+la regla desplegada (`groups/{gid}/wishes/{wishId}` → `allow update`): **el destinatario de la
+lista y quien escribió el deseo**. Un admin **no**: modera borrando, nunca reescribiendo, porque
+la lista es de su dueña y una sorpresa es de quien la escribió (decisión del dueño, 2026-12-13,
+T49). Tampoco un miembro cualquiera, que no cambia el enlace del regalo que el resto del grupo está
+a punto de comprar.
 
 - **Campos**: título, notas, categoría, enlace, imagen y tienda — exactamente la whitelist de la
   regla. El destinatario se **muestra, no se elige**: `recipientUid` no está en esa whitelist, así

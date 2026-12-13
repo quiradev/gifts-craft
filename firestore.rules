@@ -317,13 +317,15 @@ service cloud.firestore {
         && request.resource.data.title.size() > 0
         && request.resource.data.title.size() <= 200;
 
-      // A wish belongs to its recipient and to whoever created it. Everybody else in the
-      // group can read it, reserve it and talk about it — not rewrite the link the rest of
-      // the group is about to buy from.
+      // A wish belongs to its recipient and to whoever created it — and to nobody else, admins
+      // included. An admin moderates by *deleting* the item (the group cascade in T18 leans on
+      // that branch) and by editing the group's rules, never by rewriting somebody else's list.
+      // Decision of the owner, 2026-12-13 (T49): the list is the person's, the surprise is its
+      // author's. Everybody else in the group can read it, reserve it and talk about it — not
+      // swap the link the rest of the group is about to buy from.
       allow update: if isMember(gid)
         && (uid() == resource.data.recipientUid
-          || uid() == resource.data.createdByUid
-          || isAdmin(gid))
+          || uid() == resource.data.createdByUid)
         && changedKeys().hasOnly([
              'title', 'description', 'category', 'url', 'imageUrl', 'storeName', 'updatedAt',
            ]);

@@ -232,17 +232,18 @@ export function canRelease(wish: Wish, viewerUid: string, role: ViewerRole): Dec
  * Who may rewrite the public face of a wish — title, notes, category, link, image, store.
  *
  * Mirrors `firestore.rules` (`groups/{gid}/wishes/{wishId}` → `allow update`): the recipient of
- * the list, whoever created the item, or an admin. Everybody else in the group can read it,
- * reserve it and talk about it, but not swap the link the rest of the group is about to buy from.
+ * the list and whoever created the item. **Not an admin** — the owner's decision of 2026-12-13
+ * (T49): the list is the person's and a surprise is its author's, so an admin moderates by
+ * deleting the item, never by rewriting somebody else's list.
  *
- * Note what this does *not* look at: `wish.state`. The recipient is blind to their own buyer
- * space, so their cards arrive with `state === null` and must still be editable — the blindness
- * hides the purchase, not the list item they wrote.
+ * Note what this does *not* look at: `wish.state`, and not the viewer's role either — that is
+ * why the function does not take one. The recipient is blind to their own buyer space, so their
+ * cards arrive with `state === null` and must still be editable: the blindness hides the
+ * purchase, not the list item they wrote.
  */
-export function canEditWish(wish: Wish, viewerUid: string, role: ViewerRole): Decision {
+export function canEditWish(wish: Wish, viewerUid: string): Decision {
   if (wish.recipientUid === viewerUid) return ALLOW;
   if (wish.createdByUid === viewerUid) return ALLOW;
-  if (role !== 'member') return ALLOW;
   return deny('not_authors');
 }
 
