@@ -25,6 +25,35 @@ function textsOf(settings: GroupSettings): string[] {
   return summarizeRules(settings, fakeT, money).map((line) => line.text);
 }
 
+describe('the rules card never paints a missing number', () => {
+  /** A group stored before the spend cap existed: the key is absent, not null. */
+  const legacy = { ...DEFAULT_PRESETS.all_to_all } as GroupSettings;
+  delete (legacy as Partial<GroupSettings>).maxSpendPerGiverCents;
+
+  it('says nothing about the cap instead of formatting undefined', () => {
+    const texts = textsOf(legacy);
+    expect(texts.join(' ')).not.toContain('NaN');
+    expect(texts.some((text) => text.startsWith('rules.cap'))).toBe(false);
+  });
+
+  it('still prints the cap when the group set one', () => {
+    const capped = normalizeSettings({ ...DEFAULT_PRESETS.all_to_all, maxSpendPerGiverCents: 1200 });
+    const line = textsOf(capped).find((text) => text.startsWith('rules.cap'));
+    expect(line).toContain('12.00 €');
+    expect(line).not.toContain('NaN');
+  });
+
+  it('renders the cap sentence in Spanish without a hole', () => {
+    const capped = normalizeSettings({ ...DEFAULT_PRESETS.all_to_all, maxSpendPerGiverCents: 1200 });
+    const text = summarizeRules(capped, realT, money)
+      .map((line) => line.text)
+      .find((value) => value.includes('topada'));
+    expect(text).toContain('12.00');
+    expect(text).not.toContain('NaN');
+    expect(text).not.toContain('{amount}');
+  });
+});
+
 describe('rules signature', () => {
   it('is stable for identical rules', () => {
     const a = normalizeSettings(DEFAULT_PRESETS.all_to_all);

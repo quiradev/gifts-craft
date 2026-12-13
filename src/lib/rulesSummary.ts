@@ -72,7 +72,9 @@ function budgetLine(
 ): RuleLine {
   if (!settings.enableMoneyTracking) return { text: t('rules.budget.off'), tone: 'highlight' };
 
-  const { minBudgetCents: min, maxBudgetCents: max } = settings;
+  const { minBudgetCents: minRaw, maxBudgetCents: maxRaw } = settings;
+  const min = minRaw ?? null;
+  const max = maxRaw ?? null;
   if (min === null && max === null) return { text: t('rules.budget.none'), tone: 'highlight' };
 
   const mode = settings.budgetMode === 'strict' ? 'strict' : 'flexible';
@@ -107,6 +109,14 @@ export function summarizeRules(
   t: (key: TranslationKey, vars?: Record<string, string | number>) => string,
   formatCents: (cents: number) => string,
 ): RuleLine[] {
+  /**
+   * A group stored before the brake existed has no `spendCap` key at all, so the value is
+   * `undefined` rather than null; formatting that printed "NaN %" on the rules card. The cap is
+   * read through one null here, and the doc is filled with defaults when it is hydrated
+   * (`src/data/groups.ts`), so both sides agree.
+   */
+  const capCents = settings.maxSpendPerGiverCents ?? null;
+
   const lines: RuleLine[] = [
     { text: t(MODE_KEY[settings.mode]), tone: 'headline' },
     {
@@ -118,10 +128,10 @@ export function summarizeRules(
       : [{ text: t('rules.participation.free'), tone: 'normal' as RuleTone }]),
     { text: t('rules.blind'), tone: 'normal' },
     budgetLine(settings, t, formatCents),
-    ...(settings.enableMoneyTracking && settings.maxSpendPerGiverCents !== null
+    ...(settings.enableMoneyTracking && capCents !== null
       ? [
           {
-            text: t('rules.cap', { amount: formatCents(settings.maxSpendPerGiverCents) }),
+            text: t('rules.cap', { amount: formatCents(capCents) }),
             tone: 'highlight' as RuleTone,
           },
         ]

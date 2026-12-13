@@ -79,6 +79,20 @@ function requireDb() {
 }
 
 /**
+ * A group document as the rest of the app expects it: the settings map is completed with the
+ * defaults of its preset, so a field added after the group was created (the spend cap, the third
+ * anchor) is never `undefined`. Without this, a group stored before the brake existed painted
+ * "NaN €" in the rules card and blank amounts in the settings form.
+ */
+function hydrateGroup(id: string, data: Record<string, unknown>): Group {
+  return {
+    id,
+    ...(data as unknown as Omit<Group, 'id'>),
+    settings: normalizeSettings((data.settings ?? {}) as Partial<GroupSettings>),
+  };
+}
+
+/**
  * A collision on the invite code is not a failure: the code is random, so the transaction
  * starts again with a new one. `createGroup` is the only writer (rules tie the invite to the
  * group and its owner), so this is a retry signal and not an error the UI should see.
@@ -95,7 +109,7 @@ export function subscribeGroups(
   return onSnapshot(
     q,
     (snapshot) => {
-      const groups = snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Group, 'id'>) }));
+      const groups = snapshot.docs.map((d) => hydrateGroup(d.id, d.data()));
       groups.sort((a, b) => (a.createdAt?.toMillis() ?? 0) - (b.createdAt?.toMillis() ?? 0));
       onChange(groups);
     },
@@ -114,7 +128,7 @@ export function subscribeGroup(
   return onSnapshot(
     doc(db, 'groups', groupId),
     (snapshot) => {
-      onChange(snapshot.exists() ? { id: snapshot.id, ...(snapshot.data() as Omit<Group, 'id'>) } : null);
+      onChange(snapshot.exists() ? hydrateGroup(snapshot.id, snapshot.data()) : null);
     },
     (error) => onError?.(error.code),
   );
