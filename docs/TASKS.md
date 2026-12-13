@@ -857,8 +857,10 @@ que `npm run verify:rules` no se ha corrido y las reglas no están liberadas.
 
 1. `firebase deploy --only firestore:rules` — **antes de crear otra sorpresa**: con las reglas viejas
    la ruta nueva no existe y el alta falla con `permission-denied`.
-2. `npm run verify:rules` — la suite no tiene caso para la ruta nueva; el que hay que añadir es «el
-   destinatario no puede leer ni listar `recipientWishes/{rid}/surprises`, y el resto sí».
+2. `npm run verify:rules` — la suite ya trae seis casos para la ruta nueva: el autor la escribe (con
+   su `state`), el destinatario **no** puede leerla, ni listar su propio bucket, ni leer el `state`;
+   cualquier otro miembro sí lee y lista; el autor edita y borra. Escritos aquí y **nunca
+   ejecutados** (sin `.env` ni Java): si uno falla, nombra el fallo, que es para lo que están.
 3. El deseo que ya se publicó: **bórralo y vuelve a añadirlo**. Se fue a `wishes` con las reglas
    viejas, así que sigue visible para esa persona hasta que lo quites (como creador del grupo puedes
    borrarlo; o un admin). No hay script de migración a propósito: mover documentos de producción con

@@ -646,6 +646,64 @@ async function main() {
     await updateDoc(wishRef, { recipientUid: member.uid });
   }, { allow: false });
 
+  // ── T12: a surprise lives in the recipient's bucket, and the recipient cannot read it ─────
+  // The item is written under `recipientWishes/{rid}/surprises`, so the person it is for never
+  // receives it — not "receives it with hidden fields", which is what the old single collection
+  // did. What follows pins both halves: the recipient gets nothing, everybody else gets it.
+  const surpriseRef = doc(collection(db, 'groups', groupRef.id, 'recipientWishes', member.uid, 'surprises'));
+
+  await signInAs(owner);
+  await check('the author writes a surprise into a member bucket (+ its state)', async () => {
+    const batch = writeBatch(db);
+    batch.set(surpriseRef, {
+      recipientUid: member.uid,
+      createdByUid: owner.uid,
+      audience: 'group',
+      title: 'Sorpresa',
+      description: null,
+      category: null,
+      url: null,
+      imageUrl: null,
+      storeName: null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, surpriseRef.path + '/private/state'), {
+      recipientUid: member.uid,
+      status: 'available',
+      isSurprise: true,
+      priceCents: 2500,
+      reservedByUid: null,
+      buyers: [],
+      buyerUids: [],
+      openForMoreCollaborators: false,
+      maxCollaborators: null,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: true });
+
+  await signInAs(member);
+  await check('the person it is for CANNOT read the surprise', () => getDoc(surpriseRef), { allow: false });
+  await check('the person it is for CANNOT list its own bucket', () =>
+    getDocs(collection(db, 'groups', groupRef.id, 'recipientWishes', member.uid, 'surprises')), { allow: false });
+  await check('the person it is for CANNOT read the surprise state', () =>
+    getDoc(doc(db, surpriseRef.path + '/private/state')), { allow: false });
+
+  await signInAs(other);
+  await check('any other member CAN read the surprise and list the bucket', async () => {
+    await getDoc(surpriseRef);
+    await getDocs(collection(db, 'groups', groupRef.id, 'recipientWishes', member.uid, 'surprises'));
+  }, { allow: true });
+
+  await signInAs(owner);
+  await check('the author CAN edit the surprise', () =>
+    updateDoc(surpriseRef, { url: 'https://example.com/sorpresa', updatedAt: serverTimestamp() }), { allow: true });
+  await check('the author CAN take it back, with its state', async () => {
+    await deleteDoc(doc(db, surpriseRef.path + '/private/state'));
+    await deleteDoc(surpriseRef);
+  }, { allow: true });
+
   // ── B2: the recipient of the buyer space comes from the wish, not from the copy ───────
   // The request that used to hand the buyer list to the person the gift is for: a wish written
   // for the owner, with a private state that names somebody else. `create` now ties the copy to
