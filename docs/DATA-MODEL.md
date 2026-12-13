@@ -175,7 +175,7 @@ escribe aquí**: si alguien propone un regalo para otro, es una sorpresa y va a
   description: string | null,
   category: string | null,
   url: string | null,
-  imageUrl: string | null,
+  imageUrl: string | null,         // URL del enlace, o el marcador 'media' (ver 2.1.1), o null
   storeName: string | null,
   priority: number | null,         // 1..5 o null; lo declara el destinatario y lo ve el grupo
   createdAt: Timestamp,
@@ -187,12 +187,35 @@ Prohibido aquí: `status`, `priceCents`, compradores, contadores, `isSurprise`, 
 cualquier referencia a hilos. Si aparece uno de esos campos, es un fallo de diseño que rompe la
 regla de oro.
 
+#### 2.1.1 `groups/{groupId}/wishes/{wishId}/media/photo` — la foto que puso una persona
+
+**Decidido el 2026-12-13 (T64), sin desplegar.** El dueño pidió poder poner una imagen propia en un
+deseo, de la galería o de la cámara del móvil. **No hay Cloud Storage en este proyecto**: el bucket
+`giftscraft-c7c9e.firebasestorage.app` no existe (`GET /v0/b/…/o` → 404, medido el 2026-12-13) y
+habilitarlo en un proyecto nuevo exige un plan de pago, así que el fichero se guarda como data URL.
+
+```js
+{ dataUrl: string, updatedAt: Timestamp }   // JPEG en base64, <= 600 000 caracteres
+```
+
+| Detalle | Decisión |
+|---|---|
+| Dónde | documento propio bajo el deseo, no un campo de `wishes/{wishId}` |
+| Por qué | cada escritura de la cara pública entrega el documento entero a todos los miembros: unos cientos de KB ahí se descargan en cada cambio de la lista |
+| El puntero | `imageUrl == 'media'`; la URL real se lee de aquí **una vez por deseo que tenga foto** |
+| El enlace | mientras no haya foto, `imageUrl` lleva el `og:image` del enlace; elegir foto lo sustituye, quitarla vuelve al enlace |
+| Tamaño | 1280 px de lado mayor y recompresión en el cliente (`src/lib/images.ts`); el tope real lo pone la regla |
+| Privacidad | la recompresión tira el EXIF (incluido el GPS). En una sorpresa la regla deja fuera al destinatario, igual que del deseo |
+| Borrado | `deleteWish` se lleva la foto en el mismo batch: Firestore no borra en cascada |
+| Lectura | `isMember(gid)`; en la sorpresa, `isMember(gid) && uid() != rid` |
+| Escritura | el mismo par que edita el deseo (destinatario o autor), nunca un admin |
+
 ### `groups/{groupId}/wishes/{wishId}/private/state` — cara secreta
 
 ```js
 {
   status: 'available' | 'reserved' | 'bought',
-  priceCents: number | null,          // inmutable después de crear (B4)
+  priceCents: number | null,          // editable cuando quiera su dueño o su autor (T53)
   buyerCount: number,                 // agregado del cliente; cosmético
   paidCount: number,                  // agregado del cliente; cosmético
   openForMoreCollaborators: boolean,
@@ -411,7 +434,12 @@ adoptada: `users` legible solo por su dueño; los datos de otros miembros se lee
 
 Tres rutas con una regla uniforme cada una. Ninguna decide quién lee con un campo que escriba el
 cliente: el destinatario se lee del **padre** y lo demás se prueba con la ruta. Esquema (la forma
-final y sus casos negativos son de T26/T12 en `scripts/verify-rules.mjs`):
+final y sus casos negativos son de T26/T12 en `scripts/verify-rules.mjs`).
+
+> **Lo que sí está desplegado y no es un esquema:** las **dos** rutas del deseo (lista propia y
+> sorpresa) llevan además un bloque `match /media/{mediaId}` con la foto propia de T64 — forma, tipo
+> y tope de tamaño comprobados en el servidor y el destinatario de una sorpresa excluido
+> (§2.1.1). Se apoya en el padre (`get(wishRef…)` / `get(surpriseRef…)`), como el resto.
 
 ```js
 function wishRef(gid, wishId)  { return /databases/$(db)/documents/groups/$(gid)/wishes/$(wishId); }

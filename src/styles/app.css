@@ -10,11 +10,42 @@
 @import '@fontsource/jetbrains-mono/latin-400.css';
 @import '@fontsource/jetbrains-mono/latin-500.css';
 
+/* Google's Material Icons, self-hosted from the npm package (no CDN, so the glyphs are
+   precached by the service worker and survive offline). `block` instead of fontsource's
+   `swap`: the font paints *words* until it loads (`settings`, `delete`, `more_vert`), so a
+   flash of ligature text is worse than an icon that arrives a frame late.
+   Declared after every `@import` on purpose: `@import` must precede all other rules. */
 @import './theme.css';
 
+@font-face {
+  font-family: 'Material Icons';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('@fontsource/material-icons/files/material-icons-latin-400-normal.woff2') format('woff2');
+}
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+  }
+
+  /* The icon primitive (`src/components/Icon.tsx`). Size comes from the caller's class as a
+     font size, colour from `currentColor`, so an icon inherits its button's tone. */
+  .material-icons {
+    font-family: 'Material Icons';
+    font-weight: normal;
+    font-style: normal;
+    line-height: 1;
+    letter-spacing: normal;
+    text-transform: none;
+    display: inline-block;
+    white-space: nowrap;
+    word-wrap: normal;
+    direction: ltr;
+    font-feature-settings: 'liga';
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    user-select: none;
   }
 
   body {

@@ -2,6 +2,7 @@ import { useId, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useI18n } from '../i18n';
 import { useFocusTrap } from '../lib/useFocusTrap';
+import { Icon } from './Icon';
 
 /**
  * Bottom sheet on phones, centred dialog from `sm` up.
@@ -57,7 +58,7 @@ export function Sheet({
             aria-label={t('common.close')}
             className="touch-target -mr-2 -mt-1 grid size-9 place-items-center rounded-full text-muted hover:text-secondary"
           >
-            ✕
+            <Icon name="close" size={20} />
           </button>
         </div>
         {children}

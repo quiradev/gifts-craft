@@ -3,6 +3,8 @@ import { useI18n } from '../../i18n';
 import { leaveGroup, removeMember, setMemberRole } from '../../data/groupAdmin';
 import { successorAfterLeaving, wouldLeaveGroupUngoverned } from '../../lib/succession';
 import type { Group, Member } from '../../data/groups';
+import { Menu } from '../../components/Menu';
+import type { MenuItem } from '../../components/Menu';
 
 export function MembersTab({
   group,
@@ -80,7 +82,7 @@ export function MembersTab({
   const drawInvalidated = Object.keys(group.assignments ?? {}).length > 0;
 
   return (
-    <div className="max-w-2xl space-y-4">
+    <div className="mx-auto w-full max-w-3xl space-y-4">
       <h2 className="font-display text-xl font-bold">{t('members.title')}</h2>
       <p className="text-sm text-muted">{t('members.rolesHint')}</p>
 
@@ -89,6 +91,27 @@ export function MembersTab({
           const isOwnerRow = member.uid === group.ownerUid;
           const isAdminRow = isOwnerRow || group.adminUids?.includes(member.uid);
           const removable = canRemove && !isOwnerRow && member.uid !== viewerUid;
+          /** Only the creator names admins, and a group the viewer left keeps no controls. */
+          const promotable = isOwner && !isOwnerRow && !frozen;
+          /** The phone's version of the two words: same handlers, opened from one `⋮`. */
+          const items: MenuItem[] = [];
+          if (promotable) {
+            items.push({
+              id: 'role',
+              label: isAdminRow ? t('members.removeAdmin') : t('members.makeAdmin'),
+              icon: isAdminRow ? 'person_remove' : 'admin_panel_settings',
+              onSelect: () => void change(member, !isAdminRow),
+            });
+          }
+          if (removable) {
+            items.push({
+              id: 'remove',
+              label: t('members.remove'),
+              icon: 'delete',
+              tone: 'danger',
+              onSelect: () => setConfirmingUid(member.uid),
+            });
+          }
           return (
             <li key={member.uid} className="rounded-2xl border border-border bg-surface p-3">
               <div className="flex items-center gap-3">
@@ -106,23 +129,37 @@ export function MembersTab({
                 <span className="rounded-full bg-neutral px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
                   {isOwnerRow ? t('group.role.owner') : isAdminRow ? t('group.role.admin') : t('group.role.member')}
                 </span>
-                {isOwner && !isOwnerRow && !frozen ? (
-                  <button
-                    type="button"
-                    onClick={() => void change(member, !isAdminRow)}
-                    className="touch-target shrink-0 rounded-xl border border-border px-3 text-xs font-semibold text-secondary"
-                  >
-                    {isAdminRow ? t('members.removeAdmin') : t('members.makeAdmin')}
-                  </button>
-                ) : null}
-                {removable ? (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmingUid(member.uid === confirmingUid ? null : member.uid)}
-                    className="touch-target shrink-0 rounded-xl border border-danger px-3 text-xs font-semibold text-danger"
-                  >
-                    {t('members.remove')}
-                  </button>
+
+                {/* Two words, two sizes. From `sm` they fit as buttons and stay visible; on a
+                    phone they were crammed next to the name and cut ("Quitar admin" wrapped over
+                    the avatar), so they hide behind one `⋮` that opens them as a floating menu.
+                    Same actions, same handlers — the phone just names them one tap later. */}
+                {promotable || removable ? (
+                  <>
+                    <div className="hidden shrink-0 items-center gap-2 sm:flex">
+                      {promotable ? (
+                        <button
+                          type="button"
+                          onClick={() => void change(member, !isAdminRow)}
+                          className="touch-target shrink-0 rounded-xl border border-border px-3 text-xs font-semibold text-secondary"
+                        >
+                          {isAdminRow ? t('members.removeAdmin') : t('members.makeAdmin')}
+                        </button>
+                      ) : null}
+                      {removable ? (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmingUid(member.uid === confirmingUid ? null : member.uid)}
+                          className="touch-target shrink-0 rounded-xl border border-danger px-3 text-xs font-semibold text-danger"
+                        >
+                          {t('members.remove')}
+                        </button>
+                      ) : null}
+                    </div>
+                    <div className="shrink-0 sm:hidden">
+                      <Menu label={t('members.actions', { name: member.displayName })} items={items} />
+                    </div>
+                  </>
                 ) : null}
               </div>
 

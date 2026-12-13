@@ -16,6 +16,8 @@ import {
   projectBudget,
   redactFor,
   visibleBuyers,
+  WISH_IMAGE_REF,
+  wishImageSrc,
 } from './wishes';
 import type { Wish } from './wishes';
 
@@ -380,5 +382,32 @@ describe('where a wish lives', () => {
     const surprise = { id: 'w2', recipientUid: 'marta', createdByUid: 'ana' };
     expect(isSurpriseWish(surprise)).toBe(true);
     expect(wishDocPath('g1', surprise)).toBe('groups/g1/recipientWishes/marta/surprises/w2');
+  });
+});
+
+/**
+ * The marker in `imageUrl`. A photo picked on the phone is not in the wish document (it would ride
+ * every snapshot of the list), so the field holds `media` and the client paints the picture it
+ * fetched for that wish. Both halves have to agree on which one wins.
+ */
+describe('where a wish picture comes from', () => {
+  it('paints the link image when there is no photo of its own', () => {
+    expect(wishImageSrc({ imageUrl: 'https://shop.example/a.jpg' }, null)).toBe('https://shop.example/a.jpg');
+    expect(wishImageSrc({ imageUrl: null }, null)).toBeNull();
+  });
+
+  it('never paints the marker as a URL', () => {
+    expect(wishImageSrc({ imageUrl: WISH_IMAGE_REF }, null)).toBeNull();
+  });
+
+  it('paints the fetched photo when the marker is set', () => {
+    expect(wishImageSrc({ imageUrl: WISH_IMAGE_REF }, 'data:image/jpeg;base64,abc')).toBe(
+      'data:image/jpeg;base64,abc',
+    );
+    // Both can only be stored together by a half-finished edit (the marker is written first); the
+    // field is the contract, so the link wins until the marker lands.
+    expect(wishImageSrc({ imageUrl: 'https://shop.example/a.jpg' }, 'data:image/jpeg;base64,abc')).toBe(
+      'https://shop.example/a.jpg',
+    );
   });
 });

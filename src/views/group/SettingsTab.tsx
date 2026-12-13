@@ -175,7 +175,7 @@ export function SettingsTab({
   };
 
   return (
-    <div className="max-w-2xl space-y-5">
+    <div className="mx-auto w-full max-w-2xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-display text-xl font-bold">{t('settings.title')}</h2>
         {isAdmin ? (

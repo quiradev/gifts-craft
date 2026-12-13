@@ -41,10 +41,40 @@ export type WishPublic = {
    * document and this is not part of it.
    */
   priority: number | null;
+  /**
+   * Written by the server on create. Typed structurally so this module stays free of the Firebase
+   * SDK: the member page only needs it to sort by "newest".
+   */
+  createdAt?: { toMillis: () => number } | null;
 };
 
 /** The top of the priority scale. Anything outside 1..5 is not a rank, so it becomes null. */
 export const PRIORITY_MAX = 5;
+
+/**
+ * What `imageUrl` holds when the picture is a file the person picked on their phone instead of a
+ * link's `og:image`.
+ *
+ * The photo itself does not live in the wish document — a few hundred kilobytes of base64 would
+ * ride every snapshot of the list — but in `media/photo` under it (`src/data/wishImages.ts`), and
+ * this marker is the pointer to it: one field, one meaning ("where the picture comes from"), and
+ * the rules already allow it because it is just a string. The client turns it into the real image
+ * once it has fetched the media document; `WishCard` and `WishSheet` never see the marker as a URL.
+ */
+export const WISH_IMAGE_REF = 'media';
+
+/**
+ * The URL to paint for a wish: the stored photo when there is one, the link's image otherwise.
+ * `custom` is the data URL the list fetched for that wish, or `null` while it has not arrived.
+ */
+export function wishImageSrc(
+  wish: Pick<WishPublic, 'imageUrl'>,
+  custom: string | null | undefined,
+): string | null {
+  if (wish.imageUrl === WISH_IMAGE_REF) return custom ?? null;
+  return wish.imageUrl ?? custom ?? null;
+}
+
 
 export function normalizePriority(value: number | null | undefined): number | null {
   if (value === null || value === undefined || !Number.isFinite(value)) return null;

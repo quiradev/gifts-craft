@@ -23,6 +23,7 @@ task register live in [`docs/`](docs/); credentials, deploy paths and verificati
 | Backend | Firebase Auth (Google), Cloud Firestore, App Check (reCAPTCHA Enterprise) |
 | PWA | `vite-plugin-pwa` (Workbox): app shell precached, Firestore/Auth **NetworkOnly** |
 | i18n | Typed `en`/`es` catalogues, browser detection, `localStorage` override |
+| Icons | Google **Material Icons**, self-hosted from `@fontsource/material-icons` (no CDN, so the glyphs are precached and survive offline) — `src/components/Icon.tsx` |
 | Tests | Vitest (pure domain logic: money, draw engine, rule normalisation) |
 | Deploy | GitHub Actions → **Firebase Hosting + GitHub Pages** from one `dist/` (see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)) |
 
@@ -190,7 +191,8 @@ index.html              shell + manifest hooks
 src/
   app/                  router (hash), App shell
   auth/                 AuthProvider: popup → redirect fallback, session restore
-  data/                 Firestore access (users, groups, members, invites)
+  components/           Shell, sheets, icons (`Icon.tsx`), floating menus (`Menu.tsx`)
+  data/                 Firestore access (users, groups, members, invites, wish photos)
   i18n/                 typed en/es catalogues + provider + switcher
   lib/                  pure domain: money, draw engine, settings rules
   styles/               app.css, generated theme.css (DESIGN.md tokens)

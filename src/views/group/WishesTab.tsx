@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useI18n } from '../../i18n';
+import { Icon } from '../../components/Icon';
 import { WishCard } from '../../components/WishCard';
 import { WishSheet } from '../../components/WishSheet';
 import { WishDetailSheet } from '../../components/WishDetailSheet';
-import { canEditWish } from '../../lib/wishes';
+import { canEditWish, wishImageSrc } from '../../lib/wishes';
 import type { ViewerRole, Wish } from '../../lib/wishes';
 import type { GroupSettings } from '../../lib/settings';
 import type { Member } from '../../data/groups';
@@ -17,6 +18,7 @@ export function WishesTab({
   viewerName,
   namesByUid,
   role,
+  customImages,
   onWatchWish,
   onError,
   onInfo,
@@ -29,6 +31,8 @@ export function WishesTab({
   viewerName: string;
   namesByUid: Map<string, string>;
   role: ViewerRole;
+  /** Photos picked off a phone, by wish id: data URLs the group screen fetched from `media/photo`. */
+  customImages: Record<string, string>;
   /** Opens the buyer-space listener for one wish; the card calls it when it scrolls in. */
   onWatchWish: (wishId: string) => void;
   onError: (message: string) => void;
@@ -58,14 +62,15 @@ export function WishesTab({
   const canEdit = (wish: Wish) => canEditWish(wish, viewerUid).ok;
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto w-full max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-display text-xl font-bold">{t('wishes.title')}</h2>
         <button
           type="button"
           onClick={() => setAdding(true)}
-          className="touch-target rounded-xl bg-primary px-4 py-2.5 font-semibold text-surface hover:bg-primary-hover"
+          className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 font-semibold text-surface hover:bg-primary-hover"
         >
+          <Icon name="add" size={20} />
           {t('wishes.add')}
         </button>
       </div>
@@ -77,7 +82,7 @@ export function WishesTab({
             {t('wishes.emptyMine')}
           </p>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {mine.map((wish) => (
               <WishCard
                 key={wish.id}
@@ -86,6 +91,7 @@ export function WishesTab({
                 viewerUid={viewerUid}
                 namesByUid={namesByUid}
                 canEdit={canEdit(wish)}
+                imageSrc={wishImageSrc(wish, customImages[wish.id])}
                 onWatch={onWatchWish}
                 onOpen={setOpened}
                 onEdit={setEditing}
@@ -110,7 +116,7 @@ export function WishesTab({
                 {t('wishes.emptyOthers', { name: member.displayName })}
               </p>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {list.map((wish) => (
                   <WishCard
                     key={wish.id}
@@ -152,6 +158,7 @@ export function WishesTab({
         settings={settings}
         wish={edited}
         role={role}
+        customImage={customImages[edited?.id ?? ''] ?? null}
         onError={onError}
         onSaved={() => onInfo?.(t('wishForm.edited'))}
         onDeleted={() => onInfo?.(t('wishForm.deleted'))}
@@ -168,6 +175,7 @@ export function WishesTab({
         viewerName={viewerName}
         namesByUid={namesByUid}
         role={role}
+        imageSrc={live ? wishImageSrc(live, customImages[live.id]) : null}
         onError={onError}
         onEdit={(next) => {
           setOpened(null);

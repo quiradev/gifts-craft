@@ -7,7 +7,8 @@ import type { Group, Member, Role } from '../data/groups';
 import { forgetGroup } from '../data/groupAdmin';
 import { subscribeWishes } from '../data/wishes';
 import type { WishFeed } from '../data/wishes';
-import { needsEveryWishState, redactFor } from '../lib/wishes';
+import { WISH_IMAGE_REF, needsEveryWishState, redactFor } from '../lib/wishes';
+import { readWishImage } from '../data/wishImages';
 import type { Wish } from '../lib/wishes';
 import { navigate } from '../app/router';
 import { resolveTab, visibleTabs } from '../app/groupTabs';
@@ -17,8 +18,8 @@ import { DrawTab } from './group/DrawTab';
 import { MembersTab } from './group/MembersTab';
 import { SettingsTab } from './group/SettingsTab';
 import { RevealOverlay } from '../components/RevealOverlay';
-import { GroupRules, RulesButton } from '../components/GroupRules';
-import { ShareInvite } from '../components/ShareInvite';
+import { GroupRules } from '../components/GroupRules';
+import { GroupHeader } from '../components/GroupHeader';
 import { rulesSignature } from '../lib/rulesSummary';
 
 function revealStorageKey(groupId: string, drawnAtMillis: number): string {
@@ -73,6 +74,9 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
   const [group, setGroup] = useState<Group | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [wishes, setWishes] = useState<Wish[]>([]);
+  /** Photos picked off a phone, by wish id. Fetched once per wish, only for the ones that have one. */
+  const [customImages, setCustomImages] = useState<Record<string, string>>({});
+  const fetchedImages = useRef(new Set<string>());
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showReveal, setShowReveal] = useState(false);
@@ -179,6 +183,22 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
     [wishes, viewerUid],
   );
 
+  /**
+   * `imageUrl == 'media'` is a pointer, not a URL: the picture lives in its own document under the
+   * wish and is read here, once, so a list of twenty photos does not carry twenty data URLs in
+   * every snapshot. A wish without one never asks.
+   */
+  useEffect(() => {
+    for (const wish of visibleWishes) {
+      if (wish.imageUrl !== WISH_IMAGE_REF || fetchedImages.current.has(wish.id)) continue;
+      fetchedImages.current.add(wish.id);
+      void readWishImage(groupId, wish).then((src) => {
+        if (!src) return;
+        setCustomImages((current) => ({ ...current, [wish.id]: src }));
+      });
+    }
+  }, [groupId, visibleWishes]);
+
   const drawnAtMillis = group?.assignmentsDrawnAt?.toMillis() ?? 0;
   const recipientUid = group?.assignments?.[viewerUid]?.[0] ?? null;
   const recipient = recipientUid ? (members.find((member) => member.uid === recipientUid) ?? null) : null;
@@ -265,32 +285,13 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
 
   return (
     <div className="space-y-5">
-      <header className="space-y-2">
-        <a href="#/" className="text-sm text-muted">
-          ← {t('home.title')}
-        </a>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <a
-              href={`#/g/${groupId}/settings`}
-              aria-label={t('tab.settings')}
-              aria-current={activeTab === 'settings'}
-              title={t('tab.settings')}
-              className="touch-target flex shrink-0 items-center rounded-full px-2 text-lg text-muted hover:text-secondary"
-            >
-              ⚙
-            </a>
-            <RulesButton onClick={() => setRulesOpen(true)} />
-            <h1 className="font-display truncate text-2xl font-bold">{group.name}</h1>
-          </div>
-          <div className="flex items-center gap-2">
-            <p className="text-sm text-muted">
-              {t('settings.invite')}: <span className="numeric tracking-[0.2em]">{group.inviteCode}</span>
-            </p>
-            <ShareInvite compact code={group.inviteCode} groupName={group.name} />
-          </div>
-        </div>
-      </header>
+      <GroupHeader
+        groupId={groupId}
+        name={group.name}
+        inviteCode={group.inviteCode}
+        tab={tab}
+        onShowRules={() => setRulesOpen(true)}
+      />
 
       {removed ? <RemovedNotice onForget={forget} /> : null}
 
@@ -330,6 +331,7 @@ export function GroupView({ groupId, tab }: { groupId: string; tab: GroupTab }) 
           viewerName={viewerName}
           namesByUid={namesByUid}
           role={role}
+          customImages={customImages}
           onWatchWish={watchWish}
           onError={(message) => setToast({ message, tone: 'error' })}
           onInfo={(message) => setToast({ message, tone: 'info' })}

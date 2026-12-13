@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { useI18n } from '../i18n';
 import type { TranslationKey } from '../i18n';
+import { Icon } from './Icon';
 import { formatMoney } from '../lib/money';
-import { effectiveStatus, isRecipientBlind, visibleBuyers } from '../lib/wishes';
+import { effectiveStatus, isRecipientBlind, visibleBuyers, wishImageSrc } from '../lib/wishes';
 import type { Wish } from '../lib/wishes';
 import type { GroupSettings } from '../lib/settings';
 
@@ -41,6 +42,7 @@ export function WishCard({
   viewerUid,
   namesByUid,
   canEdit = false,
+  imageSrc,
   onWatch,
   onOpen,
   onEdit,
@@ -55,6 +57,12 @@ export function WishCard({
    * its buyer space and still owns the list item.
    */
   canEdit?: boolean;
+  /**
+   * The picture to paint, already resolved by the list: a photo the person picked off their phone
+   * arrives as a data URL fetched per wish, and the link's `og:image` is a plain URL. Absent means
+   * "resolve it yourself", which is right for a wish without a stored photo.
+   */
+  imageSrc?: string | null;
   /** Called once, when the card first approaches the viewport. */
   onWatch?: (wishId: string) => void;
   onOpen: (wish: Wish) => void;
@@ -94,6 +102,7 @@ export function WishCard({
   const buyers = visibleBuyers({ settings, wish, viewerUid });
   const price = wish.state?.priceCents ?? null;
   const store = wish.storeName ?? wish.url;
+  const image = imageSrc ?? wishImageSrc(wish, null);
 
   return (
     <article ref={cardRef} className="rounded-2xl border border-border bg-surface">
@@ -104,8 +113,8 @@ export function WishCard({
         className="flex w-full gap-3 rounded-2xl p-3 text-left"
       >
         <span className="size-20 shrink-0 overflow-hidden rounded-xl bg-primary-soft">
-          {wish.imageUrl ? (
-            <img src={wish.imageUrl} alt="" className="size-full object-cover" loading="lazy" />
+          {image ? (
+            <img src={image} alt="" className="size-full object-cover" loading="lazy" />
           ) : (
             <span className="grid size-full place-items-center text-lg font-semibold text-primary">
               {(wish.storeName ?? wish.title).slice(0, 2).toUpperCase()}
@@ -182,9 +191,9 @@ export function WishCard({
             onClick={() => onEdit(wish)}
             aria-label={t('wishes.editLabel', { title: wish.title || t('wishes.noTitle') })}
             title={t('common.edit')}
-            className="touch-target grid size-8 place-items-center rounded-full text-muted hover:text-secondary"
+            className="touch-target grid size-9 place-items-center rounded-full text-muted hover:text-secondary"
           >
-            ✎
+            <Icon name="edit" size={18} />
           </button>
         </div>
       ) : null}

@@ -29,6 +29,7 @@ export function WishDetailSheet({
   viewerName,
   namesByUid,
   role,
+  imageSrc = null,
   onError,
   onEdit,
 }: {
@@ -42,6 +43,8 @@ export function WishDetailSheet({
   viewerName: string;
   namesByUid: Map<string, string>;
   role: 'owner' | 'admin' | 'member';
+  /** The picture, resolved by the list: a stored photo is a data URL, the rest are plain URLs. */
+  imageSrc?: string | null;
   onError: (message: string) => void;
   /** Hands the item to the edit form. Absent when the viewer may not rewrite it. */
   onEdit?: (wish: Wish) => void;
@@ -201,8 +204,8 @@ export function WishDetailSheet({
             for the category, so this is the only place the whole item can be read. */}
         <div className="flex gap-3">
           <div className="size-20 shrink-0 overflow-hidden rounded-xl bg-primary-soft">
-            {wish.imageUrl ? (
-              <img src={wish.imageUrl} alt="" className="size-full object-cover" />
+            {imageSrc ? (
+              <img src={imageSrc} alt="" className="size-full object-cover" />
             ) : (
               <span aria-hidden="true" className="grid size-full place-items-center text-lg font-semibold text-primary">
                 {(wish.storeName ?? wish.title).slice(0, 2).toUpperCase()}

@@ -142,6 +142,15 @@ export const en = {
   'wishForm.forMyself': 'My own list',
   'wishForm.forOther': 'Someone else (surprise)',
   'wishForm.itemTitle': 'What is it',
+  'wishForm.image': 'Photo',
+  'wishForm.imageHint':
+    'Pick one from the gallery or take it with the camera. It replaces the store’s image; without one, the link’s image is used.',
+  'wishForm.imageGallery': 'Gallery',
+  'wishForm.imageCamera': 'Camera',
+  'wishForm.imageRemove': 'Remove',
+  'wishForm.imagePreparing': 'Preparing…',
+  'wishForm.imageFailed': 'That image could not be prepared. Try another one, or take a new photo.',
+  'wishForm.imageTooLarge': 'That photo is too big to store. Try a smaller one.',
   'wishForm.url': 'Product link',
   'wishForm.urlHint': 'Paste a store link and we try to read the name, image and price.',
   'wishForm.fetch': 'Read link',
@@ -351,6 +360,7 @@ export const en = {
   'draw.randomize': 'The result is random. Running it again changes everybody.',
 
   'members.title': 'Members',
+  'members.actions': 'Actions for {name}',
   'members.makeAdmin': 'Make admin',
   'members.removeAdmin': 'Remove admin',
   'members.you': 'you',

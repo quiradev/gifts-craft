@@ -146,6 +146,15 @@ export const es: Record<keyof typeof en, string> = {
   'wishForm.forMyself': 'Mi propia lista',
   'wishForm.forOther': 'Otra persona (sorpresa)',
   'wishForm.itemTitle': 'Qué es',
+  'wishForm.image': 'Foto',
+  'wishForm.imageHint':
+    'Elige una de la galería o hazla con la cámara. Sustituye a la imagen de la tienda; si no pones ninguna, se usa la del enlace.',
+  'wishForm.imageGallery': 'Galería',
+  'wishForm.imageCamera': 'Cámara',
+  'wishForm.imageRemove': 'Quitar',
+  'wishForm.imagePreparing': 'Preparando…',
+  'wishForm.imageFailed': 'No hemos podido preparar esa imagen. Prueba con otra, o haz una foto nueva.',
+  'wishForm.imageTooLarge': 'Esa foto es demasiado grande para guardarla. Prueba con una más pequeña.',
   'wishForm.url': 'Enlace del producto',
   'wishForm.urlHint': 'Pega el enlace de la tienda e intentamos leer nombre, imagen y precio.',
   'wishForm.fetch': 'Leer enlace',
@@ -354,6 +363,7 @@ export const es: Record<keyof typeof en, string> = {
   'draw.randomize': 'El resultado es aleatorio. Si lo repites, cambia para todos.',
 
   'members.title': 'Miembros',
+  'members.actions': 'Acciones para {name}',
   'members.makeAdmin': 'Hacer admin',
   'members.removeAdmin': 'Quitar admin',
   'members.you': 'tú',

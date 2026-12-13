@@ -5,6 +5,7 @@ import { summarizeRules } from '../lib/rulesSummary';
 import type { RuleLine } from '../lib/rulesSummary';
 import type { GroupSettings } from '../lib/settings';
 import { Sheet } from './Sheet';
+import { Icon } from './Icon';
 
 const TONE_CLASS: Record<RuleLine['tone'], string> = {
   headline: 'rounded-2xl bg-secondary p-3 text-sm font-semibold text-neutral',
@@ -39,13 +40,9 @@ export function RulesButton({ onClick }: { onClick: () => void }) {
       onClick={onClick}
       aria-label={t('rules.open')}
       title={t('rules.open')}
-      className="touch-target grid size-8 shrink-0 place-items-center rounded-full border border-border text-muted hover:border-secondary hover:text-secondary"
+      className="touch-target grid size-9 shrink-0 place-items-center rounded-full border border-border text-muted hover:border-secondary hover:text-secondary"
     >
-      <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4" fill="none" stroke="currentColor" strokeWidth="2">
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 11v5" strokeLinecap="round" />
-        <path d="M12 7.6h.01" strokeLinecap="round" />
-      </svg>
+      <Icon name="info" size={20} />
     </button>
   );
 }

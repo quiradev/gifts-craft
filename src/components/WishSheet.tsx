@@ -1,12 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import { Sheet, inputClass } from './Sheet';
+import { Icon } from './Icon';
 import type { GroupSettings } from '../lib/settings';
 import type { Member } from '../data/groups';
 import { canCreateSurprises, createWish, deleteWish, updateWishDetails, updateWishPrice } from '../data/wishes';
+import { deleteWishImage, saveWishImage } from '../data/wishImages';
 import { fetchMetadata, storeSearchLinks } from '../lib/metadata';
 import { parsePriceToCents, priceEdit } from '../lib/money';
-import { canDeleteWish, normalizePriority } from '../lib/wishes';
+import { ImageError, prepareImage } from '../lib/images';
+import { WISH_IMAGE_REF, canDeleteWish, normalizePriority } from '../lib/wishes';
 import type { ViewerRole, Wish } from '../lib/wishes';
 
 /**
@@ -31,6 +34,7 @@ export function WishSheet({
   settings,
   wish = null,
   role,
+  customImage = null,
   onError,
   onSaved,
   onDeleted,
@@ -44,6 +48,11 @@ export function WishSheet({
   /** The wish being edited. Absent (or null) means "create a new one". */
   wish?: Wish | null;
   role: ViewerRole;
+  /**
+   * The photo already stored under `media/photo` for the wish being edited, if the list has
+   * fetched it. The form shows it, and never overwrites it with the link's `og:image`.
+   */
+  customImage?: string | null;
   onError: (message: string) => void;
   onSaved?: () => void;
   onDeleted?: () => void;
@@ -64,7 +73,26 @@ export function WishSheet({
   const [price, setPrice] = useState(
     wish?.state?.priceCents != null ? (wish.state.priceCents / 100).toFixed(2) : '',
   );
+  /**
+   * Where the picture comes from. `imageUrl` is the link's `og:image` (or the `media` marker once a
+   * photo is stored); `photo` is the data URL of the picture the person picked, `null` until one is
+   * picked or the list delivers the stored one. Picking a photo wins over the link — that is the
+   * owner's rule — and removing it goes back to the link's image when there was one.
+   */
+  // Kept as it is stored, marker included: an edit that does not touch the photo must write the
+  // same value back, or saving the title alone would unlink a picture nobody asked to remove.
   const [imageUrl, setImageUrl] = useState<string | null>(wish?.imageUrl ?? null);
+  const [linkImage, setLinkImage] = useState<string | null>(
+    wish?.imageUrl && wish.imageUrl !== WISH_IMAGE_REF ? wish.imageUrl : null,
+  );
+  const [photo, setPhoto] = useState<string | null>(null);
+  /** A photo picked in this session and not saved yet. */
+  const [picked, setPicked] = useState<string | null>(null);
+  /** The stored photo was removed in this session: the save deletes it. */
+  const [dropped, setDropped] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const galleryInput = useRef<HTMLInputElement>(null);
+  const cameraInput = useRef<HTMLInputElement>(null);
   const [storeName, setStoreName] = useState<string | null>(wish?.storeName ?? null);
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
@@ -84,6 +112,9 @@ export function WishSheet({
   /** Nobody has money on it yet, so deleting one breaks no split and the confirm may say so. */
   const deletionIsQuiet = !wish?.state || wish.state.status === 'available';
   const searchLinks = storeSearchLinks(title);
+  /** What the photo slot shows: the pick, the stored picture, or the link's `og:image`. */
+  const preview =
+    picked ?? (dropped ? linkImage : (photo ?? (imageUrl === WISH_IMAGE_REF ? null : imageUrl)));
   const recipientName =
     recipientUid === viewerUid
       ? t('wishForm.forMyself')
@@ -96,9 +127,23 @@ export function WishSheet({
     setCategory('');
     setPrice('');
     setImageUrl(null);
+    setLinkImage(null);
+    setPhoto(null);
+    setPicked(null);
+    setDropped(false);
     setStoreName(null);
     setNote(null);
   };
+
+  /**
+   * The stored photo arrives from the list as a prop, and it can land after this sheet mounted (the
+   * media document is fetched per wish). Only an untouched picker follows it: once the person has
+   * picked or dropped something, the prop is the old picture and must not undo the edit.
+   */
+  useEffect(() => {
+    if (picked || dropped) return;
+    setPhoto(customImage ?? null);
+  }, [customImage, picked, dropped]);
 
   useEffect(() => {
     if (!open || editing || !canGiftOthers) {
@@ -130,9 +175,43 @@ export function WishSheet({
       return;
     }
     if (!title.trim()) setTitle(result.data.title);
-    setImageUrl(result.data.imageUrl);
+    // The link fills the picture only when nobody chose one: a photo from the phone is a decision,
+    // and reading a link afterwards must not throw it away.
+    if (!picked && !photo && !dropped) {
+      setImageUrl(result.data.imageUrl);
+      setLinkImage(result.data.imageUrl);
+    }
     setStoreName(result.data.storeName);
     setUrl(result.data.url);
+  };
+
+  /**
+   * A file from the gallery or the camera, re-encoded before it is kept anywhere
+   * (`src/lib/images.ts`): the phone's original is 2–8 MB and would neither fit a Firestore
+   * document nor be worth downloading on the other side of the group.
+   */
+  const pickPhoto = async (file: File | undefined) => {
+    if (!file) return;
+    setPreparing(true);
+    setNote(null);
+    try {
+      const dataUrl = await prepareImage(file);
+      setPicked(dataUrl);
+      setPhoto(dataUrl);
+      setDropped(false);
+      setImageUrl(null);
+    } catch (error) {
+      const tooLarge = error instanceof ImageError && error.code === 'too_large';
+      onError(t(tooLarge ? 'wishForm.imageTooLarge' : 'wishForm.imageFailed'));
+    } finally {
+      setPreparing(false);
+    }
+  };
+
+  const dropPhoto = () => {
+    setPicked(null);
+    setDropped(photo !== null || imageUrl === WISH_IMAGE_REF);
+    setPhoto(null);
   };
 
   const save = async () => {
@@ -140,6 +219,14 @@ export function WishSheet({
       onError(t('wishForm.titleRequired'));
       return;
     }
+    /**
+     * What `imageUrl` will hold after this save: the marker while a photo is in play, the link's
+     * image when the photo was removed, and the field as it was otherwise. The picture itself is
+     * written on its own document right after the face — never before it, because the media rule
+     * reads the parent wish and would deny a document it cannot see.
+     */
+    const nextImageUrl = picked ? WISH_IMAGE_REF : dropped ? (linkImage ?? null) : imageUrl;
+    const recipient = surprisesAllowed === false ? viewerUid : recipientUid;
     setBusy(true);
     try {
       if (wish) {
@@ -150,26 +237,31 @@ export function WishSheet({
           description: description.trim() || null,
           category: category.trim() || null,
           url: url.trim() || null,
-          imageUrl,
+          imageUrl: nextImageUrl,
           storeName,
           priority: normalizePriority(priority),
         });
+        if (picked) await saveWishImage(groupId, wish, picked);
+        else if (dropped) await deleteWishImage(groupId, wish);
         const edit = priceEdit({ typed: price, visible: wish.state !== null });
         if (edit.write) await updateWishPrice({ groupId, wish, priceCents: edit.cents });
       } else {
-        await createWish(groupId, {
+        const wishId = await createWish(groupId, {
           title,
           description: description.trim() || null,
           category: category.trim() || null,
           url: url.trim() || null,
-          imageUrl,
+          imageUrl: nextImageUrl,
           storeName,
           priceCents: parsePriceToCents(price),
           priority: normalizePriority(priority),
           // With the selector withdrawn there is nothing to choose: the item is for the viewer.
-          recipientUid: surprisesAllowed === false ? viewerUid : recipientUid,
+          recipientUid: recipient,
           createdByUid: viewerUid,
         });
+        if (picked) {
+          await saveWishImage(groupId, { id: wishId, recipientUid: recipient, createdByUid: viewerUid }, picked);
+        }
         // The create sheet stays mounted, so it clears itself for the next wish.
         reset();
       }
@@ -304,6 +396,86 @@ export function WishSheet({
             </div>
             <span className="mt-1 block text-xs font-normal text-muted">{t('wishForm.urlHint')}</span>
           </label>
+
+          {/* The picture: the link supplies one when it can, and the phone overrides it. Two
+              inputs, not one with a toggle — `capture` is what opens the camera directly on a
+              phone, and a file picker without it is the gallery. */}
+          <div>
+            <p className="text-sm font-semibold">{t('wishForm.image')}</p>
+            <div className="mt-2 flex items-start gap-3">
+              <span className="grid size-20 shrink-0 place-items-center overflow-hidden rounded-xl bg-primary-soft">
+                {preview ? (
+                  <img src={preview} alt="" className="size-full object-cover" />
+                ) : (
+                  <Icon name="image" size={26} className="text-muted" />
+                )}
+              </span>
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={preparing}
+                    onClick={() => galleryInput.current?.click()}
+                    className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-border px-3 text-sm font-semibold text-secondary hover:border-secondary disabled:opacity-50"
+                  >
+                    <Icon name="photo_library" size={18} />
+                    {t('wishForm.imageGallery')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={preparing}
+                    onClick={() => cameraInput.current?.click()}
+                    className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-border px-3 text-sm font-semibold text-secondary hover:border-secondary disabled:opacity-50"
+                  >
+                    <Icon name="photo_camera" size={18} />
+                    {t('wishForm.imageCamera')}
+                  </button>
+                  {preview ? (
+                    <button
+                      type="button"
+                      disabled={preparing}
+                      onClick={dropPhoto}
+                      className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-danger/40 px-3 text-sm font-semibold text-danger hover:border-danger disabled:opacity-50"
+                    >
+                      <Icon name="delete" size={18} />
+                      {t('wishForm.imageRemove')}
+                    </button>
+                  ) : null}
+                </div>
+                <p className="text-xs text-muted">
+                  {preparing ? t('wishForm.imagePreparing') : t('wishForm.imageHint')}
+                </p>
+              </div>
+            </div>
+            {/* `sr-only`, not `hidden`: a display:none input is skipped by some Android WebViews
+                when the click is synthetic, and this costs nothing. */}
+            <input
+              ref={galleryInput}
+              type="file"
+              accept="image/*"
+              aria-label={t('wishForm.imageGallery')}
+              className="sr-only"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                // Cleared so choosing the same file twice fires again.
+                event.target.value = '';
+                void pickPhoto(file);
+              }}
+            />
+            <input
+              ref={cameraInput}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              aria-label={t('wishForm.imageCamera')}
+              className="sr-only"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                void pickPhoto(file);
+              }}
+            />
+          </div>
 
           {note ? <p className="rounded-xl bg-primary-soft px-3 py-2 text-xs text-warning">{note}</p> : null}
 

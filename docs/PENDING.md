@@ -4,18 +4,20 @@ Este fichero existe para que no haya que recordar nada de memoria: **lo que est�
 no está aplicado**, en orden, con los comandos listos para pegar. Se tacha al hacerlo y se borra
 cuando esté todo.
 
-Última actualización: **2026-12-13, 21:10 UTC**.
+Última actualización: **2026-12-13, 22:20 UTC**.
 
 ## Estado de un vistazo
 
 | Qué | Estado |
 |---|---|
-| Reglas de Firestore | **Publicadas** el 2026-12-13 a las 21:35Z (release `ea2ca412…`, sha256 `ce4e71cf…`), iguales al `firestore.rules` del commit. Incluyen la prioridad 1–5 (T60) además de lo de T57, T37 y T12. |
-| `npm run verify:rules` | **138/138 en verde** en la pasada del despliegue de T60. Limpieza 14/14 documentos. |
-| Bundle (sitio) | **Parcial**: lo que sirve Pages es la build de `T57` (`987fba2`, 21:06Z). `main` va **3 commits por delante** (documentación, T58 y T60): el arreglo del aviso y el selector de prioridad **no están publicados**. |
+| Reglas de Firestore | **Hay cambios sin publicar.** Lo desplegado es del 2026-12-13 a las 21:35Z (release `ea2ca412…`, sha256 `ce4e71cf…`), con la prioridad 1–5 (T60) además de T57, T37 y T12. El fichero del árbol añade las **ramas `media`** de T64 (la foto del deseo) y **no están desplegadas**: hasta publicarlas, guardar una foto falla con «faltan las reglas nuevas de Firestore». |
+| `npm run verify:rules` | **138/138 en verde** en la pasada del despliegue de T60. El árbol tiene ahora **149 casos** (los 11 de T64), que hay que correr **después** de desplegar. Limpieza 14/14 documentos. |
+| Bundle (sitio) | **Parcial**: lo que sirve Pages es la build de `T57` (`987fba2`, 21:06Z). `main` va por delante con documentación, T58, T60 y ahora T63+T64: el arreglo del aviso, el selector de prioridad, los iconos y la foto del deseo **no están publicados**. |
 | Documentación | Queda **un commit local** (`docs(pending,tasks)`) con este fichero y el registro del task; el código y las reglas que describe ya están en `origin/main`. |
 | Aviso de versión (T58) | **Arreglado en local, sin publicar**: el registro del service worker no fijaba `updateViaCache` y Pages sirve `sw.js` con `max-age=600`, así que la comprobación se resolvía desde la caché y la pulsación recargaba la misma build. Falta confirmarlo en tu dispositivo con un despliegue real. |
 | Prioridad 1–5 (T60) | **Reglas publicadas**; el selector y la escala de la tarjeta van en el bundle, que aún no está subido. |
+| Iconos y cabecera (T63) | **En `main`, sin publicar**: Material Icons autohospedado, la cabecera del grupo con el nombre a varias líneas y los controles como iconos, y el menú flotante `⋮` en la lista de miembros en móvil. Probado en navegador a 390 px y 1280 px. |
+| Foto del deseo (T64) | **Reglas escritas, sin desplegar**; el bundle tampoco está publicado. Galería o cámara, la imagen se reduce en el móvil antes de subirla (una foto de 3024×2016 se queda en 34 635 caracteres). |
 | Lo que viene | Lista negra (T59), página de miembro (T61) e ideas «solo yo» (T62): especificados en `docs/MEMBER-PAGE-AND-PREFERENCES.md`, sin construir. |
 | Paseo de dos cuentas | **No hecho** por el agente (requiere tu navegador y dos sesiones). Es el único hueco que queda en la interfaz. |
 
@@ -138,6 +140,8 @@ sigue haciendo falta pulsar más, es un fallo real: mándame el `?v=` que quede 
 | **Paseo de dos cuentas** (creador + admin + salida + relevo, y una reserva que se pasa del freno) | Necesita dos sesiones de navegador con cuentas reales; el agente no las tiene. `verify:rules` prueba las puertas del servidor, no la interfaz. |
 | **Total por pagador** aplicado por el servidor | Imposible en reglas (agregado). Lo aplica el cliente; un cliente manipulado puede saltárselo. Documentado en `RULES-ENGINE.md §6.4` y `DATA-MODEL.md §5`. |
 | **PWA / aviso de versión** | Se comprueba en el dispositivo del dueño, con dos builds. |
+| **La cámara del móvil** (T64) | El campo `capture="environment"` abre la cámara en iOS/Android, pero eso solo se ve en un teléfono de verdad: en el banco de pruebas se eligió una foto con el selector de ficheros (y se comprobó la reducción). |
+| **Los iconos en un iPhone** | El `woff2` se sirve desde el propio sitio y va precacheado, pero el aspecto final (tamaños, el «⋮») conviene mirarlo en el móvil del dueño. |
 
 ## Cómo saber que está todo bien (en la app)
 
@@ -149,6 +153,27 @@ sigue haciendo falta pulsar más, es un fallo real: mándame el `?v=` que quede 
    el freno a 12 € y debe avisar en rojo de que 3 regalos de 5 € no caben en 12 €.
 4. **Aviso de versión**: tras un despliegue, **un solo** toque en «Actualizar» deja la build nueva y
    el aviso no vuelve. Si hay que tocar dos veces, es un fallo real (ver §6).
+
+## 8. Lo que trae el despliegue siguiente (T63 + T64)
+
+Dos despliegues, en este orden, y el de reglas primero:
+
+```bash
+GOOGLE_APPLICATION_CREDENTIALS=~/.config/giftscraft/deploy-key.json \
+  firebase deploy --only firestore:rules --non-interactive
+npm run verify:rules      # 149/149; los 11 nuevos son los de la foto
+npm run deploy            # git push + firebase deploy --only hosting
+```
+
+Qué mirar en el móvil, en dos minutos:
+
+1. **Cabecera del grupo**: el nombre largo se ve **entero**, en varias líneas, y los tres iconos
+   (⚙, ⓘ, compartir) están arriba a la derecha, junto a «Tus grupos».
+2. **Miembros**: cada fila acaba en un `⋮`; al tocarlo salen «Hacer admin» / «Quitar del grupo» con
+   sus iconos, en una ventana flotante que se cierra con Escape o tocando fuera.
+3. **Foto de un deseo**: abre un deseo propio, toca «Cámara» o «Galería», guarda y vuelve a entrar:
+   la miniatura de la tarjeta tiene que ser la foto. «Quitar» devuelve la imagen del enlace.
+4. Si al guardar la foto sale «faltan las reglas nuevas de Firestore», es que el paso 1 no se hizo.
 
 ## Lo que NO hay que hacer
 

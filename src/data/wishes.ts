@@ -11,6 +11,7 @@ import {
 import type { Firestore } from 'firebase/firestore';
 import { db } from '../firebase';
 import { isSurpriseWish, nextAlias, normalizePriority, wishDocPath } from '../lib/wishes';
+import { wishImagePath } from './wishImages';
 import type { Buyer, Wish, WishPrivate, WishPublic } from '../lib/wishes';
 import { AppError } from './groups';
 
@@ -444,9 +445,12 @@ export async function updateWishPrice(input: {
 export async function deleteWish(groupId: string, wish: WishRef): Promise<void> {
   const firestore = requireDb();
   // One batch, so a failure cannot leave half a wish behind: the old code ignored a failed
-  // delete of the buyer space and went on to remove the face, orphaning the former.
+  // delete of the buyer space and went on to remove the face, orphaning the former. The photo
+  // goes in the same batch: Firestore does not cascade a subcollection, so leaving it out would
+  // keep a few hundred kilobytes nobody can reach.
   const batch = writeBatch(firestore);
   batch.delete(stateRef(firestore, groupId, wish));
+  batch.delete(doc(firestore, wishImagePath(groupId, wish)));
   batch.delete(faceRef(firestore, groupId, wish));
   await batch.commit();
 }

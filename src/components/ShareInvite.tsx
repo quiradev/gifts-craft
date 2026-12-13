@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../i18n';
 import { inviteLink } from '../lib/invite';
+import { IconButton } from './Icon';
 
 type Status = 'idle' | 'copied' | 'failed';
 
@@ -77,14 +78,15 @@ export function ShareInvite({
   };
 
   if (compact) {
+    // Icon-only: on a phone the header holds three controls in one row (settings, rules, share)
+    // and a word for each would push the group name off the screen. The label stays as the
+    // accessible name, and the tick confirms the copy without a line of text.
     return (
-      <button
-        type="button"
+      <IconButton
+        name={status === 'copied' ? 'check' : 'share'}
+        label={t(status === 'copied' ? 'invite.copied' : 'invite.share')}
         onClick={() => void share()}
-        className="touch-target shrink-0 rounded-xl border border-border px-3 text-sm font-semibold text-secondary hover:border-secondary"
-      >
-        {status === 'copied' ? t('invite.copied') : t('invite.share')}
-      </button>
+      />
     );
   }
 

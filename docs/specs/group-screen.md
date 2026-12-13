@@ -32,6 +32,10 @@ WishDetailSheet,GroupRules,RevealOverlay,WishSheet,ShareInvite,Shell,ProfilePane
   `tab.members`, `tab.settings` (the last one only for the gear's `aria-label` and `title`).
 - The tab bar is a horizontal scroller (`overflow-x-auto`) that never wraps: at 320px three tabs
   scroll rather than shrink below their `touch-target` height.
+- **Widths on a desktop.** `Shell` gives every screen `max-w-[1120px]`. The three tabs that are a
+  column of controls — draw, members, rules — are `mx-auto w-full max-w-2xl` (`max-w-3xl` for the
+  member list), so they sit centred instead of hugging the left edge of a wide window, and the wish
+  board uses `sm:grid-cols-2 lg:grid-cols-3` inside `max-w-5xl` (T63).
 
 ## 2. Anatomy, top to bottom
 
@@ -45,17 +49,30 @@ WishDetailSheet,GroupRules,RevealOverlay,WishSheet,ShareInvite,Shell,ProfilePane
    `bg-primary-soft`, `text-warning`, `state.offline`, `role="status"`.
 3. **Main** — `max-w-[1120px]`, `px-4 py-6` on phones, `sm:px-6 sm:py-10` from 640px.
 
-### 2.2 The group header (`GroupView.tsx`)
+### 2.2 The group header (`GroupHeader.tsx`, mounted by `GroupView.tsx`)
 
-1. Back link `← home.title` in `text-sm text-muted`.
-2. A row that wraps: **⚙** (a link to `#/g/<gid>/settings`, `aria-label` and `title` =
-   `tab.settings`, `aria-current` when active) · **rules button** (`RulesButton` → `rules.open`,
-   opens the same dialog the first visit shows) · **h1 group name** (`font-display truncate
-   text-2xl font-bold`).
-3. On the right: `settings.invite` label + the code in `numeric` with `tracking-[0.2em]`, and
-   `ShareInvite` (compact).
+Two rows, and the phone layout is the reason there are two (T63). The old one put the gear, the ⓘ and
+a "Share link" **word** in the same row as the name, so at 390px a long group name was cut to an
+ellipsis — the one piece of text on the screen that has to be readable in full.
 
-Nothing in the header is a primary button: the screen's one primary lives in the tab.
+1. **The way back and the controls.** `← home.title` (an `arrow_back` icon plus the words, in
+   `text-sm text-muted`) on the left; on the right a row of three 36px circles, each one icon with
+   its `aria-label`/`title`:
+   - the gear — a link to `#/g/<gid>/settings`, `tab.settings`, `aria-current` while that route is
+     the one you are on;
+   - the ⓘ (`RulesButton` → `rules.open`), which opens the same dialog the first visit shows;
+   - share (`ShareInvite compact` → `invite.share`, and `invite.copied` with a tick while the
+     confirmation lasts).
+2. **The name and the code.** `h1` in `font-display`, `text-2xl font-bold`, **no `truncate` and no
+   `line-clamp`**: it wraps into as many lines as it needs (`wrap-break-word`). Beside it (below it
+   on a phone, at the right end of the same line from `sm`) the `settings.invite` label and the code
+   in `numeric` with `tracking-[0.2em]`, on a `bg-surface` chip.
+
+Every icon comes from `src/components/Icon.tsx` (Google's Material Icons, self-hosted from
+`@fontsource/material-icons`; `font-display: block`, so a glyph never flashes as the word it is
+named after). Adding one means adding its name to `ICONS` first — the list is closed, so a typo is a
+compile error instead of an invisible button. Nothing in the header is a primary button: the
+screen's one primary lives in the tab.
 
 ### 2.3 The notices band
 
@@ -88,7 +105,9 @@ so the only honest thing a tap can do is show the whole item. It holds no links 
 (an `<a>` inside a `<button>` is invalid): the store link is one tap away in the sheet.
 
 1. **Thumbnail** 80×80, `rounded-xl`, `bg-primary-soft`; the image `loading="lazy"`, or the first
-   two letters of the store or title when there is no image.
+   two letters of the store or title when there is no image. The URL comes from `imageSrc`, resolved
+   by the list (`wishImageSrc`): a photo picked on a phone is a data URL fetched per wish from
+   `media/photo`, and `imageUrl == 'media'` is a pointer, never a URL to paint (§2.4a).
 2. **Title** — `line-clamp-2 text-sm font-semibold`, `wishes.noTitle` when empty.
 3. **Status badge** — top right, `rounded-full px-2 py-0.5 text-[11px] uppercase tracking-wide`,
    one of `wishes.status.available` (`bg-neutral text-muted`), `.reserved` (`bg-tertiary
@@ -97,7 +116,7 @@ so the only honest thing a tap can do is show the whole item. It holds no links 
 5. **Price and store** — one line, `text-xs text-muted`; the price in `numeric` (or `wishes.noPrice`
    once the buyer space has loaded), the store as plain text (see above: no link inside the button).
 6. **Buyers** — `wishes.you` / the member's name / the alias, joined with `·`.
-7. **Edit pencil** — `✎`, in a small row under the card, `size-8`, `aria-label` from
+7. **Edit pencil** — the `edit` icon, in a small row under the card, `size-9`, `aria-label` from
    `wishes.editLabel`. It shows exactly when `canEditWish(wish, viewerUid)` agrees with the
    deployed rule: the recipient of the list, or whoever wrote the item — **not an admin**, which
    is why the helper takes no role (T49). It is **not** gated on `state`, so it is also on the
@@ -121,6 +140,27 @@ the list owner, or an admin — not the author of a surprise.
 | `wish.state === null` | the buyer space has not been watched yet (the listener opens when the card approaches within 200px) | no badge, no price placeholder until it arrives; the card still opens |
 | `status === 'unknown'` | loaded, and the state says nothing | no badge; the card is still openable |
 
+#### 2.4a The photo of a wish (`src/lib/images.ts`, `src/data/wishImages.ts`)
+
+A wish's picture is either the link's `og:image` or a file the person picked — never both, and the
+picked one wins (owner's decision, 2026-12-13; T64). There is no Cloud Storage in this project (the
+bucket does not exist and enabling it needs a paid plan), so the file is stored as a data URL in
+**its own document**, `…/media/photo` under the wish, and `imageUrl` holds the marker `media`:
+
+| Where | What |
+|---|---|
+| `imageUrl` | `null`, an absolute URL from the link, or the marker `media` |
+| `…/media/photo` | `{ dataUrl, updatedAt }` — the JPEG the client re-encoded, at most 600 000 characters |
+| `WishSheet` | gallery input (`accept="image/*"`) + camera input (`capture="environment"`) + remove, and a hint while `imagePreparing` |
+| `WishCard` / `WishDetailSheet` | paint `imageSrc`; the marker is never painted as a URL |
+
+Why a document of its own: every writable field of the wish is in the rules' whitelist and every
+list snapshot carries the whole document, so a few hundred kilobytes there would be re-downloaded by
+the whole group at every change to the item. The list reads the photo once, only for the wishes that
+have one (`GroupView` effect over `visibleWishes`), and `deleteWish` takes the photo with the wish in
+one batch. Re-encoding also strips EXIF, so the GPS of somebody's house does not travel with the
+picture.
+
 ### 2.5 Draw tab (`DrawTab.tsx`)
 
 1. `draw.title` + `draw.hint`.
@@ -140,14 +180,22 @@ the list owner, or an admin — not the author of a surprise.
 1. `members.title` + `members.rolesHint`.
 2. A list of rows, each `rounded-2xl border border-border bg-surface p-3`: 36px avatar (or the
    initial on `bg-primary-soft`), name (plus ` (members.you)`), a role badge
-   (`group.role.owner|admin|member`), and for the owner two controls — `members.makeAdmin` /
-   `members.removeAdmin`, and `members.remove` for anyone who is not the owner and not the viewer.
+   (`group.role.owner|admin|member`), and then the two controls — `members.makeAdmin` /
+   `members.removeAdmin`, and `members.remove` for anyone who is not the owner and not the viewer —
+   in **two shapes**: from `sm` up they are the text buttons of always; on a narrower screen they
+   collapse into one `⋮` (`size-9`) whose `aria-label` is `members.actions`, and the two actions open
+   as a floating menu (`Menu.tsx`, portalled to `document.body` so the card's rounded box and the
+   tab bar's scroller cannot clip it). The menu is `role="menu"` with `role="menuitem"` rows of 44px,
+   it flips above the button when there is no room below, and Escape, Tab, a click outside or a
+   scroll closes it and hands the focus back to the `⋮`. Same handlers either way: the phone names
+   them one tap later.
 3. Removing expands in place: `members.removeConfirm`, then `members.removeYes` (danger, disabled
    while working, `members.removing` while it runs) and `members.removeNo`.
-4. **Leaving** panel: `members.leave`, the hint `members.leaveHint` — or `members.ownerCannotLeave`
-   for the owner, who has no button here at all (their way out is deleting the group).
-   Confirming shows `members.leaveConfirm` and, when the viewer is the last admin,
-   `members.leaveSuccessor` naming who inherits.
+4. **Leaving** panel: `members.leave`, with `members.leaveHint` — or `members.leaveAlone` when
+   leaving would leave the group with nobody in charge (the creator, alone in it), which is the only
+   case where no button is offered. Confirming shows `members.leaveConfirm`, `members.leaveSuccessor`
+   when the viewer is the last admin (naming who inherits) and `members.leaveDrawReset` when a draw
+   already exists. Frozen, and that one case, are the only two without the button.
 
 ### 2.7 Settings tab (`SettingsTab.tsx`)
 
@@ -265,7 +313,7 @@ All from `DESIGN.md` → `src/styles/theme.css`; nothing below introduces a valu
 Rules the screen obeys, from `DESIGN.md §Components`: a single `primary` fill per visible view; the
 status badges are mutually exclusive; no colour is used to mean state without a label.
 
-## 5. The copy, exactly (171 keys)
+## 5. The copy, exactly (181 keys)
 
 Extracted from `src/i18n/en.ts` and `src/i18n/es.ts`. Both are typed against `en`
 (`TranslationKey = keyof typeof en`), so a key that exists in one and not the other does not
@@ -310,6 +358,7 @@ compile; placeholders are `{name}`-style and are interpolated by the provider.
 | `draw.run` | Run the draw | Hacer el sorteo |
 | `draw.fullTable` | Full table (admins only) | Tabla completa (solo admins) |
 | `members.title` | Members | Miembros |
+| `members.actions` | Actions for {name} | Acciones para {name} |
 | `members.rolesHint` | The owner can promote people to admin. Admins edit rules, members and the draw. | El creador puede nombrar admins. Los admins editan reglas, miembros y sorteo. |
 | `members.you` | you | tú |
 | `group.role.owner` | Owner | Creador |
@@ -323,7 +372,8 @@ compile; placeholders are `{name}`-style and are interpolated by the provider.
 | `members.removeYes` | Remove | Quitar |
 | `members.removeNo` | Cancel | Cancelar |
 | `members.leave` | Leave the group | Salir del grupo |
-| `members.ownerCannotLeave` | The creator cannot leave: the group would be left with nobody in charge. To end it, delete the group from the rules tab. | El creador no puede salir: el grupo se quedaría sin nadie al mando. Para terminarlo, borra el grupo desde la pestaña de reglas. |
+| `members.leaveAlone` | Nobody else is left: leaving would leave the group with nobody in charge. To end it, delete the group from the rules tab. | No queda nadie más: al salir, el grupo se quedaría sin nadie al mando. Para terminarlo, borra el grupo desde la pestaña de reglas. |
+| `members.leaveDrawReset` | The draw is invalidated when somebody leaves: it will have to be redone. | El sorteo queda invalidado al salir alguien: habrá que repetirlo. |
 | `members.leaveHint` | You stop seeing its wish lists. You can come back whenever with the invite code. | Dejarás de ver sus listas de deseos. Podrás volver cuando quieras con el código de invitación. |
 | `members.leaveConfirm` | Leave {name}? You will stop seeing this group and its wish lists. | ¿Salir de {name}? Dejarás de ver este grupo y sus listas de deseos. |
 | `members.leaveSuccessor` | {name} takes over as admin when you leave. | {name} pasa a ser admin al salirte. |
@@ -415,6 +465,14 @@ compile; placeholders are `{name}`-style and are interpolated by the provider.
 | `wishForm.fetch` | Read link | Leer enlace |
 | `wishForm.urlHint` | Paste a store link and we try to read the name, image and price. | Pega el enlace de la tienda e intentamos leer nombre, imagen y precio. |
 | `wishForm.itemTitle` | What is it | Qué es |
+| `wishForm.image` | Photo | Foto |
+| `wishForm.imageHint` | Pick one from the gallery or take it with the camera. It replaces the store's image; without one, the link's image is used. | Elige una de la galería o hazla con la cámara. Sustituye a la imagen de la tienda; si no pones ninguna, se usa la del enlace. |
+| `wishForm.imageGallery` | Gallery | Galería |
+| `wishForm.imageCamera` | Camera | Cámara |
+| `wishForm.imageRemove` | Remove | Quitar |
+| `wishForm.imagePreparing` | Preparing… | Preparando… |
+| `wishForm.imageFailed` | That image could not be prepared. Try another one, or take a new photo. | No hemos podido preparar esa imagen. Prueba con otra, o haz una foto nueva. |
+| `wishForm.imageTooLarge` | That photo is too big to store. Try a smaller one. | Esa foto es demasiado grande para guardarla. Prueba con una más pequeña. |
 | `wishForm.category` | Category | Categoría |
 | `wishForm.price` | Price (€) | Precio (€) |
 | `wishForm.description` | Notes | Notas |

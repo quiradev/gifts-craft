@@ -121,6 +121,13 @@ service cloud.firestore {
       return value == null || (value is int && value >= 1 && value <= 5);
     }
 
+    // The blacklist on a member's own record. A per-entry check needs a loop rules do not have,
+    // so the server pins what it can — a list, at most 20 entries, under 800 characters in total —
+    // and the client keeps each entry at 40; the worst case of abusing this is one's own record.
+    function validAvoid(value) {
+      return value is list && value.size() <= 20 && value.join('').size() <= 800;
+    }
+
     // The one budget clause Firestore can actually decide: the price of a single wish against a
     // ceiling that is per gift (or per recipient pot). A per-giver total is an aggregate over the
     // collection and rules cannot add documents up, so that half stays a client transaction
@@ -385,6 +392,15 @@ service cloud.firestore {
         && request.resource.data.photoURL is string
         && request.resource.data.photoURL.size() <= 500;
 
+      // What this person does not want to be given. It lives on their own record because every
+      // member already reads that record — that is exactly the audience — and only its owner
+      // writes it. An admin does not: their power is the group's rules and its members, not
+      // anybody's list.
+      allow update: if signedIn()
+        && uid() == memberUid
+        && changedKeys().hasOnly(['avoid'])
+        && validAvoid(request.resource.data.avoid);
+
       // Only whoever governs promotes or demotes, and only between admin and member (the handover
       // below is the one exception, and only on the way out). The target has to be a member *today*:
       // promoting the record of somebody who already left would hand authority to an absent person.
@@ -633,6 +649,30 @@ service cloud.firestore {
         allow delete: if isMember(gid)
           && (uid() == wishRecipient(gid, wishId) || isAdmin(gid));
       }
+
+      // The photo somebody picked from their phone, as its own document: `imageUrl` holds the
+      // marker `media` and the picture itself lives here. A few hundred kilobytes of base64 inside
+      // the wish document would ride every snapshot of the list; this is one read per card that
+      // has one, and it is what lets the picture be a phone photo without a Storage bucket.
+      //
+      // Readable by the whole group (a wish is), written by the same pair that may edit the item —
+      // its recipient or its author, not an admin (T49) — and pinned in shape and size: JPEG, PNG
+      // or WebP base64, at most 600 000 characters, four known fields.
+      match /media/{mediaId} {
+        allow read: if isMember(gid);
+
+        allow create, update: if isMember(gid)
+          && mediaId == 'photo'
+          && (uid() == get(wishRef(gid, wishId)).data.recipientUid
+            || uid() == get(wishRef(gid, wishId)).data.createdByUid)
+          && request.resource.data.keys().hasOnly(['dataUrl', 'width', 'height', 'updatedAt'])
+          && request.resource.data.dataUrl is string
+          && request.resource.data.dataUrl.size() <= 600000
+          && request.resource.data.dataUrl.matches('data:image/(jpeg|png|webp);base64,.+');
+
+        allow delete: if isMember(gid)
+          && (uid() == wishRecipient(gid, wishId) || isAdmin(gid));
+      }
     }
 
     // ── surprises ──────────────────────────────────────────────────────────────
@@ -822,6 +862,26 @@ service cloud.firestore {
         // it admin-only left an unreadable orphan behind every wish its owner deleted.
         // The author takes their own surprise back, or an admin moderates: the pair in the
         // face's delete rule, read from the face so it is the same answer for both documents.
+        allow delete: if isMember(gid)
+          && uid() != rid
+          && (uid() == get(surpriseRef(gid, rid, wishId)).data.createdByUid || isAdmin(gid));
+      }
+
+      // The photo of a surprise (`imageUrl == 'media'`), on the same terms as a normal wish's —
+      // except that the person it is for is kept out of it too: words on the face and the picture
+      // beside it must not disagree about who may see the gift.
+      match /media/{mediaId} {
+        allow read: if isMember(gid) && uid() != rid;
+
+        allow create, update: if isMember(gid)
+          && uid() != rid
+          && mediaId == 'photo'
+          && uid() == get(surpriseRef(gid, rid, wishId)).data.createdByUid
+          && request.resource.data.keys().hasOnly(['dataUrl', 'width', 'height', 'updatedAt'])
+          && request.resource.data.dataUrl is string
+          && request.resource.data.dataUrl.size() <= 600000
+          && request.resource.data.dataUrl.matches('data:image/(jpeg|png|webp);base64,.+');
+
         allow delete: if isMember(gid)
           && uid() != rid
           && (uid() == get(surpriseRef(gid, rid, wishId)).data.createdByUid || isAdmin(gid));

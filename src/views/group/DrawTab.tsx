@@ -88,7 +88,7 @@ export function DrawTab({
   };
 
   return (
-    <div className="max-w-2xl space-y-5">
+    <div className="mx-auto w-full max-w-2xl space-y-5">
       <h2 className="font-display text-xl font-bold">{t('draw.title')}</h2>
       <p className="text-sm text-muted">{t('draw.hint')}</p>
 

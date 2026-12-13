@@ -897,6 +897,72 @@ async function main() {
       updatedAt: serverTimestamp(),
     }), { allow: false });
 
+  // ── the photo a person picked off their phone ────────────────────────────────────────
+  // `imageUrl == 'media'` is a pointer to this document, not a URL, and the document is a data
+  // URL because this project has no Storage bucket. Shape and ceiling are pinned server-side: the
+  // client re-encodes before it writes, so the rule is what refuses a full-size phone photo from a
+  // hand-crafted request.
+  const jpeg = 'data:image/jpeg;base64,Z2lmdHNjcmFmdC1waG90bw==';
+  const photoDoc = (wishId) => doc(db, 'groups', groupRef.id, 'wishes', wishId, 'media', 'photo');
+  const photoPayload = (dataUrl) => ({ dataUrl, updatedAt: serverTimestamp() });
+
+  await signInAs(owner);
+  await check('the list owner CAN store a photo for their wish', () =>
+    setDoc(photoDoc(wishRef.id), photoPayload(jpeg)), { allow: true });
+
+  await check('a photo that is not an image data URL is refused', () =>
+    setDoc(photoDoc(wishRef.id), photoPayload('data:text/html;base64,PHNjcmlwdD4=')), { allow: false });
+
+  await check('a photo over the size ceiling is refused', () =>
+    setDoc(photoDoc(wishRef.id), photoPayload(`data:image/jpeg;base64,${'A'.repeat(600001)}`)),
+    { allow: false });
+
+  await check('a photo with extra fields is refused', () =>
+    setDoc(photoDoc(wishRef.id), { ...photoPayload(jpeg), owner: owner.uid }), { allow: false });
+
+  await signInAs(member);
+  await check('any member CAN read the photo of a wish', () => getDoc(photoDoc(wishRef.id)), { allow: true });
+  await check('a member CANNOT put a photo in somebody else list', () =>
+    setDoc(photoDoc(wishRef.id), photoPayload(jpeg)), { allow: false });
+
+  // A surprise's photo follows the surprise, not the group: the person it is for must not see it.
+  await signInAs(owner);
+  const photoSurprise = doc(
+    collection(db, 'groups', groupRef.id, 'recipientWishes', member.uid, 'surprises'),
+  );
+  await setDoc(photoSurprise, {
+    recipientUid: member.uid,
+    createdByUid: owner.uid,
+    audience: 'group',
+    title: 'Sorpresa con foto',
+    description: null,
+    category: null,
+    url: null,
+    imageUrl: 'media',
+    storeName: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  await check('its author CAN store a photo on a surprise', () =>
+    setDoc(doc(db, `${photoSurprise.path}/media/photo`), photoPayload(jpeg)), { allow: true });
+
+  await signInAs(member);
+  await check('the person a surprise is for CANNOT read its photo', () =>
+    getDoc(doc(db, `${photoSurprise.path}/media/photo`)), { allow: false });
+
+  await signInAs(other);
+  await check('a co-member CANNOT write a photo on somebody else surprise', () =>
+    setDoc(doc(db, `${photoSurprise.path}/media/photo`), photoPayload(jpeg)), { allow: false });
+
+  await signInAs(owner);
+  await check('its author CAN take the surprise photo away', () =>
+    deleteDoc(doc(db, `${photoSurprise.path}/media/photo`)), { allow: true });
+  await deleteDoc(photoSurprise);
+
+  await signInAs(owner);
+  await check('the list owner CAN remove their wish photo', () =>
+    deleteDoc(photoDoc(wishRef.id)), { allow: true });
+
   // ── B4: the state machine and the money ───────────────────────────────────────────────
   // The wish above is `reserved` by the member. A purchase is confirmed by a buyer, and after
   // that the reservation is not something the group gets to empty.
