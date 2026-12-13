@@ -96,16 +96,18 @@ const { deleteGroupCascade } = await import('./groupAdmin');
 describe('deleteGroupCascade', () => {
   beforeEach(() => harness.reset());
 
-  it('deletes the children, the invite and then the group', async () => {
+  it('deletes the children, the invite and then the group, leaving the creator record', async () => {
     await deleteGroupCascade('g1', 'owner');
 
+    // La ficha del creador **no** se borra ni en el derribo: ningún admin puede quitarla a mano, y
+    // ese guardia vale más que un documento huérfano bajo un grupo que ya no existe (T37).
     expect(harness.batches.flat()).toEqual([
       'groups/g1/wishes/w1/private/state',
       'groups/g1/wishes/w1',
-      'groups/g1/members/owner',
       'invites/ABC123',
     ]);
     expect(harness.store.has('groups/g1')).toBe(false);
+    expect(harness.store.has('groups/g1/members/owner')).toBe(true);
     expect(harness.store.has('users/owner')).toBe(true);
   });
 

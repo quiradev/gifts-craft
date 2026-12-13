@@ -42,7 +42,10 @@ service cloud.firestore {
     }
 
     function isMemberUid(gid, memberUid) {
-      return exists(memberRef(gid, memberUid));
+      // Membership *today*, not the record: a membership document now survives the member leaving
+      // (it is how the record stays readable after the fact), so "the document exists" is no longer
+      // the question.
+      return exists(memberRef(gid, memberUid)) && groupData(gid).memberUids.hasAll([memberUid]);
     }
 
     function groupData(gid) {
@@ -77,12 +80,27 @@ service cloud.firestore {
     }
 
     function isOwner(gid) {
-      return signedIn() && exists(groupRef(gid)) && groupData(gid).ownerUid == uid();
+      // The creator counts as such only *while inside*: the field is the historical founder, so a
+      // creator who left is a stranger to this group — no read, no governance, no deletion.
+      return signedIn()
+        && exists(groupRef(gid))
+        && groupData(gid).ownerUid == uid()
+        && uid() in groupData(gid).memberUids;
+    }
+
+    function ownerIsMember(gid) {
+      return groupData(gid).memberUids.hasAll([groupData(gid).ownerUid]);
     }
 
     function isAdmin(gid) {
       return isOwner(gid)
         || (isMember(gid) && get(memberRef(gid, uid())).data.role == 'admin');
+    }
+
+    // Who holds authority. With the creator gone the seat is empty, so it falls to the admins:
+    // without this a group whose creator left could never be renamed, closed or given a new admin.
+    function governs(gid) {
+      return isOwner(gid) || (isAdmin(gid) && !ownerIsMember(gid));
     }
 
     function changedKeys() {
@@ -146,7 +164,8 @@ service cloud.firestore {
         && request.resource.data.groupName.size() <= 80;
 
       // The owner may retire the code when the group goes away.
-      allow delete: if signedIn() && isOwner(resource.data.groupId);
+      // Whoever governs may retire the code when the group goes away.
+      allow delete: if signedIn() && governs(resource.data.groupId);
     }
 
     // ── groups ─────────────────────────────────────────────────────────────────
@@ -196,50 +215,70 @@ service cloud.firestore {
         && getAfter(memberRef(gid, uid())).data.inviteCode == resource.data.inviteCode
         && groupData(gid).memberCount < 100;
 
-      // Leaving: a member takes themselves out, and only themselves. `hasAll(...removeAll([uid()]))`
-      // pins it — everyone else must survive the write — and `existsAfter` is false on the
-      // caller's own membership document, so the counters cannot be shrunk while leaving the
-      // member document behind (which would leave `memberUids` and membership disagreeing).
+      // Leaving: anybody takes themselves out, and only themselves — the creator included, because
+      // the seat no longer depends on `ownerUid` being inside (that is what `governs` is for).
+      // `hasAll(...removeAll([uid()]))` pins it: everyone else must survive the write.
       //
-      // The owner is excluded on purpose: there is one `ownerUid` and no succession, so an
-      // ownerless group is not a state this model has. An owner deletes the group instead,
-      // which is the deliberate cascading path (deleteGroupCascade).
+      // The membership document is **not deleted** any more: it is marked (`leftAt`) and stays as
+      // the record of who passed through — nothing about leaving should erase anything. Access goes:
+      // the uid leaves `memberUids`, and `isMember` wants both halves, so a marked record grants
+      // nothing.
       //
-      // An admin may leave, and takes their admin entry with them. If they were the last *named*
-      // admin, the seat travels to another member in the same write set (`adminUids` may lose
-      // the one leaving and gain at most one substitute, who has to be inside `memberUids` — so
-      // a plain member, who loses nothing, can never hand out a seat on their way out). The
-      // membership document of that substitute is set to `admin` by the branch below.
+      // The group must keep somebody at the helm: after the write either the creator is still inside
+      // or at least one admin is. A lone creator therefore cannot leave (they close the group), and
+      // an admin leaving a group with no creator inside must name a successor in the same write set
+      // — the `members` branch below is the only place that allows it.
+      //
+      // The draw is a plan, not a fact: an assignment table naming somebody who left is invalid, so
+      // this branch may *empty* it (never rewrite it) and the group draws again.
       allow update: if signedIn()
-        && changedKeys().hasOnly(['memberUids', 'memberCount', 'adminUids', 'updatedAt'])
+        && changedKeys().hasOnly([
+             'memberUids', 'memberCount', 'adminUids', 'updatedAt',
+             'assignments', 'assignmentsDrawnAt', 'assignmentsRevealedAt',
+           ])
         && exists(memberRef(gid, uid()))
-        && resource.data.ownerUid != uid()
         && resource.data.memberUids.hasAll([uid()])
         && !request.resource.data.memberUids.hasAll([uid()])
         && request.resource.data.memberUids.hasAll(resource.data.memberUids.removeAll([uid()]))
         && request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1
         && request.resource.data.memberCount == resource.data.memberCount - 1
-        && !existsAfter(memberRef(gid, uid()))
+        && getAfter(memberRef(gid, uid())).data.get('leftAt', null) != null
         && request.resource.data.memberUids.hasAll(request.resource.data.adminUids)
         && request.resource.data.adminUids.hasAll(resource.data.adminUids.removeAll([uid()]))
-        && request.resource.data.adminUids.size() <= resource.data.adminUids.size();
+        // The seat may move, but not appear out of nowhere: nobody leaving adds admins — except the
+        // creator, who was never in the list (their authority is `ownerUid`) and seats at most one
+        // person in their place. Without that, a creator's exit would be impossible whenever the
+        // group had no named admin, which is the whole point of T37.
+        && (request.resource.data.adminUids.size() <= resource.data.adminUids.size()
+            || (resource.data.ownerUid == uid()
+              && request.resource.data.adminUids.size() <= resource.data.adminUids.size() + 1))
+        && (!request.resource.data.keys().hasAny(['assignments'])
+            || request.resource.data.assignments == {})
+        && (request.resource.data.memberUids.hasAll([resource.data.ownerUid])
+            || request.resource.data.adminUids.size() >= 1);
 
-      // Removal by an admin (the owner counts as one). The rule cannot know *which* uid is
-      // going, so it pins the shape instead: exactly one uid leaves, the caller and the owner
-      // stay, the counter drops by one, and `adminUids` may only lose somebody. The victim's
-      // membership document is deleted in the same batch by the client, and a half-done write
-      // grants nothing anyway because `isMember` now needs both halves.
+      // Removal by an admin (the owner counts as one, while inside). The rule cannot know *which*
+      // uid is going, so it pins the shape instead: exactly one uid leaves, the caller stays, the
+      // counter drops by one, and `adminUids` may only shed somebody. The creator cannot be the one
+      // going: whoever was inside stays inside — a group with no creator left to protect (they left
+      // themselves) is the only case where that clause stops applying.
       allow update: if isAdmin(gid)
-        && changedKeys().hasOnly(['memberUids', 'memberCount', 'adminUids', 'updatedAt'])
+        && changedKeys().hasOnly([
+             'memberUids', 'memberCount', 'adminUids', 'updatedAt',
+             'assignments', 'assignmentsDrawnAt', 'assignmentsRevealedAt',
+           ])
         && resource.data.memberUids.size() == request.resource.data.memberUids.size() + 1
         && resource.data.memberUids.removeAll(request.resource.data.memberUids).size() == 1
         && request.resource.data.memberUids.hasAll([uid()])
-        && request.resource.data.memberUids.hasAll([resource.data.ownerUid])
+        && (!resource.data.memberUids.hasAll([resource.data.ownerUid])
+            || request.resource.data.memberUids.hasAll([resource.data.ownerUid]))
         // `adminUids` may only shed a name here: promoting someone is a different branch.
         && request.resource.data.adminUids.size() <= resource.data.adminUids.size()
-        && request.resource.data.memberCount == resource.data.memberCount - 1;
+        && request.resource.data.memberCount == resource.data.memberCount - 1
+        && (!request.resource.data.keys().hasAny(['assignments'])
+            || request.resource.data.assignments == {});
 
-      allow delete: if isOwner(gid);
+      allow delete: if governs(gid);
     }
 
     // ── members ────────────────────────────────────────────────────────────────
@@ -258,9 +297,23 @@ service cloud.firestore {
              || request.resource.data.inviteCode == groupData(gid).inviteCode
            );
 
+      // Coming back: somebody who left (or was removed) rejoins with the group's live invite code, and
+      // that clears the mark — the record is what makes this a *return* rather than a second identity
+      // (and it is why the create branch above no longer covers it: the document is already there).
+      allow update: if signedIn()
+        && uid() == memberUid
+        && changedKeys().hasOnly([
+             'displayName', 'photoURL', 'role', 'inviteCode', 'joinedAt', 'leftAt', 'removedAt',
+           ])
+        && request.resource.data.role == 'member'
+        && request.resource.data.inviteCode == groupData(gid).inviteCode
+        && request.resource.data.get('leftAt', null) == null
+        && request.resource.data.get('removedAt', null) == null
+        && !groupData(gid).memberUids.hasAll([uid()]);
+
       // Anyone may keep their own name and photo in step across the groups they belong to.
       // Nothing else about a membership document is theirs to touch — the role branch below
-      // is the owner's, and the invite code is checked at creation.
+      // is the governor's, and the invite code is checked at creation.
       allow update: if signedIn()
         && uid() == memberUid
         && changedKeys().hasOnly(['displayName', 'photoURL'])
@@ -270,33 +323,52 @@ service cloud.firestore {
         && request.resource.data.photoURL is string
         && request.resource.data.photoURL.size() <= 500;
 
-      // Only the owner promotes or demotes, and only between admin and member (the handover
-      // below is the one exception, and only on the way out).
-      allow update: if isOwner(gid)
+      // Only whoever governs promotes or demotes, and only between admin and member (the handover
+      // below is the one exception, and only on the way out). The target has to be a member *today*:
+      // promoting the record of somebody who already left would hand authority to an absent person.
+      allow update: if governs(gid)
+        && isMemberUid(gid, memberUid)
         && changedKeys().hasOnly(['role'])
         && request.resource.data.role in ['admin', 'member'];
 
-      // The handover: an admin on their way out (their membership document disappears in this
-      // same write set) may name another member as admin, and nothing else — not themselves,
-      // not the owner, and never a demotion. Without it the seat would leave with them, and the
-      // group would keep an `adminUids` entry nobody could use.
+      // The handover: an admin or the creator on their way out (their uid leaves `memberUids` in
+      // this same write set — that is what "on their way out" means now that the record stays) may
+      // name another member as admin, and nothing else — not themselves, not the creator, and never
+      // a demotion. Without it the seat would leave with them, and a group with no creator inside
+      // would keep an `adminUids` nobody could use.
       allow update: if signedIn()
         && exists(memberRef(gid, uid()))
-        && get(memberRef(gid, uid())).data.role == 'admin'
-        && !existsAfter(memberRef(gid, uid()))
+        && get(memberRef(gid, uid())).data.role in ['owner', 'admin']
+        && !getAfter(groupRef(gid)).data.memberUids.hasAll([uid()])
         && memberUid != uid()
         && memberUid != groupData(gid).ownerUid
         && changedKeys().hasOnly(['role'])
         && request.resource.data.role == 'admin';
 
-      // Leaving, or being removed by an admin. Nobody can remove the owner (an ownerless
-      // group is not a state this model has) and nobody can remove themselves from here —
-      // that is `leaveGroup`, which also has to keep the counters honest.
-      allow delete: if signedIn()
-        && (
-             uid() == memberUid
-             || (isAdmin(gid) && memberUid != groupData(gid).ownerUid)
-           );
+      // Leaving marks the record — it is never deleted. Tied to the group half in one direction:
+      // the uid must be out of `memberUids` after the write, so a half-done leave grants nothing.
+      // (The group branch checks the other direction: the record must be marked.)
+      allow update: if signedIn()
+        && uid() == memberUid
+        && changedKeys().hasOnly(['leftAt'])
+        && request.resource.data.leftAt != null
+        && groupData(gid).memberUids.hasAll([uid()])
+        && !getAfter(groupRef(gid)).data.memberUids.hasAll([uid()]);
+
+      // Being removed marks the record too, for the same reason. An admin does it for somebody
+      // else — never for the creator, never for themselves (that is `leaveGroup`).
+      allow update: if isAdmin(gid)
+        && uid() != memberUid
+        && memberUid != groupData(gid).ownerUid
+        && changedKeys().hasOnly(['removedAt'])
+        && request.resource.data.removedAt != null
+        && !getAfter(groupRef(gid)).data.memberUids.hasAll([memberUid]);
+
+      // Deleting a membership document is not how anybody leaves any more: it is what tearing the
+      // group down does (`deleteGroupCascade`). The creator's own record cannot be deleted even
+      // there — it stays behind as an orphan, which is the price of an admin not being able to lock
+      // the creator out of their own group by hand.
+      allow delete: if isAdmin(gid) && memberUid != groupData(gid).ownerUid;
     }
 
     // ── wishes ─────────────────────────────────────────────────────────────────

@@ -337,8 +337,9 @@ export const en = {
   'members.removeNo': 'Cancel',
   'members.removing': 'Removing…',
   'members.removedToast': '{name} is no longer in the group.',
-  'members.ownerCannotLeave':
-    'The creator cannot leave: the group would be left with nobody in charge. To end it, delete the group from the rules tab.',
+  'members.leaveAlone':
+    'You are the only person in the group: if you go, nobody is left. To end it, delete the group.',
+  'members.leaveDrawReset': 'The draw is invalidated when somebody leaves: it will have to be redone.',
 
   'preset.secret_santa': 'Secret Santa',
   'preset.all_to_all': 'Three Kings gift',

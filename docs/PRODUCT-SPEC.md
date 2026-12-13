@@ -271,18 +271,23 @@ en los dos modos; acotarlo al que regala en `secret_santa` espera a T33 (`MODES 
 
 **F1b · Salir de un grupo**
 1. Pestaña **Miembros** → "Salir del grupo" → confirmación que nombra el grupo.
-2. La salida es un batch: borra `members/{uid}`, quita **solo** ese uid de `memberUids`,
-   resta uno a `memberCount` y limpia el `groupId` del propio perfil. Vuelve al inicio y el
-   grupo desaparece de la lista.
-3. El **creador no puede salir** (no hay sucesión: un grupo sin dueño no es un estado del
-   modelo); su camino es borrar el grupo desde los ajustes del grupo, y la interfaz se lo dice.
+2. La salida es un batch: la ficha se **marca** (`leftAt`, nunca se borra — es el registro de
+   quién pasó por el grupo), quita **solo** ese uid de `memberUids`, resta uno a `memberCount`,
+   limpia el `groupId` del propio perfil, libera sus reservas sin pagar y vacía el reparto que la
+   nombraba. Vuelve al inicio y el grupo desaparece de la lista.
+3. **El creador también sale**, y el puesto no camina con él: si no queda ningún admin, nombra a
+   un sucesor en el mismo batch (el miembro más antiguo, o el que elija), y a partir de ahí
+   gobiernan los admins. Su uid sigue en `ownerUid` — es el fundador histórico — pero fuera del
+   grupo no lee, no gobierna y no borra. Lo único que no se puede es salir dejando el grupo **sin
+   nadie** al mando: esa puerta es cerrar el grupo, y la pantalla lo dice.
 4. **Si el que se va es un admin**, su puesto no se pierde: sale de `adminUids` con él y, si era
    el último admin nombrado, pasa al miembro más antiguo que no sea el creador (su ficha queda en
    `admin`). La confirmación lo dice antes de salir: "«Nombre» pasa a ser admin al salirte.".
 5. Se puede volver cuando se quiera con el código o el enlace de invitación.
 ✅ Las reglas impiden sacar a nadie en el flujo de salida (`memberUids` solo puede perder al que
-escribe) y, en el de expulsión, solo permiten que salga **exactamente un uid** distinto del
-creador y de quien escribe: los contadores no se pueden tocar sin borrar la ficha.
+escribe, y su ficha tiene que quedar marcada) y, en el de expulsión, solo permiten que salga
+**exactamente un uid** distinto del creador (mientras esté dentro) y de quien escribe: los
+contadores no se pueden tocar sin marcar la ficha.
 
 **F1c · Echar a alguien de un grupo**
 1. Pestaña **Miembros** → en la fila de la persona, "Quitar del grupo" → confirmación que la

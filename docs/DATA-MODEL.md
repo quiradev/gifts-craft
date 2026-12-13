@@ -133,8 +133,14 @@ tarjeta" pasa a `assignments/{giverUid}.seenAt`. Detalle y coste: `MODES-AND-VIS
 ### `groups/{groupId}/members/{uid}`
 
 ```js
-{ uid, displayName, photoURL, role: 'owner'|'admin'|'member', joinedAt: Timestamp }
+{ uid, displayName, photoURL, role: 'owner'|'admin'|'member', joinedAt: Timestamp,
+  inviteCode: string, leftAt?: Timestamp|null, removedAt?: Timestamp|null }
 ```
+
+La ficha **no se borra** al salir ni al ser expulsado: se marca (`leftAt` / `removedAt`) y el
+acceso lo decide `memberUids`, así que una ficha marcada no concede nada. Volver con el código vivo
+limpia las marcas (`joinGroupByCode` escribe encima). Solo el derribo del grupo borra fichas, y la
+del creador ni entonces — ningún admin puede borrarla a mano.
 
 Denormalización deliberada: el nombre y la foto se copian para poder pintar la lista de
 miembros sin leer `users/{uid}` de cada uno (N lecturas → 1). `role` es la **única** autoridad

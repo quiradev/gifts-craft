@@ -40,9 +40,12 @@ npm run verify:rules
 
 - Necesita `.env` con la config del proyecto y el proveedor **Email/Password activo** en Firebase
   (el script crea dos cuentas de usar y tirar y las borra al final).
-- El árbol tiene **114 casos**. Los **6 nuevos** son los de la sorpresa: el autor la crea con su
-  estado, el destinatario **no** puede leerla, ni listar su bucket, ni leer el estado; cualquier otro
-  miembro sí lee y lista; el autor edita y borra.
+- El árbol tiene **121 casos**. Los **7 nuevos de T37** son los de la salida: el creador sale y deja
+  el puesto a otro; no puede salir dejando el grupo sin nadie al mando; el grupo queda ilegible y no
+  borrable para quien se fue; el relevo gobierna y cierra el grupo; la ficha sobrevive marcada; una
+  ficha no se puede marcar sin salir de `memberUids`; quien se fue vuelve con el código. Los **6 de la
+  sorpresa** siguen ahí: el autor la crea con su estado, el destinatario **no** puede leerla, ni
+  listar su bucket, ni leer el estado; cualquier otro miembro sí lee y lista; el autor edita y borra.
 - Si uno falla, el script dice **cuál**. Ese es el resultado que hay que leer: no hace falta
   interpretarlo.
 

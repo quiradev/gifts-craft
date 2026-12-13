@@ -340,8 +340,9 @@ export const es: Record<keyof typeof en, string> = {
   'members.removeNo': 'Cancelar',
   'members.removing': 'Quitando…',
   'members.removedToast': '{name} ya no está en el grupo.',
-  'members.ownerCannotLeave':
-    'El creador no puede salir: el grupo se quedaría sin nadie al mando. Para terminarlo, borra el grupo desde la pestaña de reglas.',
+  'members.leaveAlone':
+    'Eres la única persona del grupo: si te vas, se queda sin nadie. Para terminarlo, borra el grupo.',
+  'members.leaveDrawReset': 'El sorteo queda invalidado al salir alguien: habrá que repetirlo.',
 
   'preset.secret_santa': 'Amigo invisible',
   'preset.all_to_all': 'Regalo de Reyes',
