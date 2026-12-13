@@ -142,8 +142,12 @@ export function WishSheet({
       }
       onSaved?.();
       onClose();
-    } catch {
-      onError(t('error.generic'));
+    } catch (error) {
+      // Since T12 and T53 the client writes to documents the *deployed* ruleset may not know yet
+      // (a surprise's path, a price change). A denial there is not "something went wrong": it is a
+      // ruleset older than the bundle, and saying so saves an hour of guessing.
+      const code = (error as { code?: string }).code;
+      onError(code === 'permission-denied' ? t('wishForm.rulesStale') : t('error.generic'));
     } finally {
       setBusy(false);
     }
