@@ -151,7 +151,7 @@ merging them back was a manual job).
 | T71 | Transiciones financieras reversibles y ledger de comprado/reservado | `fullstack-dev` | T69, T70 | — | backlog · spec P0-C |
 | T72 | Pestaña Gastos: asignado, comprado, reservado y saldos real/proyectado | `fullstack-dev` | T71 | — | backlog · spec P1 |
 | T73 | Subgrupos y asociaciones manuales, sorteo y modo mixto | `fullstack-dev` | T69, T70 | — | backlog · spec P2 |
-| T74 | Ideas secretas con la visibilidad que elija su autor: `type`, `viewerUids` y cambio de visibilidad sin perder autor | `default` | T61 | `t_d1c3e1f3` | review · en el árbol · 179 tests · reglas escritas **sin desplegar** |
+| T74 | Ideas secretas con la visibilidad que elija su autor: `type`, `viewerUids` y cambio de visibilidad sin perder autor | `default` | T61 | `t_d1c3e1f3` | done · reglas desplegadas · verify:rules 169/169 · commits c630620, 8f99467, bfc597c · 179 tests |
 
 `—` in the Kanban column means the task was delivered in the foreground by the orchestrator,
 so there was never a card to claim: T10, T11, T14, T18, T19 and T48 are execution records in this
