@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
-import type { TranslationKey } from '../i18n';
 import { useAuth } from '../auth/AuthProvider';
 import { subscribeGroup, isMemberOf, subscribeMembers } from '../data/groups';
 import type { Group, Member, Role } from '../data/groups';
@@ -21,6 +20,7 @@ import { MemberPage } from './group/MemberPage';
 import { RevealOverlay } from '../components/RevealOverlay';
 import { GroupRules } from '../components/GroupRules';
 import { GroupHeader } from '../components/GroupHeader';
+import { GroupTabs } from '../components/GroupTabs';
 import { rulesSignature } from '../lib/rulesSummary';
 
 function revealStorageKey(groupId: string, drawnAtMillis: number): string {
@@ -32,12 +32,6 @@ function rulesStorageKey(groupId: string, signature: string): string {
   return `giftscraft.rules.${groupId}.${signature}`;
 }
 
-const TAB_LABELS: Record<GroupTab, TranslationKey> = {
-  wishes: 'tab.wishes',
-  draw: 'tab.draw',
-  members: 'tab.members',
-  settings: 'tab.settings',
-};
 
 function Toast({ message, tone }: { message: string; tone: 'error' | 'info' }) {
   return (
@@ -349,21 +343,7 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
       {removed ? <RemovedNotice onForget={forget} /> : null}
 
       {removed || settingsView ? null : (
-        <nav className="flex gap-2 overflow-x-auto border-b border-border pb-2">
-          {tabs.map((id) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => navigate(`/g/${groupId}/${id}`)}
-              aria-current={activeTab === id}
-              className={`touch-target shrink-0 rounded-full px-4 text-sm font-semibold ${
-                activeTab === id ? 'bg-secondary text-neutral' : 'text-muted hover:text-secondary'
-              }`}
-            >
-              {t(TAB_LABELS[id])}
-            </button>
-          ))}
-        </nav>
+        <GroupTabs groupId={groupId} tabs={tabs} activeTab={activeTab} />
       )}
 
       {loadError ? (

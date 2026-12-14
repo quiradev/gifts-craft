@@ -102,6 +102,7 @@ export const en = {
   'tab.draw': 'Draw',
   'tab.members': 'Members',
   'tab.settings': 'Rules',
+  'tab.nav': 'Group sections',
 
   'common.save': 'Save',
   'common.saving': 'Saving…',

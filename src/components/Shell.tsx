@@ -72,7 +72,9 @@ export function Shell({ children }: { children: ReactNode }) {
         </p>
       ) : null}
 
-      <main className="mx-auto w-full max-w-[1120px] flex-1 px-4 py-6 sm:px-6 sm:py-10">{children}</main>
+      {/* The group's tab bar sits at the bottom of a phone, so the content leaves it room; from
+          `sm` up the bar is sticky inside the page and the padding goes back to normal. */}
+      <main className="mx-auto w-full max-w-[1120px] flex-1 px-4 pt-6 pb-24 sm:px-6 sm:py-10">{children}</main>
 
       {user ? (
         <ProfilePanel

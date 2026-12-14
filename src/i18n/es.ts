@@ -106,6 +106,7 @@ export const es: Record<keyof typeof en, string> = {
   'tab.draw': 'Sorteo',
   'tab.members': 'Miembros',
   'tab.settings': 'Reglas',
+  'tab.nav': 'Secciones del grupo',
 
   'common.save': 'Guardar',
   'common.saving': 'Guardando…',
