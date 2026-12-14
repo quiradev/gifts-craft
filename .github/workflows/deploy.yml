@@ -38,7 +38,7 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
 
@@ -62,7 +62,20 @@ jobs:
         with:
           path: dist
 
+      # GitHub's artifact service has answered "No artifacts named github-pages were found for
+      # this workflow run" seconds after a successful upload, twice in this repo (and the push that
+      # followed was always green). One retry after a pause is cheaper than watching a red run by
+      # hand and re-pushing an empty commit to get the same bundle published.
       - id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      - name: Pause before retrying the Pages publication
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+
+      - id: retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v5
 
   # ── Firebase Hosting ─────────────────────────────────────────────────────────
