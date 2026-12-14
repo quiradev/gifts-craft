@@ -227,6 +227,22 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
     setRulesOpen(true);
   }, [loaded, group, showReveal, removed, groupId]);
 
+  const settingsView = group
+    ? resolveTab(tab, group.settings, group.exclusions?.length ?? 0) === 'settings'
+    : false;
+  const view: 'board' | 'settings' = settingsView ? 'settings' : 'board';
+  const previousView = useRef<'board' | 'settings'>('board');
+  const enterMotion =
+    previousView.current === 'board' && view === 'settings'
+      ? 'group-enter-right'
+      : previousView.current === 'settings' && view === 'board'
+        ? 'group-enter-left'
+        : '';
+
+  useEffect(() => {
+    previousView.current = view;
+  }, [view]);
+
   const closeRules = () => {
     if (group) {
       try {
@@ -277,25 +293,6 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
   const exclusionCount = group.exclusions?.length ?? 0;
   const tabs = visibleTabs(group.settings, exclusionCount);
   const activeTab = resolveTab(tab, group.settings, exclusionCount);
-  /**
-   * Settings is a screen of its own: the tabs below the header would be doors to the board you
-   * just left, and the gear would reopen the page you are on. The motion follows the direction of
-   * travel — into the settings from the right, back to the board from the left — and it is the
-   * only signal the router gives us, so it is read from the previous view.
-   */
-  const settingsView = activeTab === 'settings';
-  const view: 'board' | 'settings' = settingsView ? 'settings' : 'board';
-  const previousView = useRef<'board' | 'settings'>('board');
-  const enterMotion =
-    previousView.current === 'board' && view === 'settings'
-      ? 'group-enter-right'
-      : previousView.current === 'settings' && view === 'board'
-        ? 'group-enter-left'
-        : '';
-
-  useEffect(() => {
-    previousView.current = view;
-  }, [view]);
 
   /**
    * One member's page is a route, not a dialog: `#/g/<id>/m/<uid>`. It renders instead of the
