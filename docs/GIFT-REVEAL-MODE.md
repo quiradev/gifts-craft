@@ -237,14 +237,19 @@ Hoy la navegación es una fila de pastillas **dentro** de la página: `src/views
   pantalla, y nada del tablero se transparenta por debajo. **Sin texto visible**: la etiqueta de
   cada pestaña va en `sr-only` (nombra el botón para el lector de pantalla y vuelve a verse en
   escritorio), porque con el nombre debajo de cada icono la barra se queda en etiquetas y sube a
-  73,5 px; con solo iconos mide **51 px** y el activo es un óvalo `primary-soft` pegado al glifo, no
-  una losa del ancho de la pestaña.
+  73,5 px; con solo iconos mide **59 px** (6 px sobre el icono, la fila de 44 y **8 px por debajo**,
+  más lo que sume `env(safe-area-inset-bottom)`: en Android la barra del sistema queda fuera del web
+  view, el inset vale 0 y sin ese margen el óvalo activo tocaba el canto —lo vio el dueño en su
+  móvil—) y el activo es un óvalo `primary-soft` pegado al glifo, no una losa del ancho de la
+  pestaña.
 - **Escritorio:** la misma barra como fila **sticky** justo debajo de la cabecera (la cabecera de la
   app es `h-16` y ya es sticky: `src/components/Shell.tsx:47`), con el botón al final a la derecha.
   Deja de irse con el scroll sin cambiar de sitio los contenidos.
 - **En la pantalla de apertura la barra desaparece**: no hay a dónde navegar mientras el grupo está
   abriendo, y un botón «Deseos» ahí sería una puerta cerrada.
-- Obligaciones: `env(safe-area-inset-bottom)` en la barra, `pb-28` en `main` por debajo de `sm`
+- Obligaciones: `env(safe-area-inset-bottom)` en la barra **más 8 px** (`calc(... + 0.5rem)`: el inset
+  es 0 cuando la barra del sistema vive fuera del web view, y sin ese margen el icono toca el canto),
+  `pb-28` en `main` por debajo de `sm`
   (`Shell.tsx:78`) para que la última tarjeta no quede debajo ni bajo la rampa de las esquinas, y los
   `touch-target` que ya existen.
   El `aria-current` de la pestaña activa se mantiene; la barra es un `<nav>` real, no un div con

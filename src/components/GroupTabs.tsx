@@ -60,8 +60,9 @@ function Ramp({ side }: { side: 'left' | 'right' }) {
  *
  * On a phone it is a bottom bar (`fixed`, opaque, safe-area padding) because a row of pills
  * inside the page scrolls away exactly when the list gets long, which is when it is needed. The
- * bar fills the bottom edge corner to corner (≈51 px plus the safe area), its top corners ramp up
- * into the screen edges (`Ramp`) so nothing of the page shows through under it, and the tabs are
+ * bar fills the bottom edge corner to corner (≈59 px: 6 px above the icons, the 44 px row and 8 px
+ * below it, plus whatever `env(safe-area-inset-bottom)` adds), its top corners ramp up into the
+ * screen edges (`Ramp`) so nothing of the page shows through under it, and the tabs are
  * **icons only**: at thumb width a five-part bar with a word under each glyph is all label and no
  * icon, so the word is `sr-only` — it names the button for a screen reader and shows up again from
  * `sm` up, where the same buttons become a row pinned under the app header (`sticky top-16`, the
@@ -101,7 +102,7 @@ export function GroupTabs({
   return (
     <nav
       aria-label={t('tab.nav')}
-      className={`fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface px-1.5 pt-1.5 pb-[env(safe-area-inset-bottom)] sm:sticky sm:top-16 sm:z-20 sm:mx-auto sm:w-full sm:max-w-5xl sm:rounded-2xl sm:border sm:bg-surface/95 sm:px-2 sm:pt-0 sm:pb-0 sm:backdrop-blur ${className}`}
+      className={`fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface px-1.5 pt-1.5 pb-[calc(env(safe-area-inset-bottom)_+_0.5rem)] sm:sticky sm:top-16 sm:z-20 sm:mx-auto sm:w-full sm:max-w-5xl sm:rounded-2xl sm:border sm:bg-surface/95 sm:px-2 sm:pt-0 sm:pb-0 sm:backdrop-blur ${className}`}
     >
       <Ramp side="left" />
       <Ramp side="right" />
