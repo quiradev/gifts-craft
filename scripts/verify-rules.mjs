@@ -792,7 +792,19 @@ async function main() {
     updateDoc(ideaRef, { viewerUids: [owner.uid, other.uid], updatedAt: serverTimestamp() }), { allow: true });
 
   await signInAs(other);
-  await check('the new viewer CAN read it', () => getDoc(ideaRef), { allow: true });
+  // Read it the way the client does — a filtered query — and not with a getDoc, which can answer
+  // from a cached snapshot written before the list of viewers changed.
+  await check('the new viewer CAN read it', async () => {
+    const found = await getDocs(
+      query(
+        collection(db, 'groups', groupRef.id, 'recipientWishes', member.uid, 'ideas'),
+        where('viewerUids', 'array-contains', other.uid),
+      ),
+    );
+    if (found.empty || !found.docs.some((entry) => entry.id === ideaRef.id)) {
+      throw new Error('the viewer list update did not reach this document');
+    }
+  }, { allow: true });
   await check('but a viewer CANNOT rewrite it or its list', () =>
     updateDoc(ideaRef, { viewerUids: [other.uid] }), { allow: false });
 
