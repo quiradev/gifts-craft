@@ -72,9 +72,10 @@ export function Shell({ children }: { children: ReactNode }) {
         </p>
       ) : null}
 
-      {/* The group's tab bar sits at the bottom of a phone, so the content leaves it room; from
+      {/* The group's tab bar sits at the bottom of a phone (≈74 px tall plus the safe area, and its
+          top corners climb a further 14 px into the edges), so the content leaves it room; from
           `sm` up the bar is sticky inside the page and the padding goes back to normal. */}
-      <main className="mx-auto w-full max-w-[1120px] flex-1 px-4 pt-6 pb-24 sm:px-6 sm:py-10">{children}</main>
+      <main className="mx-auto w-full max-w-[1120px] flex-1 px-4 pt-6 pb-28 sm:px-6 sm:py-10">{children}</main>
 
       {user ? (
         <ProfilePanel

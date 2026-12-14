@@ -231,14 +231,18 @@ Hoy la navegación es una fila de pastillas **dentro** de la página: `src/views
 - **Móvil (< 640 px):** barra inferior fija con las pestañas que `visibleTabs()` ya decide (dos en
   «todos a todos», tres con sorteo) y el botón de abrir regalos como **botón flotante elevado sobre
   la barra**, con icono (`redeem`) y etiqueta corta. Con icono se ve pequeño, que es justo lo que
-  pidió el dueño.
+  pidió el dueño. La barra ocupa el canto entero —ancho completo, opaca, con el
+  `env(safe-area-inset-bottom)` pintado por ella— y sus esquinas de arriba **suben** hacia el canto
+  con un arco de 14 px en vez de recortarse: el menú se lee como el borde redondeado de la propia
+  pantalla, y nada del tablero se transparenta por debajo.
 - **Escritorio:** la misma barra como fila **sticky** justo debajo de la cabecera (la cabecera de la
   app es `h-16` y ya es sticky: `src/components/Shell.tsx:47`), con el botón al final a la derecha.
   Deja de irse con el scroll sin cambiar de sitio los contenidos.
 - **En la pantalla de apertura la barra desaparece**: no hay a dónde navegar mientras el grupo está
   abriendo, y un botón «Deseos» ahí sería una puerta cerrada.
-- Obligaciones: `env(safe-area-inset-bottom)` en la barra, `pb-24` en `main` por debajo de `sm`
-  (`Shell.tsx:75`) para que la última tarjeta no quede debajo, y los `touch-target` que ya existen.
+- Obligaciones: `env(safe-area-inset-bottom)` en la barra, `pb-28` en `main` por debajo de `sm`
+  (`Shell.tsx:78`) para que la última tarjeta no quede debajo ni bajo la rampa de las esquinas, y los
+  `touch-target` que ya existen.
   El `aria-current` de la pestaña activa se mantiene; la barra es un `<nav>` real, no un div con
   botones.
 
