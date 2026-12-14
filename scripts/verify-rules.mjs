@@ -725,6 +725,121 @@ async function main() {
     await deleteDoc(surpriseRef);
   }, { allow: true });
 
+  // ── T74: an idea is a proposal seen by a named few, and never by the person it is for ──────
+  // The class of visibility is the path (`ideas`, not `surprises`) and the audience is a list the
+  // rules can prove from the document's own fields — which is the whole reason the client's
+  // `where('viewerUids','array-contains', uid())` is answerable. The recipient is kept out by both
+  // halves: their own bucket is never queried for them, and the list refuses to name them.
+  // The uid of every account has to be resolved before it can be named in a list; this block is
+  // earlier in the script than the places that `ensure` it, and a `undefined` inside
+  // `viewerUids` would write a list that reads back as "nobody else can see this".
+  await ownerUser.ensure();
+  await memberUser.ensure();
+  await otherUser.ensure();
+
+  const ideaRef = doc(collection(db, 'groups', groupRef.id, 'recipientWishes', member.uid, 'ideas'));
+  const ideaFace = (viewerUids) => ({
+    recipientUid: member.uid,
+    createdByUid: owner.uid,
+    audience: 'buyers',
+    type: 'idea',
+    viewerUids,
+    title: 'Idea privada',
+    description: null,
+    category: null,
+    url: null,
+    imageUrl: null,
+    storeName: null,
+    priority: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  await signInAs(owner);
+  await check('the author writes an idea only they can read', () => setDoc(ideaRef, ideaFace([owner.uid])), {
+    allow: true,
+  });
+
+  await check('the author CAN read it, and list it with the filter the client uses', async () => {
+    await getDoc(ideaRef);
+    await getDocs(
+      query(
+        collection(db, 'groups', groupRef.id, 'recipientWishes', member.uid, 'ideas'),
+        where('viewerUids', 'array-contains', owner.uid),
+      ),
+    );
+  }, { allow: true });
+
+  await signInAs(member);
+  await check('the person the idea is for CANNOT read it', () => getDoc(ideaRef), { allow: false });
+  await check('the person the idea is for CANNOT list its ideas', () =>
+    getDocs(collection(db, 'groups', groupRef.id, 'recipientWishes', member.uid, 'ideas')), { allow: false });
+
+  await signInAs(other);
+  await check('a member who is not a viewer CANNOT read it', () => getDoc(ideaRef), { allow: false });
+  await check('...and the filtered query answers "nothing", not an error', async () => {
+    const found = await getDocs(
+      query(
+        collection(db, 'groups', groupRef.id, 'recipientWishes', member.uid, 'ideas'),
+        where('viewerUids', 'array-contains', other.uid),
+      ),
+    );
+    if (!found.empty) throw new Error('the query handed over an idea it should not');
+  }, { allow: true });
+
+  await signInAs(owner);
+  await check('the author CAN add a viewer afterwards', () =>
+    updateDoc(ideaRef, { viewerUids: [owner.uid, other.uid], updatedAt: serverTimestamp() }), { allow: true });
+
+  await signInAs(other);
+  await check('the new viewer CAN read it', () => getDoc(ideaRef), { allow: true });
+  await check('but a viewer CANNOT rewrite it or its list', () =>
+    updateDoc(ideaRef, { viewerUids: [other.uid] }), { allow: false });
+
+  await signInAs(owner);
+  await check('the author CAN take it back', () => deleteDoc(ideaRef), { allow: true });
+
+  await check('an idea cannot name the person it is for as a viewer', () =>
+    setDoc(doc(collection(db, 'groups', groupRef.id, 'recipientWishes', member.uid, 'ideas')), ideaFace([owner.uid, member.uid])), {
+    allow: false,
+  });
+  await check('an idea cannot name somebody outside the group as a viewer', () =>
+    setDoc(doc(collection(db, 'groups', groupRef.id, 'recipientWishes', member.uid, 'ideas')), ideaFace([owner.uid, 'some-uid-that-never-joined'])), {
+    allow: false,
+  });
+  await check('an idea cannot leave its author out of the list', () =>
+    setDoc(doc(collection(db, 'groups', groupRef.id, 'recipientWishes', member.uid, 'ideas')), ideaFace([member.uid])), {
+    allow: false,
+  });
+
+  // An admin is not a reader (T49), and the ideas branch is where that could leak: an `isAdmin`
+  // clause here would hand every admin the private proposals of the whole group.
+  await check('an admin who is not a viewer still CANNOT read it', async () => {
+    const seeded = doc(collection(db, 'groups', groupRef.id, 'recipientWishes', member.uid, 'ideas'));
+    await setDoc(seeded, ideaFace([owner.uid]));
+    await updateDoc(groupRef, { adminUids: arrayUnion(other.uid), updatedAt: serverTimestamp() });
+    await updateDoc(doc(db, 'groups', groupRef.id, 'members', other.uid), { role: 'admin' });
+    await signInAs(other);
+    await getDoc(seeded);
+  }, { allow: false });
+
+  await signInAs(owner);
+  await check('...and it goes back to being unreadable once the role is taken away', async () => {
+    await updateDoc(groupRef, { adminUids: arrayRemove(other.uid), updatedAt: serverTimestamp() });
+    await updateDoc(doc(db, 'groups', groupRef.id, 'members', other.uid), { role: 'member' });
+  }, { allow: true });
+
+  await signInAs(owner);
+  await check('an idea left over from the check is removed', async () => {
+    const left = await getDocs(
+      query(
+        collection(db, 'groups', groupRef.id, 'recipientWishes', member.uid, 'ideas'),
+        where('viewerUids', 'array-contains', owner.uid),
+      ),
+    );
+    for (const entry of left.docs) await deleteDoc(entry.ref);
+  }, { allow: true });
+
   // ── B2: the recipient of the buyer space comes from the wish, not from the copy ───────
   // The request that used to hand the buyer list to the person the gift is for: a wish written
   // for the owner, with a private state that names somebody else. `create` now ties the copy to
