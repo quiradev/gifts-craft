@@ -81,6 +81,26 @@ avisan en la pantalla y se quedan en aviso rojo, no guardadas como si fuesen vá
 `cap_below_minimum` (el freno no da para los regalos mínimos) y `cap_below_gift` (el freno
 está por debajo del precio de un solo regalo).
 
+### 1.2 Esquema financiero v2: dimensiones ortogonales
+
+El esquema canónico añade `topology`, `participantUnit`, `accountingScope`, `amountMode`,
+`giftCountMode`, `giftCountUnit`, `subgroupMultiplier`, `splitMode`, `potTargetCents` y
+`activeParticipantCount` a `GroupSettings`. `budgetScope` se conserva como alias legacy para
+que las pantallas y validadores existentes no cambien de semántica durante P0-A; las lecturas
+normalizadas derivan `accountingScope` de `gift → per_gift`, `person → per_giver` y
+`recipient → per_recipient` cuando el campo canónico no existe.
+
+Presets explícitos: Amigo invisible = `one_to_one`; Reyes = `all_to_all`; bote de cumpleaños =
+`many_to_one` + `per_recipient` + `equal_pot`/`even`; bolsa ciega = `unassigned` + `open`; y
+`custom` = `directed`. Participar como subgrupo requiere declarar `participantUnit: 'subgroup'`.
+Las incompatibilidades se rechazan con `validateSettings` y `firestore.rules.settingsValid`:
+`unassigned` no admite presupuestos de relación/receptor; `many_to_one` no admite `per_relation`;
+`per_relation_fixed` requiere subgrupos. Estos campos aún no se exponen en la configuración UI;
+se habilitarán cuando el motor y sus transacciones estén listos.
+
+Los imports y las salidas monetarias permanecen en céntimos enteros. El objeto completo y sus
+rutas Firestore están en `docs/BUDGETS-AND-GIFT-ASSOCIATIONS.md`.
+
 ## 2. Normalización de settings
 
 Toda escritura pasa por `normalizeSettings()` antes de llegar a Firestore. Evita el
@@ -400,14 +420,14 @@ suman documentos. Esa mitad vive en las transacciones de cliente (`projectBudget
 const TRANSITIONS = {
   available: { reserve: 'reserved' },
   reserved:  { confirm: 'bought', release: 'available' },
-  bought:    { reopen: 'reserved' }        // solo owner/admin, queda en audit
+  bought:    { reopen: 'reserved' }        // quien lo marcó, o owner/admin
 };
 
-export function canTransition(from, action, actorRole) {
+export function canTransition(from, action, actorRole, actorUid, boughtByUid) {
   const to = TRANSITIONS[from]?.[action];
   if (!to) return { ok: false, code: 'invalid_transition' };
-  if (action === 'reopen' && !['owner', 'admin'].includes(actorRole))
-    return { ok: false, code: 'admin_only' };
+  if (action === 'reopen' && !['owner', 'admin'].includes(actorRole) && actorUid !== boughtByUid)
+    return { ok: false, code: 'not_your_purchase' };
   return { ok: true, to };
 }
 ```

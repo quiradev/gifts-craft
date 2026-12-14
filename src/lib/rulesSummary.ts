@@ -27,6 +27,8 @@ const MODE_KEY: Record<GroupSettings['mode'], TranslationKey> = {
   secret_santa: 'rules.mode.secret_santa',
   all_to_all: 'rules.mode.all_to_all',
   custom: 'rules.mode.custom',
+  birthday_pot: 'rules.mode.birthday_pot',
+  blind_bag: 'rules.mode.blind_bag',
 };
 
 const WISHLIST_KEY: Record<GroupSettings['wishlistMode'], TranslationKey> = {

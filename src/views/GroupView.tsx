@@ -16,6 +16,9 @@ import { WishesTab } from './group/WishesTab';
 import { DrawTab } from './group/DrawTab';
 import { MembersTab } from './group/MembersTab';
 import { SettingsTab } from './group/SettingsTab';
+import { ExpensesTab } from './group/ExpensesTab';
+import { AssociationsPanel } from './group/AssociationsPanel';
+import { useAssociations } from '../lib/useAssociations';
 import { MemberPage } from './group/MemberPage';
 import { RevealOverlay } from '../components/RevealOverlay';
 import { GroupRules } from '../components/GroupRules';
@@ -69,6 +72,7 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
   const [group, setGroup] = useState<Group | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [wishes, setWishes] = useState<Wish[]>([]);
+  const [wishesLoaded, setWishesLoaded] = useState(false);
   /** Photos picked off a phone, by wish id. Fetched once per wish, only for the ones that have one. */
   const [customImages, setCustomImages] = useState<Record<string, string>>({});
   const fetchedImages = useRef(new Set<string>());
@@ -78,6 +82,13 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
   const [rulesOpen, setRulesOpen] = useState(false);
   const [removed, setRemoved] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'error' | 'info' } | null>(null);
+
+  /**
+   * Subgroups and associations are only reachable in a `directed` topology (`visibleTabs`), but the
+   * hook is called unconditionally: a tab that mounts a hook conditionally is how React loses the
+   * hook order between renders. Inside the hook, an empty group id subscribes to nothing.
+   */
+  const associationData = useAssociations(groupId);
 
   /**
    * Being removed from a group (or arriving at one you are not in) is answered by Firestore with
@@ -143,11 +154,21 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
     .sort()
     .join(',');
   useEffect(() => {
+    setWishesLoaded(false);
     const feed = subscribeWishes(
       groupId,
       { viewerUid: user?.uid ?? '', memberUids: memberKey ? memberKey.split(',') : [] },
-      setWishes,
-      { eager: eagerWishStates },
+      (next) => {
+        setWishes(next);
+        setWishesLoaded(true);
+      },
+      {
+        eager: eagerWishStates,
+        onError: () => {
+          setWishesLoaded(true);
+          setLoadError(t('state.loadFailed'));
+        },
+      },
     );
     wishFeed.current = feed;
     return () => {
@@ -391,6 +412,84 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
           onError={(message) => setToast({ message, tone: 'error' })}
           onLeft={() => navigate('/')}
           onRemoved={(name) => setToast({ message: t('members.removedToast', { name }), tone: 'info' })}
+        />
+      ) : null}
+
+      {activeTab === 'expenses' ? (
+        <ExpensesTab
+          group={group}
+          members={members}
+          wishes={visibleWishes}
+          loading={!wishesLoaded}
+          error={loadError}
+        />
+      ) : null}
+
+      {activeTab === 'associations' ? (
+        <AssociationsPanel
+          teams={associationData.teams}
+          associations={associationData.associations}
+          participants={members.map((member) => ({ uid: member.uid, name: member.displayName }))}
+          loading={associationData.loading}
+          error={associationData.error ? t('associations.error') : null}
+          canAdminister={isAdmin}
+          labels={{
+            title: t('associations.title'),
+            team: t('associations.team'),
+            association: t('associations.association'),
+            even: t('associations.even'),
+            wallet: t('associations.wallet'),
+            manual: t('associations.manual'),
+            draw: t('associations.draw'),
+            mixed: t('associations.mixed'),
+            delete: t('associations.delete'),
+            createTeam: t('associations.createTeam'),
+            createAssociation: t('associations.createAssociation'),
+            impact: t('associations.impact'),
+            name: t('associations.name'),
+            members: t('associations.members'),
+            spendMode: t('associations.spendMode'),
+            from: t('associations.from'),
+            to: t('associations.to'),
+            mode: t('associations.mode'),
+            active: t('associations.active'),
+            save: t('associations.save'),
+            cancel: t('associations.cancel'),
+            edit: t('associations.edit'),
+            loading: t('associations.loading'),
+            error: t('associations.error'),
+            noMembers: t('associations.noMembers'),
+            empty: t('associations.empty'),
+            drawTitle: t('associations.drawTitle'),
+            drawHint: t('associations.drawHint'),
+            drawTargets: t('associations.drawTargets'),
+            drawCycles: t('associations.drawCycles'),
+            drawClosed: t('associations.drawClosed'),
+            drawOpen: t('associations.drawOpen'),
+            drawRun: t('associations.drawRun'),
+            drawImpact: t('associations.drawImpact'),
+            drawDone: t('associations.drawDone'),
+            drawFailed: t('associations.drawFailed'),
+            drawIsolated: t('associations.drawIsolated'),
+            drawCulprits: t('associations.drawCulprits'),
+            drawWarning: t('associations.drawWarning'),
+          }}
+          exclusions={group.exclusions}
+          onCreateTeam={async (team) => {
+            await associationData.createTeam(team);
+          }}
+          onUpdateTeam={async (id, team) => {
+            await associationData.updateTeam(id, team);
+          }}
+          onDeleteTeam={(id) => void associationData.deleteTeam(id)}
+          onCreateAssociation={async (association) => {
+            await associationData.createAssociation(association);
+          }}
+          onUpdateAssociation={async (id, association) => {
+            await associationData.updateAssociation(id, association);
+          }}
+          onDeleteAssociation={(id) => void associationData.deleteAssociation(id)}
+          onError={(message) => setToast({ message, tone: 'error' })}
         />
       ) : null}
 

@@ -14,7 +14,25 @@ const PRESET_LABEL: Record<GameMode, TranslationKey> = {
   secret_santa: 'preset.secret_santa',
   all_to_all: 'preset.all_to_all',
   custom: 'preset.custom',
+  birthday_pot: 'preset.birthday_pot',
+  blind_bag: 'preset.blind_bag',
 };
+
+function amountModeFor(
+  minBudgetCents: number | null,
+  maxBudgetCents: number | null,
+  current: GroupSettings['amountMode'],
+): GroupSettings['amountMode'] {
+  if (minBudgetCents === null && maxBudgetCents === null) return 'open';
+  if (current === 'fixed' && minBudgetCents !== null && minBudgetCents === maxBudgetCents) return 'fixed';
+  return 'range';
+}
+
+function giftCountModeFor(maxGifts: number | null, minGifts: number | null): GroupSettings['giftCountMode'] {
+  if (maxGifts === null && minGifts === null) return 'unlimited';
+  if (maxGifts !== null && maxGifts === minGifts) return 'exact';
+  return 'range';
+}
 
 /**
  * The three anchors of the money rule, in the order the spec puts them: who pays, who receives,
@@ -252,7 +270,12 @@ export function SettingsTab({
                       key={anchor.scope}
                       type="button"
                       aria-pressed={settings.budgetScope === anchor.scope}
-                      onClick={() => patch({ budgetScope: anchor.scope })}
+                      onClick={() => patch({
+                        budgetScope: anchor.scope,
+                        accountingScope: anchor.scope === 'person'
+                          ? 'per_giver'
+                          : anchor.scope === 'recipient' ? 'per_recipient' : 'per_gift',
+                      })}
                       className={`touch-target rounded-xl border p-3 text-left ${
                         settings.budgetScope === anchor.scope
                           ? 'border-primary bg-primary-soft'
@@ -269,12 +292,24 @@ export function SettingsTab({
                   <NumberField
                     label={t('settings.min')}
                     value={settings.minBudgetCents === null ? null : settings.minBudgetCents / 100}
-                    onChange={(value) => patch({ minBudgetCents: value === null ? null : Math.round(value * 100) })}
+                    onChange={(value) => {
+                      const cents = value === null ? null : Math.round(value * 100);
+                      patch({
+                        minBudgetCents: cents,
+                        amountMode: amountModeFor(cents, settings.maxBudgetCents, settings.amountMode),
+                      });
+                    }}
                   />
                   <NumberField
                     label={t('settings.max')}
                     value={settings.maxBudgetCents === null ? null : settings.maxBudgetCents / 100}
-                    onChange={(value) => patch({ maxBudgetCents: value === null ? null : Math.round(value * 100) })}
+                    onChange={(value) => {
+                      const cents = value === null ? null : Math.round(value * 100);
+                      patch({
+                        maxBudgetCents: cents,
+                        amountMode: amountModeFor(settings.minBudgetCents, cents, settings.amountMode),
+                      });
+                    }}
                   />
                 </div>
               </>
@@ -286,11 +321,21 @@ export function SettingsTab({
               <NumberField
                 label={t('settings.giftsPerGiver')}
                 value={settings.maxGifts}
-                onChange={(value) => patch({ maxGifts: value })}
+                onChange={(value) => patch({
+                  maxGifts: value,
+                  giftCountMode: giftCountModeFor(value, settings.minGifts),
+                })}
               />
               <p className="self-end text-xs text-muted">{t('settings.giftsPerGiverHint')}</p>
             </div>
-            <NumberField label={t('settings.min')} value={settings.minGifts} onChange={(value) => patch({ minGifts: value })} />
+            <NumberField
+              label={t('settings.min')}
+              value={settings.minGifts}
+              onChange={(value) => patch({
+                minGifts: value,
+                giftCountMode: giftCountModeFor(settings.maxGifts, value),
+              })}
+            />
 
             {settings.enableMoneyTracking ? (
               <>

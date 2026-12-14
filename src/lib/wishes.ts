@@ -1,5 +1,6 @@
-import type { BudgetScope, GroupSettings } from './settings';
+import type { AccountingScope, BudgetScope, GroupSettings } from './settings';
 import { isBudgetFlexible } from './settings';
+import { splitEvenlyByUid } from './finance';
 
 /**
  * Wish domain: the state machine, the permission rules, and — most importantly — the
@@ -127,6 +128,10 @@ export type WishPrivate = {
    * Optional only because a document written before it existed will not have one.
    */
   buyerUids?: string[];
+  /** Version of the financial state, absent on legacy documents. */
+  revision?: number;
+  boughtAt?: unknown;
+  boughtByUid?: string | null;
   openForMoreCollaborators: boolean;
   maxCollaborators: number | null;
 };
@@ -162,10 +167,55 @@ export function activeGiftsFor(buyerUid: string, wishes: Wish[]): number {
 
 export function committedCentsFor(buyerUid: string, wishes: Wish[]): number {
   return wishes.reduce((total, wish) => {
-    if (!wish.state) return total;
+    if (!wish.state || wish.state.status === 'available') return total;
     const mine = wish.state.buyers.filter((b) => b.uid === buyerUid);
-    return total + mine.reduce((sum, b) => sum + (b.amountCents ?? 0), 0);
+    const shares = buyerSharesCents(wish);
+    return total + mine.reduce((sum, buyer) => sum + (shares.get(buyer.uid) ?? 0), 0);
   }, 0);
+}
+
+function safeCents(value: number | null | undefined): number {
+  return Number.isSafeInteger(value) && (value ?? -1) >= 0 ? (value as number) : 0;
+}
+
+/** Use explicit shares when present; legacy/null shares split the known price exactly. */
+function buyerSharesCents(wish: Wish): Map<string, number> {
+  const buyers = wish.state?.buyers ?? [];
+  const shares = new Map<string, number>();
+  if (buyers.length === 0) return shares;
+  const missing = buyers.filter((buyer) => buyer.amountCents === null);
+  const explicitTotal = buyers
+    .filter((buyer) => buyer.amountCents !== null)
+    .reduce((sum, buyer) => sum + safeCents(buyer.amountCents), 0);
+  if (missing.length === 0) {
+    for (const buyer of buyers) shares.set(buyer.uid, safeCents(buyer.amountCents));
+    return shares;
+  }
+  const remaining = Math.max(0, safeCents(wish.state?.priceCents) - explicitTotal);
+  const fallbackShares = splitEvenlyByUid(remaining, missing.map((buyer) => buyer.uid));
+  for (const buyer of buyers) {
+    const value = buyer.amountCents === null
+      ? fallbackShares[buyer.uid] ?? 0
+      : safeCents(buyer.amountCents);
+    shares.set(buyer.uid, value);
+  }
+  return shares;
+}
+
+function giftCents(wish: Wish): number {
+  if (!wish.state) return 0;
+  if (wish.state.priceCents !== null) return safeCents(wish.state.priceCents);
+  return [...buyerSharesCents(wish).values()].reduce((sum, cents) => sum + cents, 0);
+}
+
+function accountingScope(settings: GroupSettings): AccountingScope {
+  const value = settings.accountingScope;
+  if (
+    value === 'per_gift' || value === 'per_relation' || value === 'per_giver' ||
+    value === 'per_recipient' || value === 'per_relation_fixed'
+  ) return value;
+  return settings.budgetScope === 'person' ? 'per_giver'
+    : settings.budgetScope === 'recipient' ? 'per_recipient' : 'per_gift';
 }
 
 /**
@@ -176,6 +226,7 @@ export function committedCentsFor(buyerUid: string, wishes: Wish[]): number {
 export type BudgetProjection = {
   limitCents: number | null;
   scope: BudgetScope;
+  accountingScope: AccountingScope;
   committedCents: number;
   projectedCents: number | null;
   remainingCents: number | null;
@@ -190,6 +241,10 @@ export type BudgetProjection = {
   capCents: number | null;
   totalCents: number;
   exceedsCap: boolean;
+  boughtCents: number;
+  reservedCents: number;
+  realAvailableCents: number | null;
+  projectedAvailableCents: number | null;
 };
 
 export function projectBudget(input: {
@@ -198,26 +253,52 @@ export function projectBudget(input: {
   wishes: Wish[];
   shareCents: number | null;
   priceCents: number | null;
+  wishId?: string;
+  recipientUid?: string;
 }): BudgetProjection | null {
-  const { settings, viewerUid, wishes, shareCents, priceCents } = input;
+  const { settings, viewerUid, wishes, shareCents, priceCents, wishId, recipientUid } = input;
   if (!settings.enableMoneyTracking) return null;
   const limit = settings.maxBudgetCents;
   const cap = settings.maxSpendPerGiverCents;
   // Nothing to project: neither an anchor amount nor a brake.
   if (limit === null && cap === null) return null;
 
-  const committed = committedCentsFor(viewerUid, wishes);
-  const contribution =
-    settings.budgetScope === 'person'
-      ? (shareCents ?? priceCents ?? 0)
-      : (priceCents ?? shareCents ?? 0);
-  const projected = limit === null ? null : (settings.budgetScope === 'person' ? committed : 0) + contribution;
+  const scope = accountingScope(settings);
+  const target = wishId ? wishes.find((wish) => wish.id === wishId) : undefined;
+  const targetRecipient = recipientUid ?? target?.recipientUid;
+  const eligible = wishes.filter((wish) => wish.state?.status !== 'available');
+  const inScope = eligible.filter((wish) => {
+    if (scope === 'per_gift' || scope === 'per_giver') return true;
+    if (scope === 'per_recipient') return wish.recipientUid === targetRecipient;
+    return wish.recipientUid === targetRecipient && wish.state?.reservedByUid === viewerUid;
+  });
+  const amountForScope = (wish: Wish) => scope === 'per_giver'
+    ? (buyerSharesCents(wish).get(viewerUid) ?? 0)
+    : giftCents(wish);
+  const bought = inScope
+    .filter((wish) => wish.state?.status === 'bought')
+    .reduce((sum, wish) => sum + amountForScope(wish), 0);
+  const reserved = inScope
+    .filter((wish) => wish.state?.status === 'reserved')
+    .reduce((sum, wish) => sum + amountForScope(wish), 0);
+  const committed = scope === 'per_gift' ? 0 : bought + reserved;
+  const contribution = scope === 'per_gift' || scope === 'per_recipient'
+    ? safeCents(priceCents ?? shareCents)
+    : safeCents(shareCents ?? priceCents);
+  // Joining a reserved collaboration must not count the same recipient gift twice.
+  const incremental = scope === 'per_recipient' && target && target.state?.status !== 'available'
+    ? 0
+    : contribution;
+  const projected = limit === null ? null : committed + incremental;
   const remaining = limit === null || projected === null ? null : limit - projected;
-  const total = committed + contribution;
+  const total = committedCentsFor(viewerUid, wishes) + safeCents(shareCents ?? priceCents);
+  const boughtCents = scope === 'per_gift' ? 0 : bought;
+  const reservedCents = scope === 'per_gift' ? 0 : reserved;
 
   return {
     limitCents: limit,
     scope: settings.budgetScope,
+    accountingScope: scope,
     committedCents: committed,
     projectedCents: projected,
     remainingCents: remaining,
@@ -231,6 +312,10 @@ export function projectBudget(input: {
     capCents: cap,
     totalCents: total,
     exceedsCap: cap !== null && total > cap,
+    boughtCents,
+    reservedCents,
+    realAvailableCents: limit === null ? null : limit - boughtCents,
+    projectedAvailableCents: limit === null ? null : limit - boughtCents - reservedCents - incremental,
   };
 }
 
@@ -276,6 +361,8 @@ export function canReserve(input: {
       wishes,
       shareCents: price,
       priceCents: price,
+      wishId: wish.id,
+      recipientUid: wish.recipientUid,
     });
     // A flexible range only warns: the balance is allowed to go negative on purpose.
     if (projection?.exceeds && projection.strict) {
@@ -328,6 +415,17 @@ export function canRelease(wish: Wish, viewerUid: string, role: ViewerRole): Dec
   // somebody else's reservation may change their own share, not empty the whole thing.
   if (state.reservedByUid === viewerUid || role !== 'member') return ALLOW;
   return deny('not_a_buyer');
+}
+
+/** An admin can reverse a purchase only with an auditable reason; bought→available stays forbidden. */
+export function canReopenBought(wish: Wish, role: ViewerRole, reason: string): Decision {
+  if (!wish.state) return deny('not_a_buyer_view');
+  if (wish.state.status !== 'bought') return deny('not_bought');
+  if (role === 'member') return deny('admin_only');
+  const normalized = reason.trim();
+  if (!normalized) return deny('reason_required');
+  if (normalized.length > 500) return deny('reason_too_long');
+  return ALLOW;
 }
 
 /**

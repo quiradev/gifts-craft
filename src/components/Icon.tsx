@@ -42,6 +42,7 @@ export const ICONS = [
   'redeem',
   'casino',
   'groups',
+  'payments',
 ] as const;
 
 export type IconName = (typeof ICONS)[number];

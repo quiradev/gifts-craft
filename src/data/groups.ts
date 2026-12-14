@@ -66,9 +66,11 @@ export type AppErrorCode = 'unavailable' | 'collision' | 'invalid_code' | 'alrea
 
 export class AppError extends Error {
   code: AppErrorCode;
-  constructor(code: AppErrorCode) {
+  message: string;
+  constructor(code: AppErrorCode, message: string = code) {
     super(code);
     this.code = code;
+    this.message = message;
     this.name = 'AppError';
   }
 }

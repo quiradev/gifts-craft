@@ -1,6 +1,6 @@
 # Lista negra, ficha de miembro y quién ve cada idea
 
-Versión 0.1 · 2026-12-13 · **Decidido por el dueño en esta conversación, pendiente de construir.**
+Versión 0.2 · 2026-12-13 (decisiones) · 2026-12-14 (estado) · **Construido.** T59 (lista negra, `avoid`), T60 (prioridad 1–5) y T61 (ficha de miembro) están en `main` con sus reglas desplegadas; T62 quedó **reemplazada por T74**, que es lo que el dueño pidió de verdad: al añadir un deseo a la lista de otra persona se elige quién lo ve (público al grupo · solo yo · solo estos), se puede cambiar después y el autor se conserva. Lo que sigue sin hacer no es código: el paseo de dos cuentas que confirma la pantalla en un dispositivo real.
 
 Lo que pidió, en sus palabras, son cuatro cosas que se tocan entre sí:
 

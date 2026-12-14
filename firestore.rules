@@ -60,6 +60,61 @@ service cloud.firestore {
       return /databases/$(database)/documents/groups/$(gid)/recipientWishes/$(rid)/surprises/$(wishId);
     }
 
+    function ledgerWishStateRef(gid, event) {
+      return event.isSurprise == true
+        ? /databases/$(database)/documents/groups/$(gid)/recipientWishes/$(event.recipientUid)/surprises/$(event.wishId)/private/state
+        : /databases/$(database)/documents/groups/$(gid)/wishes/$(event.wishId)/private/state;
+    }
+
+    function ledgerActorAllowed(gid, event, before, after) {
+      return isAdmin(gid)
+        || event.buyerUid == uid()
+        || before.get('reservedByUid', null) == uid()
+        || uid() in before.get('buyerUids', [])
+        || after.get('reservedByUid', null) == uid()
+        || uid() in after.get('buyerUids', []);
+    }
+
+    function ledgerTransitionMatches(gid, event) {
+      // A reversal has to be attributable: an admin can undo a purchase, but the reason and
+      // the fact that an admin did it are part of the event's content, not the writer's mood.
+      let statePath = ledgerWishStateRef(gid, event);
+      let before = get(statePath).data;
+      let after = getAfter(statePath).data;
+      return before != null
+        && after != null
+        && event.actorUid == uid()
+        && event.fromStatus == before.status
+        && event.toStatus == after.status
+        && event.revision == after.get('revision', 0)
+        && event.revision == before.get('revision', 0) + 1
+        && (event.fromStatus != 'bought' || (isAdmin(gid) && event.reason is string && event.reason.size() > 0))
+        && ledgerActorAllowed(gid, event, before, after);
+    }
+
+    function validLedgerEvent(gid, buyerUid, event) {
+      return event.keys().hasOnly([
+          'wishId', 'recipientUid', 'buyerUid', 'actorUid', 'isSurprise', 'revision',
+          'fromStatus', 'toStatus', 'amountCents', 'deltaBoughtCents',
+          'deltaReservedCents', 'reason', 'createdAt',
+        ])
+        && event.wishId is string
+        && event.recipientUid is string
+        && event.buyerUid == buyerUid
+        && event.isSurprise is bool
+        && event.revision is int
+        && event.fromStatus in ['available', 'reserved', 'bought']
+        && event.toStatus in ['available', 'reserved', 'bought']
+        && event.amountCents is int
+        && event.amountCents >= 0
+        && event.deltaBoughtCents is int
+        && event.deltaReservedCents is int
+        && (event.reason == null || (event.reason is string && event.reason.size() <= 500))
+        && event.createdAt is timestamp
+        && uid() != event.recipientUid
+        && ledgerTransitionMatches(gid, event);
+    }
+
     // The recipient of a wish is read from the *parent* document, never from the copy the
     // client leaves in `private/state`: that copy is written by whoever creates the wish and
     // a forged one used to hand the buyer list to the person the gift is for.
@@ -87,8 +142,28 @@ service cloud.firestore {
     // rules release to be savable, and absent fields keep the client's defaults.
     function settingsValid() {
       let s = request.resource.data.get('settings', {});
-      return s.get('mode', 'custom') in ['secret_santa', 'all_to_all', 'custom']
+      return s.get('mode', 'custom') in ['secret_santa', 'all_to_all', 'custom', 'birthday_pot', 'blind_bag']
         && s.get('budgetScope', 'gift') in ['gift', 'person', 'recipient']
+        && s.get('topology', 'directed') in ['one_to_one', 'all_to_all', 'many_to_one', 'directed', 'unassigned']
+        && s.get('participantUnit', 'individual') in ['individual', 'subgroup']
+        && s.get('accountingScope', 'per_gift') in ['per_gift', 'per_relation', 'per_giver', 'per_recipient', 'per_relation_fixed']
+        && s.get('amountMode', 'open') in ['range', 'fixed', 'equal_pot', 'open']
+        && s.get('giftCountMode', 'unlimited') in ['exact', 'range', 'unlimited']
+        && (s.get('giftCountUnit', null) == null || s.get('giftCountUnit', null) in ['per_subgroup', 'per_recipient_member'])
+        && (s.get('subgroupMultiplier', null) == null || s.get('subgroupMultiplier', null) in ['per_emitter_member', 'per_recipient_member'])
+        && s.get('splitMode', 'wallet') in ['even', 'wallet', 'custom']
+        && optionalCents(s.get('potTargetCents', null))
+        && optionalParticipantCount(s.get('activeParticipantCount', null))
+        && !(
+          s.get('topology', 'directed') == 'unassigned'
+          && s.get('accountingScope', 'per_gift') in ['per_relation', 'per_relation_fixed', 'per_recipient']
+        )
+        && !(s.get('topology', 'directed') == 'many_to_one' && s.get('accountingScope', 'per_gift') == 'per_relation')
+        && !(s.get('participantUnit', 'individual') == 'individual' && s.get('accountingScope', 'per_gift') == 'per_relation_fixed')
+        && !(s.get('participantUnit', 'individual') == 'individual' && (s.get('giftCountUnit', null) != null || s.get('subgroupMultiplier', null) != null))
+        && (s.get('amountMode', 'open') != 'fixed' || s.get('minBudgetCents', null) == s.get('maxBudgetCents', null))
+        && (s.get('amountMode', 'open') != 'equal_pot' || s.get('accountingScope', 'per_gift') == 'per_recipient')
+        && (s.get('giftCountMode', 'unlimited') != 'exact' || s.get('minGifts', null) == s.get('maxGifts', null))
         && s.get('budgetMode', 'flexible') in ['strict', 'flexible']
         && s.get('visibilityMode', 'visual') in ['visual', 'hidden']
         && s.get('wishlistMode', 'flexible') in ['strict_list', 'flexible', 'free_ideas']
@@ -110,6 +185,10 @@ service cloud.firestore {
       return value == null || (value is int && value >= 0 && value <= 50);
     }
 
+    function optionalParticipantCount(value) {
+      return value == null || (value is int && value >= 1 && value <= 100);
+    }
+
     function optionalCollaborators(value) {
       return value == null || (value is int && value >= 1 && value <= 20);
     }
@@ -126,6 +205,35 @@ service cloud.firestore {
     // and the client keeps each entry at 40; the worst case of abusing this is one's own record.
     function validAvoid(value) {
       return value is list && value.size() <= 20 && value.join('').size() <= 800;
+    }
+
+    // A subgroup and an association are structural: no price, no buyer, nothing to hide from the
+    // person being gifted. The shape is pinned at every write because the panel builds it out of
+    // group members, and a list naming somebody outside the group would be an edge to nowhere.
+    // Uniqueness inside `memberUids` cannot be expressed (rules have no loop): the client validator
+    // `validateTeamMembership` rejects a duplicate, and the cost of a bad list is a wrong split,
+    // not a leak.
+    function validTeamShape(gid, data) {
+      return data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 80
+        && data.spendMode in ['even', 'wallet']
+        && data.memberUids is list
+        && data.memberUids.size() > 0
+        && data.memberUids.size() <= 50
+        && groupData(gid).memberUids.hasAll(data.memberUids);
+    }
+
+    function validAssociationShape(data) {
+      return data.fromUnitId is string
+        && data.fromUnitId.size() > 0
+        && data.fromUnitId.size() <= 100
+        && data.toUnitId is string
+        && data.toUnitId.size() > 0
+        && data.toUnitId.size() <= 100
+        && data.fromUnitId != data.toUnitId
+        && data.mode in ['manual', 'draw', 'mixed']
+        && data.active is bool;
     }
 
     // The one budget clause Firestore can actually decide: the price of a single wish against a
@@ -449,6 +557,44 @@ service cloud.firestore {
       allow delete: if isAdmin(gid) && memberUid != groupData(gid).ownerUid;
     }
 
+    // Ledger rows are immutable, transaction-coupled audit hints. Balances are always
+    // recomputed from wish state; this collection is not an authoritative aggregate.
+    match /groups/{gid}/ledger/{buyerUid}/events/{eventId} {
+      allow read: if isMember(gid) && uid() == buyerUid;
+      allow create: if isMember(gid)
+        && isMemberUid(gid, buyerUid)
+        && validLedgerEvent(gid, buyerUid, request.resource.data);
+    }
+
+    // ── subgrupos y asociaciones (T73) ─────────────────────────────────────────
+    // Readable by every member: these are the group's branches, not a purchase — a subgroup has no
+    // price and no buyer, so it cannot leak one. Written only by the owner and admins: the directed
+    // draw those edges feed is an admin action too, and a member who could rewrite an edge could
+    // redirect somebody else's gift.
+    match /groups/{gid}/teams/{teamId} {
+      allow read: if isMember(gid);
+
+      allow create: if isAdmin(gid) && validTeamShape(gid, request.resource.data);
+
+      allow update: if isAdmin(gid)
+        && changedKeys().hasOnly(['name', 'memberUids', 'spendMode', 'updatedAt'])
+        && validTeamShape(gid, request.resource.data);
+
+      allow delete: if isAdmin(gid);
+    }
+
+    match /groups/{gid}/associations/{associationId} {
+      allow read: if isMember(gid);
+
+      allow create: if isAdmin(gid) && validAssociationShape(request.resource.data);
+
+      allow update: if isAdmin(gid)
+        && changedKeys().hasOnly(['fromUnitId', 'toUnitId', 'mode', 'active', 'updatedAt'])
+        && validAssociationShape(request.resource.data);
+
+      allow delete: if isAdmin(gid);
+    }
+
     // ── wishes ─────────────────────────────────────────────────────────────────
     // Public face: one uniform rule for every member, deliberately with no per-document
     // condition. Firestore rejects an entire query when any candidate document fails the
@@ -512,6 +658,7 @@ service cloud.firestore {
               || (!exists(wishRef(gid, wishId))
                   && getAfter(wishRef(gid, wishId)).data.createdByUid == uid()))
           && request.resource.data.status == 'available'
+          && request.resource.data.get('revision', 0) == 0
           && request.resource.data.buyers == []
           && request.resource.data.buyerUids == []
           && request.resource.data.get('reservedByUid', null) == null
@@ -525,7 +672,7 @@ service cloud.firestore {
         //   reserved  → bought     a buyer of this reservation (or, before the uid mirror
         //                          existed, whoever reserved it)
         //   reserved  → available  whoever reserved it, or an admin
-        //   bought    → reserved   an admin, undoing a mistake
+        //   bought    → reserved   whoever marked it bought, or an admin, undoing a mistake
         //   X         → X          a buyer: their amount, their paid flag, the collaborators
         //
         // Who the caller is comes from the STORED document, never from the payload. Asking
@@ -541,8 +688,9 @@ service cloud.firestore {
           && request.resource.data.get('recipientUid', null) == resource.data.get('recipientUid', null)
           && changedKeys().hasOnly([
                'status', 'buyers', 'buyerUids', 'reservedByUid', 'openForMoreCollaborators',
-               'maxCollaborators', 'boughtAt', 'boughtByUid', 'updatedAt',
+               'maxCollaborators', 'boughtAt', 'boughtByUid', 'updatedAt', 'revision',
              ])
+          && request.resource.data.get('revision', 0) >= resource.data.get('revision', 0)
           && (
                (resource.data.status == 'available'
                  && request.resource.data.status == 'reserved'
@@ -573,7 +721,10 @@ service cloud.firestore {
                  && request.resource.data.get('reservedByUid', null) == null)
             || (resource.data.status == 'bought'
                  && request.resource.data.status == 'reserved'
-                 && isAdmin(gid)
+                 // Whoever closed the purchase can undo it — the buyer who marked it bought
+                 // — and an admin can always correct somebody else's. `buyers` stays pinned:
+                 // undoing a purchase changes the state, never who is in it.
+                 && (isAdmin(gid) || uid() == resource.data.get('boughtByUid', null))
                  && request.resource.data.buyers == resource.data.buyers)
             // Joining somebody else's open reservation: nobody new but the caller, one row
             // more, every row that was there preserved, and the mirror already complete so
@@ -728,6 +879,7 @@ service cloud.firestore {
           // cannot even read this document, let alone seed it.
           && request.resource.data.get('recipientUid', rid) == rid
           && request.resource.data.status == 'available'
+          && request.resource.data.get('revision', 0) == 0
           && request.resource.data.buyers == []
           && request.resource.data.buyerUids == []
           && request.resource.data.get('reservedByUid', null) == null
@@ -741,7 +893,7 @@ service cloud.firestore {
         //   reserved  → bought     a buyer of this reservation (or, before the uid mirror
         //                          existed, whoever reserved it)
         //   reserved  → available  whoever reserved it, or an admin
-        //   bought    → reserved   an admin, undoing a mistake
+        //   bought    → reserved   whoever marked it bought, or an admin, undoing a mistake
         //   X         → X          a buyer: their amount, their paid flag, the collaborators
         //
         // Who the caller is comes from the STORED document, never from the payload. Asking
@@ -757,8 +909,9 @@ service cloud.firestore {
           && request.resource.data.get('recipientUid', null) == resource.data.get('recipientUid', null)
           && changedKeys().hasOnly([
                'status', 'buyers', 'buyerUids', 'reservedByUid', 'openForMoreCollaborators',
-               'maxCollaborators', 'boughtAt', 'boughtByUid', 'updatedAt',
+               'maxCollaborators', 'boughtAt', 'boughtByUid', 'updatedAt', 'revision',
              ])
+          && request.resource.data.get('revision', 0) >= resource.data.get('revision', 0)
           && (
                (resource.data.status == 'available'
                  && request.resource.data.status == 'reserved'
@@ -789,7 +942,10 @@ service cloud.firestore {
                  && request.resource.data.get('reservedByUid', null) == null)
             || (resource.data.status == 'bought'
                  && request.resource.data.status == 'reserved'
-                 && isAdmin(gid)
+                 // Whoever closed the purchase can undo it — the buyer who marked it bought
+                 // — and an admin can always correct somebody else's. `buyers` stays pinned:
+                 // undoing a purchase changes the state, never who is in it.
+                 && (isAdmin(gid) || uid() == resource.data.get('boughtByUid', null))
                  && request.resource.data.buyers == resource.data.buyers)
             // Joining somebody else's open reservation: nobody new but the caller, one row
             // more, every row that was there preserved, and the mirror already complete so

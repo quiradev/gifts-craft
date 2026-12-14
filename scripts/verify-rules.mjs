@@ -14,7 +14,7 @@
  *
  * Usage: npm run verify:rules
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { initializeApp } from 'firebase/app';
@@ -40,8 +40,12 @@ import {
 import { getFirestore } from 'firebase/firestore';
 import { connectFirestoreEmulator } from 'firebase/firestore';
 
+const EMULATOR = process.env.RULES_EMULATOR === '1';
+const envPath = new URL('../.env', import.meta.url);
+const envText = existsSync(envPath) ? readFileSync(envPath, 'utf8') : '';
+if (!EMULATOR && !envText) throw new Error('Missing .env; required for live rules verification. Without it the emulator path needs RULES_EMULATOR=1.');
 const env = Object.fromEntries(
-  readFileSync(new URL('../.env', import.meta.url), 'utf8')
+  envText
     .split(/\r?\n/)
     .filter((line) => line.trim() && !line.startsWith('#') && line.includes('='))
     .map((line) => {
@@ -51,12 +55,12 @@ const env = Object.fromEntries(
 );
 
 const app = initializeApp({
-  apiKey: env.VITE_FIREBASE_API_KEY,
+  apiKey: env.VITE_FIREBASE_API_KEY ?? (EMULATOR ? 'demo-api-key' : undefined),
   authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
   projectId: process.env.RULES_EMULATOR === '1' ? 'demo-giftscraft' : env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: env.VITE_FIREBASE_APP_ID,
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET ?? (EMULATOR ? 'demo-giftscraft.appspot.com' : undefined),
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID ?? (EMULATOR ? '000000000000' : undefined),
+  appId: env.VITE_FIREBASE_APP_ID ?? (EMULATOR ? '1:000000000000:web:demo' : undefined),
 });
 
 const auth = getAuth(app);
@@ -68,7 +72,6 @@ const suffix = Date.now().toString(36);
  * the real project. Same payloads, same rules file, no production writes: it is what lets a
  * rule change be shown failing on the old rules and passing on the new ones.
  */
-const EMULATOR = process.env.RULES_EMULATOR === '1';
 const EMULATOR_PROJECT = 'demo-giftscraft';
 if (EMULATOR) {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
@@ -852,6 +855,67 @@ async function main() {
     for (const entry of left.docs) await deleteDoc(entry.ref);
   }, { allow: true });
 
+  // ── T73: subgroups and associations ────────────────────────────────────────
+  // Structural data: every member reads it (a subgroup has no price and no buyer, so it cannot
+  // leak a purchase), and only the owner and admins write it — a member who could edit an edge
+  // could redirect someone else's gift.
+  const teamOf = () => doc(collection(db, 'groups', groupRef.id, 'teams'));
+  const associationOf = () => doc(collection(db, 'groups', groupRef.id, 'associations'));
+  const teamBody = (over = {}) => ({
+    name: 'Casa',
+    memberUids: [owner.uid, member.uid],
+    spendMode: 'even',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...over,
+  });
+  const associationBody = (over = {}) => ({
+    fromUnitId: owner.uid,
+    toUnitId: member.uid,
+    mode: 'manual',
+    active: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...over,
+  });
+
+  const teamRef = teamOf();
+  const associationRef = associationOf();
+
+  await signInAs(owner);
+  await check('the owner writes a subgroup of group members', () => setDoc(teamRef, teamBody()), { allow: true });
+  await check('a subgroup cannot name somebody outside the group', () =>
+    setDoc(teamOf(), teamBody({ memberUids: [owner.uid, 'some-uid-that-never-joined'] })), { allow: false });
+  await check('a subgroup cannot be empty', () => setDoc(teamOf(), teamBody({ memberUids: [] })), { allow: false });
+  await check('a subgroup with a spend mode the app does not know is refused', () =>
+    setDoc(teamOf(), teamBody({ spendMode: 'split' })), { allow: false });
+
+  await check('the owner writes an association between two units', () => setDoc(associationRef, associationBody()), { allow: true });
+  await check('an association pointing a unit at itself is refused', () =>
+    setDoc(associationOf(), associationBody({ toUnitId: owner.uid })), { allow: false });
+  await check('an association with a mode the app does not know is refused', () =>
+    setDoc(associationOf(), associationBody({ mode: 'random' })), { allow: false });
+  await check('an association without a boolean active flag is refused', () =>
+    setDoc(associationOf(), associationBody({ active: 'yes' })), { allow: false });
+
+  await signInAs(member);
+  await check('a plain member CAN read the subgroups and associations', async () => {
+    await getDocs(collection(db, 'groups', groupRef.id, 'teams'));
+    await getDocs(collection(db, 'groups', groupRef.id, 'associations'));
+  }, { allow: true });
+  await check('a plain member CANNOT write a subgroup', () => setDoc(teamOf(), teamBody()), { allow: false });
+  await check('a plain member CANNOT write an association', () => setDoc(associationOf(), associationBody()), { allow: false });
+  await check('a plain member CANNOT edit or delete what the owner built', async () => {
+    await updateDoc(teamRef, { name: 'nope', updatedAt: serverTimestamp() });
+  }, { allow: false });
+
+  await signInAs(owner);
+  await check('the owner CAN rename and then delete a subgroup, and delete its association', async () => {
+    await updateDoc(teamRef, { name: 'Casa 2', updatedAt: serverTimestamp() });
+    await deleteDoc(teamRef);
+    await deleteDoc(associationRef);
+  }, { allow: true });
+
   // ── B2: the recipient of the buyer space comes from the wish, not from the copy ───────
   // The request that used to hand the buyer list to the person the gift is for: a wish written
   // for the owner, with a private state that names somebody else. `create` now ties the copy to
@@ -1194,6 +1258,7 @@ async function main() {
     batch.set(state2Ref, {
       recipientUid: member.uid,
       status: 'available',
+      revision: 0,
       isSurprise: false,
       priceCents: 1500,
       reservedByUid: null,
@@ -1211,15 +1276,94 @@ async function main() {
     getDoc(state2Ref), { allow: false });
 
   await signInAs(other);
-  await check('a member CAN reserve an available wish', () =>
-    updateDoc(state2Ref, {
+  async function writeReservedState(revision, reservedByUid, buyerUid = other.uid) {
+    const batch = writeBatch(db);
+    batch.set(state2Ref, {
+      recipientUid: member.uid,
       status: 'reserved',
+      revision,
+      reservedByUid,
+      buyers: [{ uid: buyerUid, alias: '#1', amountCents: 1500, paid: false }],
+      buyerUids: [buyerUid],
+      openForMoreCollaborators: false,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  const state2Event1 = doc(db, 'groups', groupRef.id, 'ledger', other.uid, 'events', `${wish2Ref.id}_1`);
+  const state2Event2 = doc(db, 'groups', groupRef.id, 'ledger', other.uid, 'events', `${wish2Ref.id}_2`);
+  await check('a member CAN reserve an available wish with its ledger event atomically', async () => {
+    const batch = writeBatch(db);
+    batch.update(state2Ref, {
+      status: 'reserved',
+      revision: 1,
       reservedByUid: other.uid,
       buyers: [{ uid: other.uid, alias: '#1', amountCents: 1500, paid: false }],
       buyerUids: [other.uid],
       openForMoreCollaborators: false,
       updatedAt: serverTimestamp(),
-    }), { allow: true });
+    });
+    batch.set(state2Event1, {
+      wishId: wish2Ref.id,
+      recipientUid: member.uid,
+      isSurprise: false,
+      revision: 1,
+      buyerUid: other.uid,
+      actorUid: other.uid,
+      fromStatus: 'available',
+      toStatus: 'reserved',
+      amountCents: 1500,
+      deltaBoughtCents: 0,
+      deltaReservedCents: 1500,
+      reason: null,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: true });
+
+  await check('the buyer CAN read their own ledger event', () => getDoc(state2Event1), { allow: true });
+  await signInAs(owner);
+  await check('an admin CANNOT read another buyer ledger event', () => getDoc(state2Event1), { allow: false });
+
+
+  await check('a buyer CANNOT seed the reserved state of a wish they do not own', async () => {
+    const batch = writeBatch(db);
+    batch.update(state2Ref, {
+      status: 'reserved',
+      revision: 1,
+      reservedByUid: other.uid,
+      buyers: [{ uid: other.uid, alias: '#1', amountCents: 1500, paid: false }],
+      buyerUids: [other.uid],
+      openForMoreCollaborators: false,
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(state2Event1, {
+      wishId: wish2Ref.id, recipientUid: member.uid, isSurprise: false, revision: 1,
+      buyerUid: other.uid, actorUid: other.uid, fromStatus: 'available', toStatus: 'reserved',
+      amountCents: 1500, deltaBoughtCents: 0, deltaReservedCents: 1500,
+      reason: null, createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: false });
+  await signInAs(other);
+  await check('a buyer CANNOT create an orphan ledger event', () => setDoc(
+    doc(db, 'groups', groupRef.id, 'ledger', other.uid, 'events', `${wish2Ref.id}_orphan`),
+    {
+      wishId: wish2Ref.id,
+      recipientUid: member.uid,
+      isSurprise: false,
+      revision: 99,
+      buyerUid: other.uid,
+      actorUid: other.uid,
+      fromStatus: 'reserved',
+      toStatus: 'reserved',
+      amountCents: 1500,
+      deltaBoughtCents: 0,
+      deltaReservedCents: 0,
+      reason: null,
+      createdAt: serverTimestamp(),
+    },
+  ), { allow: false });
 
   await check('a buyer CAN confirm the purchase of the second wish', () =>
     updateDoc(state2Ref, {
@@ -1228,6 +1372,32 @@ async function main() {
       boughtByUid: other.uid,
       buyerUids: [other.uid],
       openForMoreCollaborators: false,
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  await signInAs(member);
+  await check('a co-member CANNOT undo a purchase somebody else marked bought', () =>
+    updateDoc(state2Ref, {
+      status: 'reserved',
+      boughtAt: null,
+      boughtByUid: null,
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+
+  await signInAs(other);
+  await check('the buyer who marked it bought CAN undo the purchase', () =>
+    updateDoc(state2Ref, {
+      status: 'reserved',
+      boughtAt: null,
+      boughtByUid: null,
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  await check('and CAN mark it bought again afterwards', () =>
+    updateDoc(state2Ref, {
+      status: 'bought',
+      boughtAt: serverTimestamp(),
+      boughtByUid: other.uid,
       updatedAt: serverTimestamp(),
     }), { allow: true });
 
@@ -1241,13 +1411,41 @@ async function main() {
       updatedAt: serverTimestamp(),
     }), { allow: false });
 
-  await check('the admin CAN reopen a bought gift as reserved', () =>
-    updateDoc(state2Ref, {
+  await check('an admin CANNOT reverse a purchase without an audit reason', async () => {
+    const batch = writeBatch(db);
+    batch.update(state2Ref, {
       status: 'reserved',
+      revision: 2,
       boughtAt: null,
       boughtByUid: null,
       updatedAt: serverTimestamp(),
-    }), { allow: true });
+    });
+    batch.set(state2Event2, {
+      wishId: wish2Ref.id, recipientUid: member.uid, isSurprise: false, revision: 2,
+      buyerUid: other.uid, actorUid: owner.uid, fromStatus: 'bought', toStatus: 'reserved',
+      amountCents: 1500, deltaBoughtCents: -1500, deltaReservedCents: 1500,
+      reason: null, createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: false });
+
+  await check('the admin CAN reopen a bought gift as reserved with a reason', async () => {
+    const batch = writeBatch(db);
+    batch.update(state2Ref, {
+      status: 'reserved',
+      revision: 2,
+      boughtAt: null,
+      boughtByUid: null,
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(state2Event2, {
+      wishId: wish2Ref.id, recipientUid: member.uid, isSurprise: false, revision: 2,
+      buyerUid: other.uid, actorUid: owner.uid, fromStatus: 'bought', toStatus: 'reserved',
+      amountCents: 1500, deltaBoughtCents: -1500, deltaReservedCents: 1500,
+      reason: 'Correction requested by group admin', createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: true });
 
   await check('the admin CAN release a reservation afterwards', () =>
     updateDoc(state2Ref, {
@@ -1600,6 +1798,30 @@ async function main() {
   await check('admin CAN anchor the money on the recipient and keep a brake', () =>
     updateDoc(groupRef, settingsWith({ budgetScope: 'recipient', maxSpendPerGiverCents: 12000 })),
     { allow: true });
+
+  await check('admin CAN store the v2 birthday-pot dimensions', () =>
+    updateDoc(groupRef, settingsWith({
+      mode: 'birthday_pot', topology: 'many_to_one', participantUnit: 'individual',
+      accountingScope: 'per_recipient', amountMode: 'equal_pot', giftCountMode: 'unlimited',
+      giftCountUnit: null, subgroupMultiplier: null, splitMode: 'even', potTargetCents: 50000,
+      activeParticipantCount: 6,
+    })), { allow: true });
+  await check('admin CANNOT pair an unassigned topology with a recipient budget', () =>
+    updateDoc(groupRef, settingsWith({ topology: 'unassigned', accountingScope: 'per_recipient' })),
+    { allow: false });
+  await check('admin CANNOT store an unknown accounting scope', () =>
+    updateDoc(groupRef, settingsWith({ accountingScope: 'per-donor' })), { allow: false });
+  await check('admin CANNOT store an unknown topology', () =>
+    updateDoc(groupRef, settingsWith({ topology: 'star' })), { allow: false });
+
+  await check('admin CANNOT pair an individual unit with a subgroup multiplier', () =>
+    updateDoc(groupRef, settingsWith({ subgroupMultiplier: 'per_emitter_member' })), { allow: false });
+  await check('admin CANNOT store fixed amount mode with unequal bounds', () =>
+    updateDoc(groupRef, settingsWith({ amountMode: 'fixed', minBudgetCents: 100, maxBudgetCents: 200 })),
+    { allow: false });
+  await check('admin CANNOT store an exact gift count with unequal bounds', () =>
+    updateDoc(groupRef, settingsWith({ giftCountMode: 'exact', minGifts: 1, maxGifts: 2 })),
+    { allow: false });
 
   // Negative cases next to the positive one: a later widening of the shape fails here.
   await check('admin CANNOT store an anchor nobody knows', () =>

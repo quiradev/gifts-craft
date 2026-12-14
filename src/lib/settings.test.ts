@@ -9,6 +9,58 @@ import {
 } from './settings';
 import type { GroupSettings } from './settings';
 
+describe('financial schema v2 compatibility', () => {
+  it.each([
+    ['gift', 'per_gift'],
+    ['person', 'per_giver'],
+    ['recipient', 'per_recipient'],
+  ] as const)('maps legacy budget scope %s to %s', (legacyScope, canonicalScope) => {
+    const legacy = { ...DEFAULT_PRESETS.custom, budgetScope: legacyScope } as Partial<GroupSettings>;
+    delete (legacy as Partial<GroupSettings>).accountingScope;
+    expect(normalizeSettings(legacy).accountingScope).toBe(canonicalScope);
+  });
+
+  it('hydrates absent v2 dimensions from legacy limits rather than overriding their meaning', () => {
+    const legacy = {
+      ...DEFAULT_PRESETS.all_to_all,
+      maxGifts: 3,
+      minGifts: 2,
+      maxBudgetCents: 500,
+    } as Partial<GroupSettings>;
+    delete legacy.topology;
+    delete legacy.accountingScope;
+    delete legacy.amountMode;
+    delete legacy.giftCountMode;
+    expect(normalizeSettings(legacy)).toMatchObject({
+      topology: 'all_to_all', accountingScope: 'per_gift', amountMode: 'range', giftCountMode: 'range',
+    });
+  });
+
+  it('provides birthday-pot and blind-bag presets with explicit topology', () => {
+    expect(DEFAULT_PRESETS.birthday_pot).toMatchObject({
+      topology: 'many_to_one', accountingScope: 'per_recipient', amountMode: 'equal_pot', splitMode: 'even',
+    });
+    expect(DEFAULT_PRESETS.blind_bag).toMatchObject({ topology: 'unassigned', amountMode: 'open' });
+  });
+
+  it.each([
+    [{ topology: 'unassigned', accountingScope: 'per_recipient' }, 'unassigned_scope_incompatible'],
+    [{ topology: 'many_to_one', accountingScope: 'per_relation' }, 'many_to_one_scope_incompatible'],
+    [{ participantUnit: 'individual', accountingScope: 'per_relation_fixed' }, 'fixed_relation_requires_subgroups'],
+    [{ participantUnit: 'individual', subgroupMultiplier: 'per_emitter_member' }, 'subgroup_options_require_subgroups'],
+    [{ amountMode: 'fixed', enableMoneyTracking: true, minBudgetCents: 500, maxBudgetCents: 600 }, 'fixed_amount_requires_equal_bounds'],
+    [{ amountMode: 'equal_pot', accountingScope: 'per_giver' }, 'equal_pot_requires_recipient_scope'],
+    [{ giftCountMode: 'exact', minGifts: 2, maxGifts: 3 }, 'exact_gift_count_requires_equal_bounds'],
+  ] as const)('rejects incompatible financial configuration %#', (overrides, issue) => {
+    const settings = normalizeSettings({ ...DEFAULT_PRESETS.custom, ...overrides });
+    expect(validateSettings(settings, 4).issues.map(({ code }) => code)).toContain(issue);
+  });
+  it.each([0, -1, 1.5, 101])('rejects invalid active participant count %s before normalization', (count) => {
+    const settings = { ...DEFAULT_PRESETS.custom, activeParticipantCount: count };
+    expect(validateSettings(settings, 4).issues.map(({ code }) => code)).toContain('active_participant_count_invalid');
+  });
+});
+
 describe('budget mode', () => {
   it('defaults to flexible so groups created before the setting keep not being blocked', () => {
     const settings = normalizeSettings({ ...DEFAULT_PRESETS.all_to_all, budgetMode: undefined });

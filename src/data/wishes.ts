@@ -11,11 +11,13 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import type { Firestore, Query, QuerySnapshot } from 'firebase/firestore';
+import type { Firestore, Query, QuerySnapshot, Transaction } from 'firebase/firestore';
 import { db } from '../firebase';
 import { isSurpriseWish, nextAlias, normalizePriority, wishDocPath } from '../lib/wishes';
 import { wishImagePath } from './wishImages';
 import type { Buyer, Wish, WishPrivate, WishPublic } from '../lib/wishes';
+import { ledgerDeltas } from '../lib/finance';
+import type { LedgerBuyer } from '../lib/finance';
 import { AppError } from './groups';
 
 /**
@@ -83,11 +85,62 @@ const faceRef = (firestore: Firestore, groupId: string, wish: WishRef) =>
 const stateRef = (firestore: Firestore, groupId: string, wish: WishRef) =>
   doc(firestore, `${wishDocPath(groupId, wish)}/private/state`);
 
+function nextFinancialRevision(state: WishPrivate): number {
+  const revision = Number.isSafeInteger(state.revision) && (state.revision ?? -1) >= 0 ? state.revision! : 0;
+  if (revision >= Number.MAX_SAFE_INTEGER - 1) throw new AppError('unavailable');
+  return revision + 1;
+}
+
+function requireValidCents(value: number | null): void {
+  if (value !== null && (!Number.isSafeInteger(value) || value < 0)) throw new AppError('collision');
+}
+
+function recordFinancialTransition(input: {
+  tx: Transaction;
+  firestore: Firestore;
+  groupId: string;
+  wish: WishRef;
+  actorUid: string;
+  revision: number;
+  from: WishPrivate;
+  toStatus: WishPrivate['status'];
+  toBuyers: Buyer[];
+  reason?: string | null;
+}): void {
+  const deltas = ledgerDeltas({
+    fromStatus: input.from.status,
+    toStatus: input.toStatus,
+    fromPriceCents: input.from.priceCents ?? null,
+    toPriceCents: input.from.priceCents ?? null,
+    fromBuyers: (input.from.buyers ?? []) as LedgerBuyer[],
+    toBuyers: input.toBuyers as LedgerBuyer[],
+  });
+  for (const delta of deltas) {
+    if (delta.deltaBoughtCents === 0 && delta.deltaReservedCents === 0 && input.from.status === input.toStatus) continue;
+    const eventId = `${input.wish.id}_${input.revision}`;
+    input.tx.set(doc(input.firestore, 'groups', input.groupId, 'ledger', delta.buyerUid, 'events', eventId), {
+      wishId: input.wish.id,
+      recipientUid: input.wish.recipientUid,
+      isSurprise: isSurpriseWish(input.wish),
+      revision: input.revision,
+      buyerUid: delta.buyerUid,
+      actorUid: input.actorUid,
+      fromStatus: input.from.status,
+      toStatus: input.toStatus,
+      amountCents: delta.amountCents,
+      deltaBoughtCents: delta.deltaBoughtCents,
+      deltaReservedCents: delta.deltaReservedCents,
+      reason: input.reason ?? null,
+      createdAt: serverTimestamp(),
+    });
+  }
+}
+
 export function subscribeWishes(
   groupId: string,
   scope: { viewerUid: string; memberUids: string[] },
   onChange: (wishes: Wish[]) => void,
-  options: { eager?: boolean } = {},
+  options: { eager?: boolean; onError?: (code: string) => void } = {},
 ): WishFeed {
   if (!db) return { unsubscribe: () => undefined, watch: () => undefined };
   const firestore = db;
@@ -125,8 +178,11 @@ export function subscribeWishes(
         states.set(wishId, snapshot.exists() ? (snapshot.data() as WishPrivate) : null);
         emit();
       },
-      () => {
+      (error) => {
         // Permission denied is the expected answer for the recipient of a wish: not an error.
+        if ((error as { code?: string }).code !== 'permission-denied') {
+          options.onError?.((error as { code?: string }).code ?? 'unknown');
+        }
         states.set(wishId, null);
         emit();
       },
@@ -180,10 +236,12 @@ export function subscribeWishes(
         // A denied surprises bucket must not empty the board: only the main list is required.
         console.warn(`[wishes] ${label} denied`, error.code);
         if (!required) {
+          if (error.code !== 'permission-denied') options.onError?.(error.code);
           sources.set(key, new Map());
           reconcile();
           return;
         }
+        options.onError?.(error.code);
         onChange([]);
       },
     );
@@ -282,6 +340,9 @@ export async function createWish(groupId: string, draft: WishDraft): Promise<str
       buyerUids: [],
       openForMoreCollaborators: false,
       maxCollaborators: null,
+      revision: 0,
+      boughtAt: null,
+      boughtByUid: null,
       updatedAt: serverTimestamp(),
     });
   }
@@ -320,6 +381,7 @@ export async function reserveWish(input: {
   amountCents: number | null;
   openForMoreCollaborators: boolean;
 }): Promise<void> {
+  requireValidCents(input.amountCents);
   const firestore = requireDb();
   await runTransaction(firestore, async (tx) => {
     const ref = stateRef(firestore, input.groupId, input.wish);
@@ -327,9 +389,9 @@ export async function reserveWish(input: {
     if (!snapshot.exists()) throw new AppError('unavailable');
     const state = snapshot.data() as WishPrivate;
     if (state.recipientUid === input.uid) throw new AppError('unavailable');
+    // A retry after the first commit is a no-op, not a collision.
+    if (state.status === 'reserved' && state.buyers.some((buyer) => buyer.uid === input.uid)) return;
     if (state.status !== 'available') throw new AppError('collision');
-    // Idempotence: a double tap must not duplicate the buyer.
-    if (state.buyers.some((buyer) => buyer.uid === input.uid)) return;
 
     const buyer: Buyer = {
       uid: input.uid,
@@ -337,12 +399,18 @@ export async function reserveWish(input: {
       amountCents: input.amountCents,
       paid: false,
     };
+    const revision = nextFinancialRevision(state);
+    recordFinancialTransition({
+      tx, firestore, groupId: input.groupId, wish: input.wish, actorUid: input.uid,
+      revision, from: state, toStatus: 'reserved', toBuyers: [buyer],
+    });
     tx.update(ref, {
       status: 'reserved',
       reservedByUid: input.uid,
       buyers: [buyer],
       buyerUids: [buyer.uid],
       openForMoreCollaborators: input.openForMoreCollaborators,
+      revision,
       updatedAt: serverTimestamp(),
     });
   });
@@ -355,6 +423,7 @@ export async function joinWish(input: {
   amountCents: number | null;
   maxCollaborators: number | null;
 }): Promise<void> {
+  requireValidCents(input.amountCents);
   const firestore = requireDb();
   await runTransaction(firestore, async (tx) => {
     const ref = stateRef(firestore, input.groupId, input.wish);
@@ -364,6 +433,7 @@ export async function joinWish(input: {
     if (state.recipientUid === input.uid) throw new AppError('unavailable');
     if (state.status !== 'reserved') throw new AppError('collision');
     if (state.buyers.some((buyer) => buyer.uid === input.uid)) return;
+    if (!state.openForMoreCollaborators) throw new AppError('collision');
     const max = input.maxCollaborators ?? state.maxCollaborators;
     if (max !== null && state.buyers.length >= max) throw new AppError('collision');
 
@@ -374,7 +444,12 @@ export async function joinWish(input: {
       paid: false,
     };
     const buyers = [...state.buyers, buyer];
-    tx.update(ref, { buyers, buyerUids: buyers.map((entry) => entry.uid), updatedAt: serverTimestamp() });
+    const revision = nextFinancialRevision(state);
+    recordFinancialTransition({
+      tx, firestore, groupId: input.groupId, wish: input.wish, actorUid: input.uid,
+      revision, from: state, toStatus: 'reserved', toBuyers: buyers,
+    });
+    tx.update(ref, { buyers, buyerUids: buyers.map((entry) => entry.uid), revision, updatedAt: serverTimestamp() });
   });
 }
 
@@ -384,16 +459,25 @@ export async function setBuyerAmount(input: {
   uid: string;
   amountCents: number | null;
 }): Promise<void> {
+  requireValidCents(input.amountCents);
   const firestore = requireDb();
   await runTransaction(firestore, async (tx) => {
     const ref = stateRef(firestore, input.groupId, input.wish);
     const snapshot = await tx.get(ref);
     if (!snapshot.exists()) throw new AppError('unavailable');
     const state = snapshot.data() as WishPrivate;
+    const currentBuyer = state.buyers.find((buyer) => buyer.uid === input.uid);
+    if (!currentBuyer) throw new AppError('unavailable');
+    if (currentBuyer.amountCents === input.amountCents) return;
     const buyers = state.buyers.map((buyer) =>
       buyer.uid === input.uid ? { ...buyer, amountCents: input.amountCents } : buyer,
     );
-    tx.update(ref, { buyers, buyerUids: buyers.map((entry) => entry.uid), updatedAt: serverTimestamp() });
+    const revision = nextFinancialRevision(state);
+    recordFinancialTransition({
+      tx, firestore, groupId: input.groupId, wish: input.wish, actorUid: input.uid,
+      revision, from: state, toStatus: state.status, toBuyers: buyers,
+    });
+    tx.update(ref, { buyers, buyerUids: buyers.map((entry) => entry.uid), revision, updatedAt: serverTimestamp() });
   });
 }
 
@@ -412,7 +496,12 @@ export async function setBuyerPaid(input: {
     const buyers = state.buyers.map((buyer) =>
       buyer.uid === input.uid ? { ...buyer, paid: input.paid } : buyer,
     );
-    tx.update(ref, { buyers, buyerUids: buyers.map((entry) => entry.uid), updatedAt: serverTimestamp() });
+    const revision = nextFinancialRevision(state);
+    recordFinancialTransition({
+      tx, firestore, groupId: input.groupId, wish: input.wish, actorUid: input.uid,
+      revision, from: state, toStatus: state.status, toBuyers: buyers,
+    });
+    tx.update(ref, { buyers, buyerUids: buyers.map((entry) => entry.uid), revision, updatedAt: serverTimestamp() });
   });
 }
 
@@ -423,8 +512,14 @@ export async function confirmBought(input: { groupId: string; wish: WishRef; uid
     const snapshot = await tx.get(ref);
     if (!snapshot.exists()) throw new AppError('unavailable');
     const state = snapshot.data() as WishPrivate;
+    if (state.status === 'bought' && state.boughtByUid === input.uid) return;
     if (state.status !== 'reserved') throw new AppError('collision');
     if (!state.buyers.some((buyer) => buyer.uid === input.uid)) throw new AppError('unavailable');
+    const revision = nextFinancialRevision(state);
+    recordFinancialTransition({
+      tx, firestore, groupId: input.groupId, wish: input.wish, actorUid: input.uid,
+      revision, from: state, toStatus: 'bought', toBuyers: state.buyers,
+    });
     // The buyers of a gift do not change when it is marked bought: the rules pin the array
     // so that confirming cannot empty somebody else's row on the way. The uid mirror is
     // rewritten anyway, which is also what upgrades a document written before it existed.
@@ -434,23 +529,76 @@ export async function confirmBought(input: { groupId: string; wish: WishRef; uid
       boughtByUid: input.uid,
       openForMoreCollaborators: false,
       buyerUids: state.buyers.map((buyer) => buyer.uid),
+      revision,
       updatedAt: serverTimestamp(),
     });
   });
 }
 
-export async function releaseWish(input: { groupId: string; wish: WishRef }): Promise<void> {
+/**
+ * Undoes a purchase: `bought` back to `reserved`, with the same buyers and the same amounts.
+ * The state document keeps every field the reservation had; only the purchase stamp goes away,
+ * so the item shows up again as reserved and can be marked bought once more.
+ */
+export async function reopenPurchase(input: {
+  groupId: string;
+  wish: WishRef;
+  actorUid: string;
+  isAdmin: boolean;
+  reason?: string | null;
+}): Promise<void> {
+  if (input.isAdmin && !input.reason?.trim()) throw new AppError('collision', 'reason required');
   const firestore = requireDb();
   await runTransaction(firestore, async (tx) => {
     const ref = stateRef(firestore, input.groupId, input.wish);
     const snapshot = await tx.get(ref);
     if (!snapshot.exists()) throw new AppError('unavailable');
+    const state = snapshot.data() as WishPrivate;
+    if (state.status !== 'bought') throw new AppError('collision');
+    if (!input.isAdmin && state.boughtByUid !== input.actorUid) throw new AppError('unavailable');
+    if (input.isAdmin && state.boughtByUid !== input.actorUid && !input.reason?.trim()) throw new AppError('collision');
+    const revision = nextFinancialRevision(state);
+    recordFinancialTransition({
+      tx, firestore, groupId: input.groupId, wish: input.wish, actorUid: input.actorUid,
+      revision, from: state, toStatus: 'reserved', toBuyers: state.buyers,
+      reason: input.reason?.trim() || null,
+    });
+    tx.update(ref, {
+      status: 'reserved',
+      boughtAt: null,
+      boughtByUid: null,
+      openForMoreCollaborators: false,
+      revision,
+      updatedAt: serverTimestamp(),
+    });
+  });
+}
+
+export async function releaseWish(input: { groupId: string; wish: WishRef; actorUid: string; isAdmin: boolean }): Promise<void> {
+  const firestore = requireDb();
+  await runTransaction(firestore, async (tx) => {
+    const ref = stateRef(firestore, input.groupId, input.wish);
+    const snapshot = await tx.get(ref);
+    if (!snapshot.exists()) throw new AppError('unavailable');
+    const state = snapshot.data() as WishPrivate;
+    if (state.status === 'available') return;
+    if (state.status !== 'reserved') throw new AppError('collision');
+    if (!input.isAdmin && state.reservedByUid !== input.actorUid) throw new AppError('unavailable');
+    const revision = nextFinancialRevision(state);
+    recordFinancialTransition({
+      tx, firestore, groupId: input.groupId, wish: input.wish, actorUid: input.actorUid,
+      revision, from: state, toStatus: 'available', toBuyers: [],
+    });
     tx.update(ref, {
       status: 'available',
       reservedByUid: null,
       buyers: [],
       buyerUids: [],
       openForMoreCollaborators: false,
+      maxCollaborators: null,
+      boughtAt: null,
+      boughtByUid: null,
+      revision,
       updatedAt: serverTimestamp(),
     });
   });
@@ -573,6 +721,9 @@ export async function moveWishVisibility(input: {
             buyerUids: [],
             openForMoreCollaborators: false,
             maxCollaborators: null,
+            revision: 0,
+            boughtAt: null,
+            boughtByUid: null,
             updatedAt: serverTimestamp(),
           },
     );

@@ -1,6 +1,14 @@
 /** Rules engine primitives: presets, normalisation and validation. No UI copy here. */
 
-export type GameMode = 'secret_santa' | 'all_to_all' | 'custom';
+export type GameMode = 'secret_santa' | 'all_to_all' | 'custom' | 'birthday_pot' | 'blind_bag';
+export type Topology = 'one_to_one' | 'all_to_all' | 'many_to_one' | 'directed' | 'unassigned';
+export type ParticipantUnit = 'individual' | 'subgroup';
+export type AccountingScope = 'per_gift' | 'per_relation' | 'per_giver' | 'per_recipient' | 'per_relation_fixed';
+export type AmountMode = 'range' | 'fixed' | 'equal_pot' | 'open';
+export type GiftCountMode = 'exact' | 'range' | 'unlimited';
+export type GiftCountUnit = 'per_subgroup' | 'per_recipient_member';
+export type SubgroupMultiplier = 'per_emitter_member' | 'per_recipient_member';
+export type SplitMode = 'even' | 'wallet' | 'custom';
 export type VisibilityMode = 'visual' | 'hidden';
 export type WishlistMode = 'strict_list' | 'flexible' | 'free_ideas';
 /**
@@ -25,6 +33,17 @@ export type BudgetMode = 'strict' | 'flexible';
 
 export type GroupSettings = {
   mode: GameMode;
+  /** Canonical dimensions; `budgetScope` remains the legacy UI/storage alias until T70. */
+  topology: Topology;
+  participantUnit: ParticipantUnit;
+  accountingScope: AccountingScope;
+  amountMode: AmountMode;
+  giftCountMode: GiftCountMode;
+  giftCountUnit: GiftCountUnit | null;
+  subgroupMultiplier: SubgroupMultiplier | null;
+  splitMode: SplitMode;
+  potTargetCents: number | null;
+  activeParticipantCount: number | null;
   maxGifts: number | null;
   minGifts: number | null;
   maxBudgetCents: number | null;
@@ -47,6 +66,16 @@ export type GroupSettings = {
 export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
   secret_santa: {
     mode: 'secret_santa',
+    topology: 'one_to_one',
+    participantUnit: 'individual',
+    accountingScope: 'per_giver',
+    amountMode: 'range',
+    giftCountMode: 'exact',
+    giftCountUnit: null,
+    subgroupMultiplier: null,
+    splitMode: 'wallet',
+    potTargetCents: null,
+    activeParticipantCount: null,
     maxGifts: 1,
     minGifts: 1,
     maxBudgetCents: null,
@@ -64,6 +93,16 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
   },
   all_to_all: {
     mode: 'all_to_all',
+    topology: 'all_to_all',
+    participantUnit: 'individual',
+    accountingScope: 'per_gift',
+    amountMode: 'range',
+    giftCountMode: 'unlimited',
+    giftCountUnit: null,
+    subgroupMultiplier: null,
+    splitMode: 'wallet',
+    potTargetCents: null,
+    activeParticipantCount: null,
     maxGifts: null,
     minGifts: null,
     maxBudgetCents: null,
@@ -79,6 +118,16 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
   },
   custom: {
     mode: 'custom',
+    topology: 'directed',
+    participantUnit: 'individual',
+    accountingScope: 'per_gift',
+    amountMode: 'range',
+    giftCountMode: 'unlimited',
+    giftCountUnit: null,
+    subgroupMultiplier: null,
+    splitMode: 'wallet',
+    potTargetCents: null,
+    activeParticipantCount: null,
     maxGifts: null,
     minGifts: null,
     maxBudgetCents: null,
@@ -92,6 +141,24 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     visibilityMode: 'visual',
     wishlistMode: 'flexible',
   },
+  birthday_pot: {
+    mode: 'birthday_pot', topology: 'many_to_one', participantUnit: 'individual',
+    accountingScope: 'per_recipient', amountMode: 'equal_pot', giftCountMode: 'unlimited',
+    giftCountUnit: null, subgroupMultiplier: null, splitMode: 'even', potTargetCents: null,
+    activeParticipantCount: null, maxGifts: null, minGifts: null, maxBudgetCents: null,
+    minBudgetCents: null, budgetScope: 'recipient', budgetMode: 'flexible',
+    maxSpendPerGiverCents: null, enableMoneyTracking: true, allowCollaborations: true,
+    maxCollaboratorsPerGift: null, visibilityMode: 'visual', wishlistMode: 'flexible',
+  },
+  blind_bag: {
+    mode: 'blind_bag', topology: 'unassigned', participantUnit: 'individual',
+    accountingScope: 'per_gift', amountMode: 'open', giftCountMode: 'unlimited',
+    giftCountUnit: null, subgroupMultiplier: null, splitMode: 'wallet', potTargetCents: null,
+    activeParticipantCount: null, maxGifts: null, minGifts: null, maxBudgetCents: null,
+    minBudgetCents: null, budgetScope: 'gift', budgetMode: 'flexible',
+    maxSpendPerGiverCents: null, enableMoneyTracking: false, allowCollaborations: true,
+    maxCollaboratorsPerGift: null, visibilityMode: 'visual', wishlistMode: 'free_ideas',
+  },
 };
 
 function clamp(value: number, min: number, max: number): number {
@@ -99,13 +166,30 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 const BUDGET_SCOPES: readonly BudgetScope[] = ['gift', 'person', 'recipient'];
+const ACCOUNTING_SCOPES: readonly AccountingScope[] = [
+  'per_gift', 'per_relation', 'per_giver', 'per_recipient', 'per_relation_fixed',
+];
+const TOPOLOGIES: readonly Topology[] = ['one_to_one', 'all_to_all', 'many_to_one', 'directed', 'unassigned'];
+const AMOUNT_MODES: readonly AmountMode[] = ['range', 'fixed', 'equal_pot', 'open'];
+const GIFT_COUNT_MODES: readonly GiftCountMode[] = ['exact', 'range', 'unlimited'];
+const GIFT_COUNT_UNITS: readonly GiftCountUnit[] = ['per_subgroup', 'per_recipient_member'];
+const SUBGROUP_MULTIPLIERS: readonly SubgroupMultiplier[] = ['per_emitter_member', 'per_recipient_member'];
+const PARTICIPANT_UNITS: readonly ParticipantUnit[] = ['individual', 'subgroup'];
+const SPLIT_MODES: readonly SplitMode[] = ['even', 'wallet', 'custom'];
+const GAME_MODES: readonly GameMode[] = ['secret_santa', 'all_to_all', 'custom', 'birthday_pot', 'blind_bag'];
 /** Same ceiling `firestore.rules` enforces: a gift count outside it is refused on save. */
 export const MAX_GIFTS_PER_GIVER = 50;
 const MAX_CENTS = 100_000_000;
+const MAX_ACTIVE_PARTICIPANTS = 100;
 
 function normaliseCents(value: number | null): number | null {
   if (value === null || !Number.isFinite(value)) return null;
   return clamp(Math.round(value), 0, MAX_CENTS);
+}
+
+function normaliseParticipantCount(value: number | null): number | null {
+  if (value === null || !Number.isFinite(value) || value < 1) return null;
+  return clamp(Math.round(value), 1, MAX_ACTIVE_PARTICIPANTS);
 }
 
 function normaliseGifts(value: number | null): number | null {
@@ -115,8 +199,40 @@ function normaliseGifts(value: number | null): number | null {
 
 /** Makes illegal combinations unrepresentable instead of merely discouraged. */
 export function normalizeSettings(input: Partial<GroupSettings>): GroupSettings {
-  const base = DEFAULT_PRESETS[input.mode ?? 'custom'];
-  const settings: GroupSettings = { ...base, ...input };
+  const requestedMode = input.mode;
+  const mode = requestedMode && GAME_MODES.includes(requestedMode) ? requestedMode : 'custom';
+  const base = DEFAULT_PRESETS[mode];
+  const settings: GroupSettings = { ...base, ...input, mode };
+
+  // Backfill the v2 dimensions once at the read/write boundary. Legacy groups retain the
+  // semantics of their old budgetScope; new presets use their canonical topology defaults.
+  const legacyScope: AccountingScope = settings.budgetScope === 'person'
+    ? 'per_giver'
+    : settings.budgetScope === 'recipient' ? 'per_recipient' : 'per_gift';
+  if (!input.accountingScope || !ACCOUNTING_SCOPES.includes(input.accountingScope)) {
+    settings.accountingScope = legacyScope;
+  }
+  if (!input.topology || !TOPOLOGIES.includes(input.topology)) settings.topology = base.topology;
+  if (!input.participantUnit || !PARTICIPANT_UNITS.includes(input.participantUnit)) {
+    settings.participantUnit = base.participantUnit;
+  }
+  if (!input.amountMode || !AMOUNT_MODES.includes(input.amountMode)) {
+    settings.amountMode = settings.maxBudgetCents === null && settings.minBudgetCents === null ? 'open' : 'range';
+  }
+  if (!input.giftCountMode || !GIFT_COUNT_MODES.includes(input.giftCountMode)) {
+    settings.giftCountMode = settings.maxGifts === null && settings.minGifts === null
+      ? 'unlimited'
+      : settings.maxGifts !== null && settings.maxGifts === settings.minGifts ? 'exact' : 'range';
+  }
+  if (settings.giftCountUnit !== null && !GIFT_COUNT_UNITS.includes(settings.giftCountUnit)) {
+    settings.giftCountUnit = base.giftCountUnit;
+  }
+  if (settings.subgroupMultiplier !== null && !SUBGROUP_MULTIPLIERS.includes(settings.subgroupMultiplier)) {
+    settings.subgroupMultiplier = base.subgroupMultiplier;
+  }
+  if (!SPLIT_MODES.includes(settings.splitMode)) settings.splitMode = base.splitMode;
+  settings.potTargetCents = normaliseCents(settings.potTargetCents);
+  settings.activeParticipantCount = normaliseParticipantCount(settings.activeParticipantCount);
 
   // A group written before this setting existed has no `budgetMode`; it must keep behaving
   // as it did (nothing blocked), which is what `flexible` means.
@@ -185,6 +301,44 @@ export function validateSettings(
 ): { ok: boolean; issues: ValidationIssue[]; settings: GroupSettings } {
   const normalized = normalizeSettings(settings);
   const issues: ValidationIssue[] = [];
+  const rawParticipantCount = settings.activeParticipantCount;
+  if (
+    rawParticipantCount !== null && rawParticipantCount !== undefined &&
+    (!Number.isSafeInteger(rawParticipantCount) || rawParticipantCount < 1 || rawParticipantCount > MAX_ACTIVE_PARTICIPANTS)
+  ) {
+    issues.push({ code: 'active_participant_count_invalid' });
+  }
+
+  if (normalized.participantUnit === 'individual' && normalized.accountingScope === 'per_relation_fixed') {
+    issues.push({ code: 'fixed_relation_requires_subgroups' });
+  }
+  if (
+    normalized.participantUnit === 'individual' &&
+    (normalized.giftCountUnit !== null || normalized.subgroupMultiplier !== null)
+  ) {
+    issues.push({ code: 'subgroup_options_require_subgroups' });
+  }
+  if (normalized.amountMode === 'fixed' && normalized.maxBudgetCents !== normalized.minBudgetCents) {
+    issues.push({ code: 'fixed_amount_requires_equal_bounds' });
+  }
+  if (normalized.amountMode === 'equal_pot' && normalized.accountingScope !== 'per_recipient') {
+    issues.push({ code: 'equal_pot_requires_recipient_scope' });
+  }
+  if (normalized.activeParticipantCount !== null && normalized.activeParticipantCount < 1) {
+    issues.push({ code: 'equal_pot_requires_active_participants' });
+  }
+  if (normalized.giftCountMode === 'exact' && normalized.maxGifts !== normalized.minGifts) {
+    issues.push({ code: 'exact_gift_count_requires_equal_bounds' });
+  }
+  if (
+    normalized.topology === 'unassigned' &&
+    ['per_relation', 'per_relation_fixed', 'per_recipient'].includes(normalized.accountingScope)
+  ) {
+    issues.push({ code: 'unassigned_scope_incompatible' });
+  }
+  if (normalized.topology === 'many_to_one' && normalized.accountingScope === 'per_relation') {
+    issues.push({ code: 'many_to_one_scope_incompatible' });
+  }
 
   if (normalized.mode === 'secret_santa' && memberCount < 2) {
     issues.push({ code: 'too_few_members', detail: { min: 2, current: memberCount } });

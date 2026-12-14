@@ -58,7 +58,17 @@ ambigüedad (`0/O`, `1/I` excluidos).
   inviteCode: string,
   ownerUid: string,
   settings: {                       // ver RULES-ENGINE.md §1.1–§2
-    mode: 'secret_santa' | 'all_to_all' | 'custom',
+    mode: 'secret_santa' | 'all_to_all' | 'custom' | 'birthday_pot' | 'blind_bag',
+    topology: 'one_to_one' | 'all_to_all' | 'many_to_one' | 'directed' | 'unassigned',
+    participantUnit: 'individual' | 'subgroup',
+    accountingScope: 'per_gift' | 'per_relation' | 'per_giver' | 'per_recipient' | 'per_relation_fixed',
+    amountMode: 'range' | 'fixed' | 'equal_pot' | 'open',
+    giftCountMode: 'exact' | 'range' | 'unlimited',
+    giftCountUnit: 'per_subgroup' | 'per_recipient_member' | null,
+    subgroupMultiplier: 'per_emitter_member' | 'per_recipient_member' | null,
+    splitMode: 'even' | 'wallet' | 'custom',
+    potTargetCents: number | null,
+    activeParticipantCount: number | null,
     maxGifts: number | null,        // cuántos regalos compra cada persona (multiplicador)
     minGifts: number | null,
     maxBudgetCents: number | null,  // el importe, anclado según budgetScope
@@ -111,25 +121,28 @@ tarjeta" pasa a `assignments/{giverUid}.seenAt`. Detalle y coste: `MODES-AND-VIS
   owner pasa a 1 consulta = N lecturas, y solo cuando lo abre; el sorteo pasa de 1 escritura a
   N+1 (101 en un grupo de 100, bajo el tope de 500 por batch).
 
-### `groups/{groupId}/ledger/{uid}` — mi libro de compras
+### `groups/{groupId}/ledger/{uid}/events/{wishId_revision}` — mi libro de compras
 
 ```js
-{ wishIds: string[], activeGifts: number, committedCents: number, updatedAt: Timestamp }
+{
+  wishId: string, recipientUid: string, isSurprise: boolean, revision: number,
+  buyerUid: string, actorUid: string,
+  fromStatus: 'available'|'reserved'|'bought', toStatus: 'available'|'reserved'|'bought',
+  amountCents: number, deltaBoughtCents: number, deltaReservedCents: number,
+  reason: string|null, createdAt: Timestamp
+}
 ```
 
-- Índice **de compra** de cada persona, legible **solo por su dueño** (`get: uid() == uid`,
-  `list: false`). Existe porque, al sacar los uids de `private/state` (B3), el cliente deja de
-  poder responder "¿en qué regalos estoy y cuánto llevo comprometido?" sin suscribir la hoja de
-  cada regalo del grupo para sumar cuotas propias.
-- `wishIds` = los regalos en los que soy comprador (`≤ maxGifts`, techo 100 del grupo);
-  `activeGifts` y `committedCents` son los dos agregados que ya consume `projectBudget()`
-  (`src/lib/wishes.ts:78-117`). Tamaño máximo ~3 KB, muy por debajo de 1 MiB.
-- Se escribe en la **misma transacción** que reservar, unirse, cambiar importe, pagar, confirmar
-  y liberar: +1 escritura por acción. Es un agregado del cliente; las reglas no pueden sumarlo y
-  no lo garantizan (§5). Falsearlo solo bloquea o desbloquea el presupuesto de quien lo falsea,
-  que es la razón de aceptarlo.
-- `list: false` a propósito: el gasto de cada uno no es información del grupo, y nadie debe
-  poder enumerar los libros mayores.
+- Registro inmutable por comprador; solo ese comprador puede leerlo. Se crea en la misma
+  transacción que cambia `private/state`. La regla comprueba que la revisión avanza una unidad,
+  que los estados coinciden con `get()`/`getAfter()` y que el actor pertenece al regalo.
+- Cada evento guarda deltas firmados: `reserved → bought` resta compromiso y suma gasto real;
+  `bought → reserved` hace lo contrario. La reversión administrativa conserva compradores e
+  importes y exige motivo. `available` no suma saldo.
+- No es un agregado autoritativo: los balances se reconstruyen desde estados y aportaciones que
+  el visor tiene permiso para leer; no se usan estos eventos para inferir estados ciegos. Si una
+  escritura antigua no lleva revisión, se trata como revisión 0 al migrar; no se migran reservas
+  a compras.
 
 ### `groups/{groupId}/members/{uid}`
 
@@ -509,8 +522,9 @@ match /groups/{gid}/wishes/{wishId} {
         || (resource.data.status == 'reserved' && request.resource.data.status == 'available'
             && (isAdmin(gid) || (isBuyer(gid, wishId)
                                  && get(buyerRef(gid, wishId, uid())).data.role == 'reserver')))
-        // revertir un comprado, solo admin (PRODUCT-SPEC §6)
-        || (resource.data.status == 'bought' && request.resource.data.status == 'reserved' && isAdmin(gid))
+        // revertir un comprado: quien lo marcó, o un admin (PRODUCT-SPEC §6)
+        || (resource.data.status == 'bought' && request.resource.data.status == 'reserved'
+            && (isAdmin(gid) || uid() == resource.data.get('boughtByUid', null)))
         // pasar a `hidden` borra las etiquetas ya escritas: un admin, y solo a null
         || (changedKeys().hasOnly(['reservedByLabel','boughtByLabel','updatedAt'])
             && request.resource.data.reservedByLabel == null
@@ -577,16 +591,11 @@ match /groups/{gid}/recipientWishes/{rid}/surprises/{wishId} {
   match /buyers/{buyerUid} { /* igual que wishes/{wishId}/buyers */ }
 }
 
-// Mi libro de compras: solo yo lo leo y solo yo lo escribo. Agregado del cliente (§5).
-match /groups/{gid}/ledger/{memberUid} {
-  allow get: if signedIn() && uid() == memberUid && isMember(gid);
-  allow list: if false;
-  allow create, update: if signedIn() && uid() == memberUid
-    && changedKeys().hasOnly(['wishIds','activeGifts','committedCents','updatedAt'])
-    && request.resource.data.activeGifts is int && request.resource.data.activeGifts >= 0
-    && request.resource.data.committedCents is int && request.resource.data.committedCents >= 0
-    && request.resource.data.wishIds is list && request.resource.data.wishIds.size() <= 100;
-  allow delete: if isAdmin(gid);
+// Ledger: eventos inmutables, uno por comprador y revisión.
+match /groups/{gid}/ledger/{buyerUid}/events/{eventId} {
+  allow read: if isMember(gid) && uid() == buyerUid;
+  allow create: if isMember(gid) && isMemberUid(gid, buyerUid)
+    && validLedgerEvent(gid, buyerUid, request.resource.data);
 }
 
 // El reparto: una fila por giver. El destinatario no lee la de quien le regala — esa es la
@@ -821,7 +830,7 @@ match /groups/{gid}/members/{memberUid} {
 | Límite de regalos por persona | Cliente | Igual |
 | `maxCollaboratorsPerGift` | Cliente | Igual |
 | `buyerCount` / `paidCount` del `state` | Cliente (la regla solo acota `0 ≤ paidCount ≤ buyerCount`) | Un comprador puede falsear el contador: la insignia "2 de 3 pagados" miente a los demás. La fila de cada comprador sí es autoritativa |
-| Mi libro de compras (`ledger`) | Cliente | Solo puede mentirse a sí mismo: el número bloquea o desbloquea **su** presupuesto, y el gasto real está en `buyers/{uid}` |
+| Agregados de presupuesto | Cliente (`calculateFinancialBalances`) | El ledger de eventos ayuda a auditar y reconstruir, pero los balances se calculan desde el estado autorizado; Firestore no suma la colección ni obliga a todo cliente antiguo a emitir evento |
 | Unicidad del `alias` (`#1`, `#2`…) | Cliente | Dos altas simultáneas pueden repetir etiqueta; es cosmético y se corrige al recargar |
 | Unicidad de `inviteCode` | Cliente + `invites/{code}` como doc ID (colisión = fallo de create) | Ninguna: el doc ID garantiza unicidad |
 | Asignación válida del sorteo | **Reglas** (forma) + cliente (`validateAssignments`) | Un owner puede sortear mal (exclusiones, ciclo completo); lo local —que no te toques y que todos sean miembros— lo impide la regla |

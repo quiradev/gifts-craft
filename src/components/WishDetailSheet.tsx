@@ -3,9 +3,10 @@ import { useI18n } from '../i18n';
 import { Sheet, inputClass } from './Sheet';
 import type { Wish } from '../lib/wishes';
 import { canEditWish, canRelease, effectiveStatus, isRecipientBlind, projectBudget } from '../lib/wishes';
+import { canUndoPurchase } from '../lib/purchaseUndo';
 import { formatMoney, splitEvenly } from '../lib/money';
 import { SCOPE_KEY } from '../lib/rulesSummary';
-import { confirmBought, joinWish, releaseWish, reserveWish, setBuyerPaid } from '../data/wishes';
+import { confirmBought, joinWish, releaseWish, reopenPurchase, reserveWish, setBuyerPaid } from '../data/wishes';
 import type { GroupSettings } from '../lib/settings';
 
 /**
@@ -121,6 +122,8 @@ export function WishDetailSheet({
         wishes,
         shareCents: amountCents ?? price ?? 0,
         priceCents: price,
+        wishId: wish.id,
+        recipientUid: wish.recipientUid,
       })
     : null;
   const budgetBlocked = Boolean(projection?.exceeds && projection.strict);
@@ -186,11 +189,33 @@ export function WishDetailSheet({
             </button>
           ) : null}
 
+          {/* A purchase closed by mistake comes back to `reserved` with the same buyers; the
+              rules let the buyer who marked it (and an admin) write that, and this is the only
+              place the app ever offers it. */}
+          {wish && canUndoPurchase(wish, viewerUid, role).ok ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                const reason = role === 'member' ? null : window.prompt(t('wishes.undoReasonPrompt'));
+                if (role !== 'member' && !reason?.trim()) return;
+                void run(() => reopenPurchase({
+                  groupId, wish, actorUid: viewerUid, isAdmin: role !== 'member', reason,
+                }));
+              }}
+              className="touch-target rounded-xl border border-border px-4 text-muted disabled:opacity-50"
+            >
+              {t('wishes.reopenPurchase')}
+            </button>
+          ) : null}
+
           {status === 'reserved' && (state ? canRelease(wish, viewerUid, role).ok : false) ? (
             <button
               type="button"
               disabled={busy}
-              onClick={() => void run(() => releaseWish({ groupId, wish }))}
+              onClick={() => void run(() => releaseWish({
+                groupId, wish, actorUid: viewerUid, isAdmin: role !== 'member',
+              }))}
               className="touch-target rounded-xl border border-border px-4 text-muted disabled:opacity-50"
             >
               {t('wishes.release')}

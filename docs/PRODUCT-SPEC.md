@@ -61,7 +61,9 @@ Reglas de rol:
 |---|---|---|
 | Regalo de amigo (Amigo invisible) | `secret_santa` | Cada persona regala a una, asignada por sorteo. `maxGifts = 1`. La regla de dinero nace anclada **al pagador** (`budgetScope: 'person'`): «pon 15-20 €». |
 | Reyes conjuntos | `all_to_all` | Cualquiera regala o participa en regalos para cualquiera. Ancla **por regalo** (`budgetScope: 'gift'`): lo único justo cuando alguien compra varios. |
-| Personalizado | `custom` | Todas las reglas libres. Nace anclado **por regalo**, con la posibilidad de cambiar a receptor o pagador y de añadir el freno. |
+| Bolsa ciega | `blind_bag` | Regalos sin destinatario previo; sin presupuesto activado en el preset. |
+| Bote de cumpleaños | `birthday_pot` | Many-to-one, presupuesto acumulado por destinatario y reparto equitativo si se fija un bote. |
+| Personalizado | `custom` | Las dimensiones de participación, topología, alcance económico y cantidad se eligen por separado. |
 
 Cambiar de preset **no borra** datos: `assignments` se conserva pero deja de
 aplicarse si el modo nuevo no lo usa. Se avisa antes de cambiar.
@@ -208,13 +210,15 @@ available ──reserve──▶ reserved ──confirm──▶ bought
 | `available → reserved` | Cualquier miembro ≠ destinatario | Crea `reservedBy`, `buyers[]` con el actor, abre hueco si colabora, `openForMoreCollaborators`. |
 | `reserved → bought` | Cualquier comprador del regalo | `boughtAt`, `boughtBy`; cierra colaboraciones pendientes. |
 | `reserved → available` | Quien reservó, o admin | Borra `buyers`, cierra hilos de negociación activos (quedan en histórico). |
-| `bought → reserved` | Solo `owner`/`admin` | Solo para corregir errores; queda en auditoría. |
+| `bought → reserved` | Quien marcó el comprado, o `owner`/`admin` | Vuelve a `reserved` con los mismos compradores e importes; se borra `boughtAt`/`boughtBy`. |
 
 Reglas duras:
 - Un miembro no puede reservar un regalo cuyo `recipientUid` sea el suyo.
 - Un miembro no puede ser comprador de dos regalos que superen `maxGifts` si está
   activo, ni superar `maxBudgetCents` con la suma de sus aportes.
-- `bought` es terminal para el miembro; solo admin revierte.
+- `bought` no es terminal: quien marcó el comprado puede deshacerlo (vuelve a `reserved`, con
+  los mismos compradores e importes), y un admin puede corregir el de cualquiera. Deshacer
+  nunca vacía la reserva: para eso está `reserved → available`.
 
 ### 6.1 Colaboración y cuotas (solo con `enableMoneyTracking`)
 

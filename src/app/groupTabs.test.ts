@@ -8,7 +8,8 @@ const custom = normalizeSettings(DEFAULT_PRESETS.custom);
 
 describe('group tabs', () => {
   it('hides the draw when everybody gives to everybody', () => {
-    expect(visibleTabs(allToAll)).toEqual(['wishes', 'members']);
+    expect(visibleTabs(allToAll).includes('draw')).toBe(false);
+    expect(visibleTabs(allToAll)).toContain('members');
   });
 
   it('keeps the draw for a cycle', () => {
@@ -18,7 +19,8 @@ describe('group tabs', () => {
   it('hides the draw for a custom group with nothing to pair', () => {
     // The owner who tunes a budget instead of picking the preset lands here: `custom` on
     // paper, "todos a todos" in practice — no per-person count, no veto list, no draw.
-    expect(visibleTabs(custom)).toEqual(['wishes', 'members']);
+    expect(visibleTabs(custom).includes('draw')).toBe(false);
+    expect(visibleTabs(custom)).toContain('members');
   });
 
   it('keeps the draw for a custom group as soon as a pairing can exist', () => {
@@ -28,8 +30,16 @@ describe('group tabs', () => {
   });
 
   it('never puts settings in the bar: it lives behind the gear', () => {
-    expect(visibleTabs(allToAll)).not.toContain('settings');
-    expect(visibleTabs(secretSanta)).not.toContain('settings');
+    expect(visibleTabs(allToAll).includes('settings')).toBe(false);
+    expect(visibleTabs(secretSanta).includes('settings')).toBe(false);
+  });
+
+  it('offers expenses only while money tracking is enabled', () => {
+    const tracked = normalizeSettings({ ...custom, enableMoneyTracking: true });
+    const untracked = normalizeSettings({ ...custom, enableMoneyTracking: false });
+    expect(visibleTabs(tracked)).toContain('expenses');
+    expect(visibleTabs(untracked).includes('expenses')).toBe(false);
+    expect(resolveTab('expenses', untracked)).toBe('wishes');
   });
 
   it('sends a hidden tab back to the wishes', () => {

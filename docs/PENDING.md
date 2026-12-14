@@ -4,14 +4,14 @@ Este fichero existe para que no haya que recordar nada de memoria: **lo que est�
 no está aplicado**, en orden, con los comandos listos para pegar. Se tacha al hacerlo y se borra
 cuando esté todo.
 
-Última actualización: **2026-12-13, 22:20 UTC**.
+Última actualización: **2026-12-14, 18:10 UTC**.
 
 ## Estado de un vistazo
 
 | Qué | Estado |
 |---|---|
 | Reglas de Firestore | **Publicadas** el 2026-12-13 a las 22:23Z (release `9e46a9db…`, sha256 `6a994172…` = `git show <commit>:firestore.rules`). En producción: prioridad (T60), lista negra (T59) y foto del deseo (T64). |
-| `npm run verify:rules` | **153/153 en verde**: los 142 anteriores más los 11 de la foto. Limpieza 14/14 documentos. |
+| `npm run verify:rules` | **169/169 en verde** contra el ruleset desplegado. En el árbol hay **197 casos** (los 169 más 12 de T73, subgrupos y asociaciones) que pasan **solo en el emulador** hasta que se publique la regla nueva. |
 | Bundle (sitio) | **Se publica con este push**: `main` lleva T58, T60, T63+T64, T59/T61 y el arreglo del `NaN`. Pages y Hosting lo construyen juntos. |
 | Documentación | Los commits son locales y se publican con el push. |
 | Aviso de versión (T58) | **Publicado con este push**; queda confirmarlo en tu dispositivo: tras un despliegue, **un solo** toque en «Actualizar» debe dejar la build nueva. |
@@ -20,7 +20,7 @@ cuando esté todo.
 | Foto del deseo (T64) | **Reglas desplegadas y verificadas** (11 casos dentro de los 153); el bundle sale con este push. |
 | Lista negra y ficha (T59, T61) | **En `main` y publicadas con este push**: lista negra en la ficha del miembro (regla desplegada) y página `#/g/<id>/m/<uid>` con filtros y orden. |
 | `NaN` en el aviso de reglas | **Arreglado y publicado**: un grupo creado antes del freno ya no pinta «NaN €»; los ajustes se completan con sus valores por defecto al leer el grupo. |
-| Lo que viene | Ideas «solo yo» (T62): especificada, con las decisiones del dueño en `docs/MEMBER-PAGE-AND-PREFERENCES.md`. |
+| Reglas de T73 | **Escritas y verificadas en el emulador (197/197), sin publicar**: `groups/{gid}/teams` y `groups/{gid}/associations` siguen denegadas en producción, así que la pestaña nueva lee vacío y no deja guardar. Desplegar con `firebase deploy --only firestore:rules` cuando se commitee. |
 | Paseo de dos cuentas | **No hecho** por el agente (requiere tu navegador y dos sesiones). Es el único hueco que queda en la interfaz. |
 
 ## 1. Qué acaba de entrar en producción (reglas)

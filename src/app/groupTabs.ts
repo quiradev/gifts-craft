@@ -10,20 +10,25 @@ import type { GroupTab } from './router';
  * wishlists plus the draw, not an admin console.
  */
 export function visibleTabs(settings: GroupSettings, exclusionCount = 0): GroupTab[] {
-  if (settings.mode === 'all_to_all') return ['wishes', 'members'];
   // A `custom` group with no number of gifts per person and no veto list is a "todos a todos"
   // by another name, and the owner who tuned a budget instead of picking the preset was still
   // shown a draw tab with nothing behind it. The draw stays the moment the rules can name a
   // pairing: a gift count per person, or an excluded pair.
-  if (
+  const canDraw = settings.mode !== 'all_to_all' && !(
     settings.mode === 'custom' &&
     exclusionCount === 0 &&
     settings.maxGifts === null &&
     settings.minGifts === null
-  ) {
-    return ['wishes', 'members'];
-  }
-  return ['wishes', 'draw', 'members'];
+  );
+  return [
+    'wishes',
+    ...(canDraw ? ['draw' as const] : []),
+    ...(settings.enableMoneyTracking ? ['expenses' as const] : []),
+    // Associations need directed edges; all-to-all, many-to-one and unassigned have no
+    // source/target to attach them to.
+    ...(settings.topology === 'directed' ? ['associations' as const] : []),
+    'members',
+  ];
 }
 
 /** A tab the mode hides (an old link, a bookmark) falls back to the list it always has. */

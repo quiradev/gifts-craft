@@ -8,6 +8,7 @@ import {
   canEditWish,
   canJoin,
   canRelease,
+  canReopenBought,
   canReserve,
   committedCentsFor,
   effectiveStatus,
@@ -126,6 +127,7 @@ describe('permissions', () => {
       enableMoneyTracking: true,
       maxBudgetCents: 5000,
       budgetScope: 'person',
+      accountingScope: 'per_giver',
       budgetMode: 'strict',
     });
     const spent = wish({ id: 'w0' }, {
@@ -160,6 +162,7 @@ describe('permissions', () => {
       enableMoneyTracking: true,
       maxBudgetCents: 5000,
       budgetScope: 'person',
+      accountingScope: 'per_giver',
     });
     const spent = wish({ id: 'w0' }, {
       status: 'reserved',
@@ -189,6 +192,7 @@ describe('permissions', () => {
       enableMoneyTracking: true,
       maxBudgetCents: 5000,
       budgetScope: 'person',
+      accountingScope: 'per_giver',
     });
     const previous = wish({ id: 'w0' }, {
       status: 'reserved',
@@ -210,6 +214,47 @@ describe('permissions', () => {
       priceCents: 9000,
     });
     expect(projection).toMatchObject({ projectedCents: 2000, remainingCents: 3000 });
+  });
+
+  it('accumulates bought gifts against one recipient pot', () => {
+    const pot = normalizeSettings({
+      ...DEFAULT_PRESETS.birthday_pot,
+      enableMoneyTracking: true,
+      maxBudgetCents: 1000,
+      budgetMode: 'strict',
+    });
+    const first = wish({ id: 'bought-1' }, {
+      priceCents: 500,
+      status: 'bought',
+      buyers: [{ uid: 'ana', alias: '#1', amountCents: 500, paid: true }],
+    });
+    const second = wish({ id: 'bought-2' }, {
+      priceCents: 500,
+      status: 'bought',
+      buyers: [{ uid: 'luis', alias: '#1', amountCents: 500, paid: true }],
+    });
+    const projection = projectBudget({
+      settings: pot,
+      viewerUid: 'ana',
+      wishes: [first, second],
+      shareCents: 100,
+      priceCents: 100,
+      recipientUid: 'marta',
+    });
+
+    expect(projection).toMatchObject({
+      committedCents: 1000,
+      projectedCents: 1100,
+      remainingCents: -100,
+      exceeds: true,
+      strict: true,
+    });
+    expect(canReserve({
+      settings: pot,
+      wish: wish({ id: 'third' }, { priceCents: 100 }),
+      viewerUid: 'ana',
+      wishes: [first, second],
+    })).toEqual({ ok: false, code: 'budget_exceeded' });
   });
 
   it('caps a single gift only in strict mode', () => {
@@ -265,6 +310,16 @@ describe('permissions', () => {
     expect(canRelease(reserved, 'luis', 'member')).toEqual({ ok: false, code: 'not_a_buyer' });
     expect(canRelease(reserved, 'luis', 'admin').ok).toBe(true);
     expect(canRelease(wish({}, { status: 'bought' }), 'ana', 'owner').ok).toBe(false);
+  });
+
+  it('requires an admin and a bounded audit reason to reopen a bought gift', () => {
+    const bought = wish({}, { status: 'bought', boughtByUid: 'ana' });
+    expect(canReopenBought(bought, 'admin', 'confirmed as returned')).toEqual({ ok: true });
+    expect(canReopenBought(bought, 'member', 'mistake')).toEqual({ ok: false, code: 'admin_only' });
+    expect(canReopenBought(bought, 'owner', '   ')).toEqual({ ok: false, code: 'reason_required' });
+    expect(canReopenBought(bought, 'owner', 'x'.repeat(501))).toEqual({ ok: false, code: 'reason_too_long' });
+    expect(canReopenBought(wish({}, { status: 'reserved' }), 'admin', 'mistake'))
+      .toEqual({ ok: false, code: 'not_bought' });
   });
 
   it('counts only gifts that are actually taken', () => {

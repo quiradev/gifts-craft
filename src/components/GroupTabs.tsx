@@ -7,14 +7,18 @@ import type { GroupTab } from '../app/router';
 const LABELS: Record<GroupTab, TranslationKey> = {
   wishes: 'tab.wishes',
   draw: 'tab.draw',
+  expenses: 'tab.expenses',
+  associations: 'tab.associations',
   members: 'tab.members',
   settings: 'tab.settings',
 };
 
 /** One icon per tab, because on a phone the bar is an icon with a short label under it. */
-const ICONS: Record<GroupTab, 'redeem' | 'casino' | 'groups' | 'settings'> = {
+const ICONS: Record<GroupTab, 'redeem' | 'casino' | 'payments' | 'share' | 'groups' | 'settings'> = {
   wishes: 'redeem',
   draw: 'casino',
+  expenses: 'payments',
+  associations: 'share',
   members: 'groups',
   settings: 'settings',
 };

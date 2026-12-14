@@ -9,10 +9,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 const harness = vi.hoisted(() => {
   const listeners = new Map<string, { next: (snapshot: unknown) => void; error: (error: unknown) => void }[]>();
+  const documents = new Map<string, Record<string, unknown>>();
+  const writes: { path: string; kind: 'update' | 'set'; data: Record<string, unknown> }[] = [];
+  let failSet = false;
   const opened: string[] = [];
   const closed: string[] = [];
   return {
     listeners,
+    documents,
+    writes,
+    setFailSet(value: boolean) { failSet = value; },
+    shouldFailSet() { return failSet; },
     opened,
     closed,
     path: (parts: unknown[]) => parts.filter((part) => typeof part === 'string').join('/'),
@@ -21,6 +28,9 @@ const harness = vi.hoisted(() => {
     },
     reset() {
       listeners.clear();
+      documents.clear();
+      writes.length = 0;
+      failSet = false;
       opened.length = 0;
       closed.length = 0;
     },
@@ -45,14 +55,40 @@ vi.mock('firebase/firestore', () => ({
     return () => harness.closed.push(ref.path);
   },
   serverTimestamp: () => 'server-timestamp',
-  runTransaction: vi.fn(),
+  runTransaction: vi.fn(async (_db: unknown, callback: (tx: {
+    get: (ref: { path: string }) => Promise<{ exists: () => boolean; data: () => Record<string, unknown> | undefined }>;
+    update: (ref: { path: string }, data: Record<string, unknown>) => void;
+    set: (ref: { path: string }, data: Record<string, unknown>) => void;
+  }) => Promise<unknown>) => {
+    const pending: typeof harness.writes = [];
+    const tx = {
+      get: async (ref: { path: string }) => ({
+        exists: () => harness.documents.has(ref.path),
+        data: () => harness.documents.get(ref.path),
+      }),
+      update: (ref: { path: string }, data: Record<string, unknown>) => pending.push({ path: ref.path, kind: 'update', data }),
+      set: (ref: { path: string }, data: Record<string, unknown>) => {
+        if (harness.shouldFailSet()) throw new Error('ledger write failed');
+        pending.push({ path: ref.path, kind: 'set', data });
+      },
+    };
+    const result = await callback(tx);
+    for (const write of pending) {
+      harness.writes.push(write);
+      harness.documents.set(write.path, {
+        ...(write.kind === 'update' ? harness.documents.get(write.path) : {}),
+        ...write.data,
+      });
+    }
+    return result;
+  }),
   updateDoc: vi.fn(),
   writeBatch: vi.fn(),
 }));
 
 vi.mock('../firebase', () => ({ db: {} }));
 
-const { subscribeWishes } = await import('./wishes');
+const { subscribeWishes, confirmBought, reopenPurchase, releaseWish } = await import('./wishes');
 
 const WISHES = 'groups/g1/wishes';
 const FIRST = 'groups/g1/wishes/w1/private/state';
@@ -121,6 +157,13 @@ describe('subscribeWishes', () => {
     harness.emit(WISHES, faces(['w1', 'w2']));
 
     expect(harness.opened).toEqual([WISHES]);
+  });
+
+  it('surfaces a main-list listener failure for the financial empty/error state', () => {
+    const errors: string[] = [];
+    subscribeWishes('g1', SOLO, () => undefined, { onError: (code) => errors.push(code) });
+    harness.listeners.get(WISHES)?.[0]?.error({ code: 'unavailable' });
+    expect(errors).toEqual(['unavailable']);
   });
 
   it('opens the buyer space of a wish only when the card asks for it', () => {
@@ -206,5 +249,67 @@ describe('subscribeWishes', () => {
     feed.unsubscribe();
 
     expect(harness.closed).toEqual([WISHES, FIRST]);
+  });
+});
+
+describe('financial state transitions', () => {
+  beforeEach(() => harness.reset());
+
+  const wish = { id: 'w1', recipientUid: 'marta', createdByUid: 'marta', type: undefined };
+  const reservedState = () => ({
+    recipientUid: 'marta', status: 'reserved', priceCents: 1000, reservedByUid: 'ana',
+    buyers: [{ uid: 'ana', alias: '#1', amountCents: 1000, paid: false }], buyerUids: ['ana'], revision: 1,
+  });
+
+  it('moves a reservation to bought, then reverses it with an immutable ledger event', async () => {
+    harness.documents.set(FIRST, reservedState());
+
+    await confirmBought({ groupId: 'g1', wish, uid: 'ana' });
+    expect(harness.documents.get(FIRST)).toMatchObject({ status: 'bought', revision: 2, boughtByUid: 'ana' });
+    expect(harness.documents.get('groups/g1/ledger/ana/events/w1_2')).toMatchObject({
+      deltaBoughtCents: 1000, deltaReservedCents: -1000, reason: null,
+    });
+
+    await reopenPurchase({ groupId: 'g1', wish, actorUid: 'admin', isAdmin: true, reason: 'Purchase cancelled' });
+    expect(harness.documents.get(FIRST)).toMatchObject({ status: 'reserved', revision: 3 });
+    expect(harness.documents.get('groups/g1/ledger/ana/events/w1_3')).toMatchObject({
+      deltaBoughtCents: -1000, deltaReservedCents: 1000, reason: 'Purchase cancelled', actorUid: 'admin',
+    });
+  });
+
+  it('does not partially write a state transition when its ledger event cannot be created', async () => {
+    const original = reservedState();
+    harness.documents.set(FIRST, original);
+    harness.setFailSet(true);
+
+    await expect(confirmBought({ groupId: 'g1', wish, uid: 'ana' })).rejects.toThrow('ledger write failed');
+    expect(harness.documents.get(FIRST)).toEqual(original);
+    expect(harness.writes).toHaveLength(0);
+  });
+
+  it('refuses an administrative reversal without a reason', async () => {
+    harness.documents.set(FIRST, {
+      recipientUid: 'marta', status: 'bought', priceCents: 1000, reservedByUid: 'ana',
+      buyers: [{ uid: 'ana', alias: '#1', amountCents: 1000, paid: true }], buyerUids: ['ana'],
+      boughtByUid: 'ana', revision: 1, openForMoreCollaborators: false,
+    });
+    harness.documents.set('groups/g1/ledger/admin/events/w1_2', {
+      wishId: 'w1', recipientUid: 'marta', isSurprise: false, revision: 2, buyerUid: 'ana',
+      actorUid: 'admin', fromStatus: 'bought', toStatus: 'reserved', amountCents: 1000,
+      deltaBoughtCents: -1000, deltaReservedCents: 1000, reason: null, createdAt: new Date(),
+    });
+
+    await expect(reopenPurchase({ groupId: 'g1', wish, actorUid: 'admin', isAdmin: true, reason: '   ' }))
+      .rejects.toThrow('reason required');
+  });
+
+  it('releasing a reservation clears buyers and reverses the reserved balance', async () => {
+    harness.documents.set(FIRST, reservedState());
+
+    await releaseWish({ groupId: 'g1', wish, actorUid: 'ana', isAdmin: false });
+    expect(harness.documents.get(FIRST)).toMatchObject({ status: 'available', revision: 2, buyers: [] });
+    expect(harness.documents.get('groups/g1/ledger/ana/events/w1_2')).toMatchObject({
+      deltaBoughtCents: 0, deltaReservedCents: -1000,
+    });
   });
 });
