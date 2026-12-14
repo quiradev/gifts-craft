@@ -21,7 +21,7 @@ cuando esté todo.
 | Lista negra y ficha (T59, T61) | **En `main` y publicadas con este push**: lista negra en la ficha del miembro (regla desplegada) y página `#/g/<id>/m/<uid>` con filtros y orden. |
 | `NaN` en el aviso de reglas | **Arreglado y publicado**: un grupo creado antes del freno ya no pinta «NaN €»; los ajustes se completan con sus valores por defecto al leer el grupo. |
 | Subgrupos y asociaciones (T73) | **Desplegadas y verificadas**: `teams` y `associations` con lectura del grupo y escritura de dueño/admin; la pestaña aparece en topología `directed` (preset «custom») y expone el sorteo. |
-| Barra inferior del grupo | **Publicada**; el hueco de debajo era el `transform` de la animación de entrada dejando la barra anclada al contenido (arreglado 2026-12-14): la animación ya no envuelve nada `fixed` y la clase se retira a los 280 ms. El activo va en el **naranja de la marca**. **Falta verla en tu teléfono**; lo demás está medido en Chromium. |
+| Barra inferior del grupo | **Publicada**; el hueco de debajo era el `transform` de la animación de entrada (arreglado 2026-12-14) y en el móvil es **solo iconos** (51 px, etiqueta solo para el lector de pantalla, activo en naranja con el óvalo pegado al icono). **Falta verla en tu teléfono**; lo demás está medido en Chromium. |
 | Paseo de dos cuentas | **No hecho** por el agente (requiere tu navegador y dos sesiones). Es el único hueco que queda en la interfaz. |
 
 ## 1. Qué acaba de entrar en producción (reglas)

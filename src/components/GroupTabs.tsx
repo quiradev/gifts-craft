@@ -60,20 +60,25 @@ function Ramp({ side }: { side: 'left' | 'right' }) {
  *
  * On a phone it is a bottom bar (`fixed`, opaque, safe-area padding) because a row of pills
  * inside the page scrolls away exactly when the list gets long, which is when it is needed. The
- * bar fills the bottom edge corner to corner, with room above the icons for a thumb, and its top
- * corners ramp up into the screen edges (`Ramp`) so nothing of the page shows through under it.
- * From `sm` up the same buttons become a row pinned under the app header (`sticky top-16`, the
- * header is `h-16` and sticky in `Shell`), so nothing about the group is two taps away.
+ * bar fills the bottom edge corner to corner (≈51 px plus the safe area), its top corners ramp up
+ * into the screen edges (`Ramp`) so nothing of the page shows through under it, and the tabs are
+ * **icons only**: at thumb width a five-part bar with a word under each glyph is all label and no
+ * icon, so the word is `sr-only` — it names the button for a screen reader and shows up again from
+ * `sm` up, where the same buttons become a row pinned under the app header (`sticky top-16`, the
+ * header is `h-16` and sticky in `Shell`) with the icon *and* the text. Nothing about the group is
+ * two taps away on either.
  *
  * Presentational on purpose — no Firestore, no session — so a preview page can mount it at 390 px
  * and 1280 px and say the two layouts are the ones that were designed, not the ones that fitted.
  * `settings` is not offered: that screen is a route of its own with its own way back (T68), and the
  * caller drops the bar there so a screen that is *about* the group is not navigated like a tab.
  *
- * The selected tab is the brand orange (`primary`) over `primary-soft` on the phone: the bar *is*
- * the bottom of the screen, so a dark pill there reads as a slab sitting on it, while a colour says
- * which section you are in from across the room. The desktop row keeps the dark pill its
- * `tab-active` token asks for, because there it sits under the header over content, not on an edge.
+ * The selected tab is the brand orange (`primary`) in a soft pill (`primary-soft`) *around the
+ * glyph* on the phone: the bar *is* the bottom of the screen, so a dark slab as wide as the slot
+ * reads as a hole punched in it, and the pill hugging the icon is what says which section you are
+ * in. Colour and shape both carry that, so the state is never colour alone. The desktop row keeps
+ * the dark pill its `tab-active` token asks for, because there it sits under the header over
+ * content, not on an edge.
  *
  * Never mount this under an ancestor that transforms: a `transform` — the identity matrix a filled
  * animation leaves behind included — makes that ancestor the containing block for `position: fixed`,
@@ -96,7 +101,7 @@ export function GroupTabs({
   return (
     <nav
       aria-label={t('tab.nav')}
-      className={`fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface px-1.5 pt-2 pb-[env(safe-area-inset-bottom)] sm:sticky sm:top-16 sm:z-20 sm:mx-auto sm:w-full sm:max-w-5xl sm:rounded-2xl sm:border sm:bg-surface/95 sm:px-2 sm:pt-0 sm:pb-0 sm:backdrop-blur ${className}`}
+      className={`fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface px-1.5 pt-1.5 pb-[env(safe-area-inset-bottom)] sm:sticky sm:top-16 sm:z-20 sm:mx-auto sm:w-full sm:max-w-5xl sm:rounded-2xl sm:border sm:bg-surface/95 sm:px-2 sm:pt-0 sm:pb-0 sm:backdrop-blur ${className}`}
     >
       <Ramp side="left" />
       <Ramp side="right" />
@@ -107,14 +112,25 @@ export function GroupTabs({
             type="button"
             onClick={() => navigate(`/g/${groupId}/${id}`)}
             aria-current={activeTab === id ? 'page' : undefined}
-            className={`touch-target flex flex-1 flex-col items-center justify-center gap-1 rounded-xl py-2.5 text-[11px] font-semibold sm:flex-none sm:flex-row sm:gap-1.5 sm:rounded-full sm:px-4 sm:py-2 sm:text-sm ${
-              activeTab === id
-                ? 'bg-primary-soft text-primary sm:bg-secondary sm:text-neutral'
-                : 'text-muted hover:text-secondary'
+            className={`touch-target flex flex-1 items-center justify-center rounded-xl text-[11px] font-semibold sm:flex-none sm:flex-row sm:gap-1.5 sm:rounded-full sm:px-4 sm:py-2 sm:text-sm ${
+              activeTab === id ? 'sm:bg-secondary sm:text-neutral' : 'sm:hover:text-secondary'
             }`}
           >
-            <Icon name={ICONS[id]} size={24} />
-            {t(LABELS[id])}
+            {/* The pill hugs the glyph, not the whole slot: at thumb width a slab as wide as the
+                button is what made the bar look heavy. Colour and shape both say which tab is on,
+                so the state is never colour alone. */}
+            <span
+              className={`grid size-11 place-items-center rounded-full ${
+                activeTab === id
+                  ? 'bg-primary-soft text-primary'
+                  : 'text-muted hover:text-secondary'
+              } sm:size-auto sm:rounded-none sm:bg-transparent sm:text-inherit`}
+            >
+              <Icon name={ICONS[id]} size={24} />
+            </span>
+            {/* Icon only on a phone, but the name stays in the tree for a screen reader: `hidden`
+                would take the label out of the accessibility tree on mobile as well. */}
+            <span className="sr-only sm:not-sr-only">{t(LABELS[id])}</span>
           </button>
         ))}
       </div>

@@ -234,7 +234,11 @@ Hoy la navegación es una fila de pastillas **dentro** de la página: `src/views
   pidió el dueño. La barra ocupa el canto entero —ancho completo, opaca, con el
   `env(safe-area-inset-bottom)` pintado por ella— y sus esquinas de arriba **suben** hacia el canto
   con un arco de 14 px en vez de recortarse: el menú se lee como el borde redondeado de la propia
-  pantalla, y nada del tablero se transparenta por debajo.
+  pantalla, y nada del tablero se transparenta por debajo. **Sin texto visible**: la etiqueta de
+  cada pestaña va en `sr-only` (nombra el botón para el lector de pantalla y vuelve a verse en
+  escritorio), porque con el nombre debajo de cada icono la barra se queda en etiquetas y sube a
+  73,5 px; con solo iconos mide **51 px** y el activo es un óvalo `primary-soft` pegado al glifo, no
+  una losa del ancho de la pestaña.
 - **Escritorio:** la misma barra como fila **sticky** justo debajo de la cabecera (la cabecera de la
   app es `h-16` y ya es sticky: `src/components/Shell.tsx:47`), con el botón al final a la derecha.
   Deja de irse con el scroll sin cambiar de sitio los contenidos.
