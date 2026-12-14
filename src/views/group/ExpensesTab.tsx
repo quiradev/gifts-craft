@@ -5,6 +5,7 @@ import type { Group, Member } from '../../data/groups';
 import type { Wish } from '../../lib/wishes';
 import { summarizeExpenses } from '../../lib/expenses';
 import type { FinancialBalance, FinancialRelation } from '../../lib/finance';
+import { priceAudience } from '../../lib/audience';
 import type { AccountingScope } from '../../lib/settings';
 
 const SCOPE_LABEL: Record<AccountingScope, TranslationKey> = {
@@ -35,12 +36,16 @@ export function ExpensesTab({
   group,
   members,
   wishes,
+  viewerUid,
+  isAdmin,
   loading,
   error,
 }: {
   group: Group;
   members: Member[];
   wishes: Wish[];
+  viewerUid: string;
+  isAdmin: boolean;
   loading: boolean;
   error: string | null;
 }) {
@@ -57,17 +62,38 @@ export function ExpensesTab({
     relations,
   }), [group.id, group.settings, members, relations, wishes]);
   const titles = useMemo(() => new Map(summary.gifts.map((gift) => [gift.id, gift.title])), [summary.gifts]);
+  /**
+   * In a one-to-one exchange the price belongs to whoever is buying, so a plain member sees only
+   * their own line; an admin keeps the whole board because they correct prices. In a pot everybody
+   * sees everyone, which is the point of splitting it.
+   */
+  const personalOnly = priceAudience(group.settings) === 'giver' && !isAdmin;
+
+  /**
+   * What a gift cost, as this viewer may see it: the stored price, or the sum of the shares that
+   * are readable. With the price redacted both are unknown, and unknown is not zero.
+   */
+  const giftCost = (gift: (typeof summary.gifts)[number]): number | null => {
+    if (gift.priceCents !== null) return gift.priceCents;
+    const shares = (gift.buyers ?? []).filter((buyer) => buyer.amountCents !== null);
+    return shares.length > 0 ? shares.reduce((sum, buyer) => sum + (buyer.amountCents ?? 0), 0) : null;
+  };
 
   if (loading) return <p className="text-sm text-muted">{t('expenses.loading')}</p>;
   if (error) return <p role="alert" className="rounded-xl bg-primary-soft px-4 py-3 text-sm text-danger">{error}</p>;
 
-  const scopeBalances = summary.balances.filter((balance) => balance.kind === 'scope');
-  const capBalances = summary.balances.filter((balance) => balance.kind === 'giver_cap');
+  const scopeBalances = summary.balances
+    .filter((balance) => balance.kind === 'scope')
+    .filter((balance) => !personalOnly || balance.fromUid === viewerUid);
+  const capBalances = summary.balances
+    .filter((balance) => balance.kind === 'giver_cap')
+    .filter((balance) => !personalOnly || balance.fromUid === viewerUid);
   return (
     <div className="mx-auto w-full max-w-3xl space-y-5">
       <header>
         <h2 className="font-display text-xl font-bold">{t('expenses.title')}</h2>
         <p className="mt-1 text-sm text-muted">{t('expenses.hint')}</p>
+        {personalOnly ? <p className="mt-1 text-xs text-muted">{t('expenses.ownOnly')}</p> : null}
       </header>
       {summary.issues.length > 0 ? (
         <p role="status" className="rounded-xl border border-warning/40 bg-surface px-4 py-3 text-sm text-warning">{t('expenses.issues')}</p>
@@ -101,7 +127,7 @@ export function ExpensesTab({
                   <p className="truncate font-medium">{gift.title}</p>
                   <p className="text-xs text-muted">{t(`wishes.status.${gift.status}` as TranslationKey)}{gift.recipientUid ? ` · ${membersByUid.get(gift.recipientUid) ?? gift.recipientUid}` : ''}</p>
                 </div>
-                <p className="numeric shrink-0 font-semibold">{money(gift.priceCents ?? gift.buyers?.reduce((sum, buyer) => sum + (buyer.amountCents ?? 0), 0) ?? 0)}</p>
+                <p className="numeric shrink-0 font-semibold">{money(giftCost(gift))}</p>
               </li>
             ))}
           </ul>

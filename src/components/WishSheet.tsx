@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
+import { candidateReaders } from '../lib/audience';
 import { Sheet, inputClass } from './Sheet';
 import { Icon } from './Icon';
 import type { GroupSettings } from '../lib/settings';
@@ -45,6 +46,7 @@ export function WishSheet({
   groupId,
   viewerUid,
   members,
+  giversByRecipient,
   settings,
   wish = null,
   defaultRecipientUid,
@@ -59,6 +61,12 @@ export function WishSheet({
   groupId: string;
   viewerUid: string;
   members: Member[];
+  /**
+   * `recipient → the members the draw assigned to them`. When it is known, the "who can see it"
+   * list offers the co-givers of that person — the people a secret about their present is told to —
+   * instead of the whole group.
+   */
+  giversByRecipient?: Record<string, string[]>;
   settings: GroupSettings;
   /** The wish being edited. Absent (or null) means "create a new one". */
   wish?: Wish | null;
@@ -163,6 +171,19 @@ export function WishSheet({
   );
   const nextViewers = effectiveVisibility === 'group' ? null : viewerUids;
   const canChangeClass = wish !== null && canMoveVisibility(wish, viewerUid);
+  /**
+   * Who to offer as a reader: the co-givers of whoever this is for, once a draw exists. Before the
+   * draw nobody is assigned, so the whole group is offered rather than an empty checklist.
+   */
+  const readerCandidates = candidateReaders(
+    members.map((member) => ({ uid: member.uid, displayName: member.displayName })),
+    {
+      authorUid: viewerUid,
+      recipientUid,
+      assignedGivers: giversByRecipient?.[recipientUid] ?? [],
+      chosen: viewers,
+    },
+  );
   const canDelete = wish !== null && canDeleteWish(wish, viewerUid, role).ok;
   const money = settings.enableMoneyTracking;
   /** Nobody has money on it yet, so deleting one breaks no split and the confirm may say so. */
@@ -417,22 +438,20 @@ export function WishSheet({
           <p className="text-xs font-semibold text-muted">
             {t('wishForm.viewers', { count: viewerUids.length })}
           </p>
-          {members
-            .filter((member) => member.uid !== viewerUid && member.uid !== recipientUid)
-            .map((member) => (
-              <label key={member.uid} className="flex items-center gap-2 text-sm">
+          {readerCandidates.map((candidate) => (
+              <label key={candidate.uid} className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
-                  checked={viewers.includes(member.uid)}
+                  checked={viewers.includes(candidate.uid)}
                   onChange={(event) =>
                     setViewers((current) =>
                       event.target.checked
-                        ? [...current, member.uid]
-                        : current.filter((uid) => uid !== member.uid),
+                        ? [...current, candidate.uid]
+                        : current.filter((uid) => uid !== candidate.uid),
                     )
                   }
                 />
-                <span className="truncate">{member.displayName}</span>
+                <span className="truncate">{candidate.displayName}</span>
               </label>
             ))}
           <p className="pt-1 text-xs text-muted">{t('wishForm.viewersHint')}</p>

@@ -151,7 +151,9 @@ export const es: Record<keyof typeof en, string> = {
   'associations.drawIsolated': 'No se le puede asignar destino a: {names}.',
   'associations.drawCulprits': 'Quitando {count} exclusión(es) sería posible.',
   'associations.drawWarning': 'Aviso: {warning}.',
+  'associations.drawRedrawConfirm': 'Volver a sortear reemplaza todas las asignaciones del sorteo anterior, también las de quien ya compró algo. ¿Continuar?',
 
+  'expenses.ownOnly': 'En un amigo invisible solo quien compra ve el precio, así que esto es tu propio gasto.',
   'expenses.title': 'Gastos',
   'expenses.hint': 'Los regalos comprados cuentan como gasto real; las reservas, solo en la proyección.',
   'expenses.loading': 'Cargando datos financieros…',

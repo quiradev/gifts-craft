@@ -497,3 +497,21 @@ caso positivo simétrico de cada uno. `tsc --noEmit` y `npm test` verdes.
 **Lo que sigue sin garantizar el servidor:** presupuesto, límite de regalos, tope de
 colaboradores y calidad del sorteo (exclusiones, ciclo completo) siguen siendo del cliente
 (`DATA-MODEL.md §5`). Cerrarlos exige Cloud Functions: sigue fuera de alcance.
+
+## 9. Quién ve el precio de un regalo
+
+Decidido por el dueño el 2026-12-14 y construido en `src/lib/audience.ts` (T75).
+
+| Modalidad (`topology`) | Quién ve el importe | Por qué |
+|---|---|---|
+| `one_to_one` (amigo invisible) | el comprador, quien marcó `boughtByUid`, el giver que el sorteo asignó y un admin | un solo comprador: verlo el resto solo revela el emparejamiento y lo que gasta cada uno |
+| `many_to_one`, `all_to_all`, `directed` | todo el grupo, menos el destinatario | un bote se reparte: sin el total no se puede decidir la cuota |
+| cualquiera | **nunca** el destinatario, ni siendo admin | su lista es una lista de deseos, no una factura |
+
+La redacción pone a `null` los importes y **conserva el estado** (`available` / `reserved` / `bought`) y
+quiénes están dentro: ocultar «reservado» haría que la tarjeta mintiera sobre un regalo ya cogido. En la
+pestaña de gastos, en uno a uno cada miembro ve solo su propia línea y el admin el tablero entero.
+
+Esto es lo que **pinta la interfaz**. A nivel de reglas el estado sigue siendo legible por el grupo
+(`private/state`), así que repartirlo por topología es una tarjeta aparte: Firestore autoriza documentos,
+no campos, y separar el importe exigiría una ruta propia (como `media/photo`).

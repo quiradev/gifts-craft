@@ -49,6 +49,7 @@ type Labels = {
   drawIsolated: string;
   drawCulprits: string;
   drawWarning: string;
+  drawRedrawConfirm: string;
 };
 
 type Props = {
@@ -178,7 +179,13 @@ export function AssociationsPanel({
         return;
       }
 
-      for (const previous of associations.filter((entry) => entry.mode === 'draw')) {
+      const previousDrawn = associations.filter((entry) => entry.mode === 'draw');
+      // Re-drawing changes the assignment of everybody who was already told who they buy for.
+      if (previousDrawn.length > 0 && !window.confirm(labels.drawRedrawConfirm)) {
+        setDrawOutcome(null);
+        return;
+      }
+      for (const previous of previousDrawn) {
         onDeleteAssociation(previous.id);
       }
       let written = 0;

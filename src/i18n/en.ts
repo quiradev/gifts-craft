@@ -146,7 +146,9 @@ export const en = {
   'associations.drawIsolated': 'Nobody can be assigned to: {names}.',
   'associations.drawCulprits': 'Removing {count} exclusion(s) would make it possible.',
   'associations.drawWarning': 'Warning: {warning}.',
+  'associations.drawRedrawConfirm': 'Re-drawing replaces every assignment from the previous draw, including for people who already bought something. Continue?',
 
+  'expenses.ownOnly': 'In a one-to-one exchange only the buyer sees a price, so this is your own spending.',
   'expenses.title': 'Expenses',
   'expenses.hint': 'Bought gifts count as real spending; reservations count only in the projection.',
   'expenses.loading': 'Loading financial data…',

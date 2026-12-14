@@ -7,6 +7,7 @@ import { forgetGroup } from '../data/groupAdmin';
 import { subscribeWishes } from '../data/wishes';
 import type { WishFeed } from '../data/wishes';
 import { WISH_IMAGE_REF, needsEveryWishState, redactFor } from '../lib/wishes';
+import { canSeeGiftPrice, giversByRecipient, redactGiftPrice } from '../lib/audience';
 import { readWishImage } from '../data/wishImages';
 import type { Wish } from '../lib/wishes';
 import { navigate } from '../app/router';
@@ -192,11 +193,31 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
 
   /**
    * The single place where a viewer's wishes are filtered. Views never receive a field they
-   * are not allowed to show, so they cannot leak one by forgetting to check.
+   * are not allowed to show, so they cannot leak one either by forgetting to check.
+   *
+   * Two independent redactions: the recipient never gets the buyer space (`redactFor`), and the
+   * price is hidden from everybody but the buyers whenever the topology says one person pays
+   * (`docs/…`, `src/lib/audience.ts`). The state is hidden for the recipient and *nulled* for the
+   * rest of the group: "reserved" stays readable, the amount does not.
    */
+  const giversFor = useMemo(() => giversByRecipient(group?.assignments), [group?.assignments]);
+  const viewerIsAdmin = useMemo(
+    () => group?.ownerUid === viewerUid || members.some((member) => member.uid === viewerUid && member.role !== 'member'),
+    [group?.ownerUid, members, viewerUid],
+  );
   const visibleWishes = useMemo(
-    () => wishes.map((wish) => redactFor(wish, viewerUid)),
-    [wishes, viewerUid],
+    () =>
+      wishes.map((wish) => {
+        const visible = canSeeGiftPrice({
+          settings: group?.settings ?? null,
+          wish,
+          viewerUid,
+          isAdmin: viewerIsAdmin,
+          assignedGivers: giversFor[wish.recipientUid] ?? [],
+        });
+        return redactGiftPrice(redactFor(wish, viewerUid), visible);
+      }),
+    [wishes, viewerUid, group?.settings, viewerIsAdmin, giversFor],
   );
 
   /**
@@ -377,6 +398,7 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
           groupId={groupId}
           settings={group.settings}
           members={members}
+          giversFor={giversFor}
           wishes={visibleWishes}
           viewerUid={viewerUid}
           viewerName={viewerName}
@@ -420,6 +442,8 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
           group={group}
           members={members}
           wishes={visibleWishes}
+          viewerUid={viewerUid}
+          isAdmin={isAdmin}
           loading={!wishesLoaded}
           error={loadError}
         />
@@ -473,6 +497,7 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
             drawIsolated: t('associations.drawIsolated'),
             drawCulprits: t('associations.drawCulprits'),
             drawWarning: t('associations.drawWarning'),
+            drawRedrawConfirm: t('associations.drawRedrawConfirm'),
           }}
           exclusions={group.exclusions}
           onCreateTeam={async (team) => {

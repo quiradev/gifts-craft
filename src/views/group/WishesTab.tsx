@@ -13,6 +13,7 @@ export function WishesTab({
   groupId,
   settings,
   members,
+  giversFor,
   wishes,
   viewerUid,
   viewerName,
@@ -26,6 +27,8 @@ export function WishesTab({
   groupId: string;
   settings: GroupSettings;
   members: Member[];
+  /** `recipient → the members the draw gave them`, for the secret-visibility picker. */
+  giversFor: Record<string, string[]>;
   wishes: Wish[];
   viewerUid: string;
   viewerName: string;
@@ -158,6 +161,7 @@ export function WishesTab({
         groupId={groupId}
         viewerUid={viewerUid}
         members={members}
+        giversByRecipient={giversFor}
         settings={settings}
         role={role}
         onError={onError}
@@ -171,6 +175,7 @@ export function WishesTab({
         groupId={groupId}
         viewerUid={viewerUid}
         members={members}
+        giversByRecipient={giversFor}
         settings={settings}
         wish={edited}
         role={role}
