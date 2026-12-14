@@ -27,6 +27,9 @@ import { GroupHeader } from '../components/GroupHeader';
 import { GroupTabs } from '../components/GroupTabs';
 import { rulesSignature } from '../lib/rulesSummary';
 
+/** `group-enter-*` runs for 220 ms (`src/styles/app.css`); the class is dropped just after. */
+const MOTION_MS = 280;
+
 function revealStorageKey(groupId: string, drawnAtMillis: number): string {
   return `giftscraft.revealed.${groupId}.${drawnAtMillis}`;
 }
@@ -274,15 +277,26 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
     : false;
   const view: 'board' | 'settings' = settingsView ? 'settings' : 'board';
   const previousView = useRef<'board' | 'settings'>('board');
-  const enterMotion =
-    previousView.current === 'board' && view === 'settings'
-      ? 'group-enter-right'
-      : previousView.current === 'settings' && view === 'board'
-        ? 'group-enter-left'
-        : '';
-
+  /**
+   * Which way the board ↔ settings move came in, held in state so it can be taken away again.
+   *
+   * This is not cosmetic. A `transform` — including the identity matrix an animation leaves behind
+   * when it fills — makes its element the **containing block for every `position: fixed`
+   * descendant** (CSS Transforms §3). Left applied, the phone's tab bar is positioned against the
+   * content instead of the screen: on a short board it hangs with a hole under it (`fixed inset-x-0
+   * bottom-0` resolving to the bottom of the content box, the page showing below), and on a board
+   * taller than the screen it lands off-screen entirely. The animation is 220 ms, so the class is
+   * dropped a frame after it ends and no transform survives it — which also protects any sheet
+   * opened later, because sheets are not portalled.
+   */
+  const [motion, setMotion] = useState('');
   useEffect(() => {
+    const from = previousView.current;
     previousView.current = view;
+    if (from === view) return;
+    setMotion(from === 'board' ? 'group-enter-right' : 'group-enter-left');
+    const timer = window.setTimeout(() => setMotion(''), MOTION_MS);
+    return () => window.clearTimeout(timer);
   }, [view]);
 
   const closeRules = () => {
@@ -369,15 +383,23 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
   }
 
   return (
-    <div key={view} className={`space-y-5 ${enterMotion}`}>
-      <GroupHeader
-        groupId={groupId}
-        name={group.name}
-        inviteCode={group.inviteCode}
-        tab={tab}
-        onShowRules={() => setRulesOpen(true)}
-        variant={settingsView ? 'settings' : 'board'}
-      />
+    <div className="flex flex-col gap-5">
+      {/*
+        Two wrappers carry the entering motion — the title block and the body — and neither holds
+        anything `fixed`: the tab bar and the dialogs are siblings, never descendants. That is what
+        keeps `position: fixed` resolving against the screen, whatever the animation left applied
+        (see `motion` above).
+      */}
+      <div className={motion}>
+        <GroupHeader
+          groupId={groupId}
+          name={group.name}
+          inviteCode={group.inviteCode}
+          tab={tab}
+          onShowRules={() => setRulesOpen(true)}
+          variant={settingsView ? 'settings' : 'board'}
+        />
+      </div>
 
       {removed ? <RemovedNotice onForget={forget} /> : null}
 
@@ -385,149 +407,151 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
         <GroupTabs groupId={groupId} tabs={tabs} activeTab={activeTab} />
       )}
 
-      {loadError ? (
-        <p role="alert" className="rounded-xl bg-primary-soft px-4 py-3 text-sm text-danger">
-          {loadError}
-        </p>
-      ) : null}
+      <div className={`flex flex-col gap-5 ${motion}`}>
+        {loadError ? (
+          <p role="alert" className="rounded-xl bg-primary-soft px-4 py-3 text-sm text-danger">
+            {loadError}
+          </p>
+        ) : null}
 
-      {toast ? <Toast message={toast.message} tone={toast.tone} /> : null}
+        {toast ? <Toast message={toast.message} tone={toast.tone} /> : null}
 
-      {activeTab === 'wishes' ? (
-        <WishesTab
-          groupId={groupId}
-          settings={group.settings}
-          members={members}
-          giversFor={giversFor}
-          wishes={visibleWishes}
-          viewerUid={viewerUid}
-          viewerName={viewerName}
-          namesByUid={namesByUid}
-          role={role}
-          customImages={customImages}
-          onWatchWish={watchWish}
-          onError={(message) => setToast({ message, tone: 'error' })}
-          onInfo={(message) => setToast({ message, tone: 'info' })}
-        />
-      ) : null}
+        {activeTab === 'wishes' ? (
+          <WishesTab
+            groupId={groupId}
+            settings={group.settings}
+            members={members}
+            giversFor={giversFor}
+            wishes={visibleWishes}
+            viewerUid={viewerUid}
+            viewerName={viewerName}
+            namesByUid={namesByUid}
+            role={role}
+            customImages={customImages}
+            onWatchWish={watchWish}
+            onError={(message) => setToast({ message, tone: 'error' })}
+            onInfo={(message) => setToast({ message, tone: 'info' })}
+          />
+        ) : null}
 
-      {activeTab === 'draw' ? (
-        <DrawTab
-          group={group}
-          members={members}
-          viewerUid={viewerUid}
-          isAdmin={isAdmin}
-          isOwner={role === 'owner'}
-          onError={(message) => setToast({ message, tone: 'error' })}
-          onInfo={(message) => setToast({ message, tone: 'info' })}
-        />
-      ) : null}
+        {activeTab === 'draw' ? (
+          <DrawTab
+            group={group}
+            members={members}
+            viewerUid={viewerUid}
+            isAdmin={isAdmin}
+            isOwner={role === 'owner'}
+            onError={(message) => setToast({ message, tone: 'error' })}
+            onInfo={(message) => setToast({ message, tone: 'info' })}
+          />
+        ) : null}
 
-      {activeTab === 'members' ? (
-        <MembersTab
-          group={group}
-          members={members}
-          viewerUid={viewerUid}
-          isOwner={role === 'owner'}
-          canRemove={!removed && isAdmin}
-          frozen={removed}
-          onError={(message) => setToast({ message, tone: 'error' })}
-          onLeft={() => navigate('/')}
-          onRemoved={(name) => setToast({ message: t('members.removedToast', { name }), tone: 'info' })}
-        />
-      ) : null}
+        {activeTab === 'members' ? (
+          <MembersTab
+            group={group}
+            members={members}
+            viewerUid={viewerUid}
+            isOwner={role === 'owner'}
+            canRemove={!removed && isAdmin}
+            frozen={removed}
+            onError={(message) => setToast({ message, tone: 'error' })}
+            onLeft={() => navigate('/')}
+            onRemoved={(name) => setToast({ message: t('members.removedToast', { name }), tone: 'info' })}
+          />
+        ) : null}
 
-      {activeTab === 'expenses' ? (
-        <ExpensesTab
-          group={group}
-          members={members}
-          wishes={visibleWishes}
-          viewerUid={viewerUid}
-          isAdmin={isAdmin}
-          loading={!wishesLoaded}
-          error={loadError}
-        />
-      ) : null}
+        {activeTab === 'expenses' ? (
+          <ExpensesTab
+            group={group}
+            members={members}
+            wishes={visibleWishes}
+            viewerUid={viewerUid}
+            isAdmin={isAdmin}
+            loading={!wishesLoaded}
+            error={loadError}
+          />
+        ) : null}
 
-      {activeTab === 'associations' ? (
-        <AssociationsPanel
-          teams={associationData.teams}
-          associations={associationData.associations}
-          participants={members.map((member) => ({ uid: member.uid, name: member.displayName }))}
-          loading={associationData.loading}
-          error={associationData.error ? t('associations.error') : null}
-          canAdminister={isAdmin}
-          labels={{
-            title: t('associations.title'),
-            team: t('associations.team'),
-            association: t('associations.association'),
-            even: t('associations.even'),
-            wallet: t('associations.wallet'),
-            manual: t('associations.manual'),
-            draw: t('associations.draw'),
-            mixed: t('associations.mixed'),
-            delete: t('associations.delete'),
-            createTeam: t('associations.createTeam'),
-            createAssociation: t('associations.createAssociation'),
-            impact: t('associations.impact'),
-            name: t('associations.name'),
-            members: t('associations.members'),
-            spendMode: t('associations.spendMode'),
-            from: t('associations.from'),
-            to: t('associations.to'),
-            mode: t('associations.mode'),
-            active: t('associations.active'),
-            save: t('associations.save'),
-            cancel: t('associations.cancel'),
-            edit: t('associations.edit'),
-            loading: t('associations.loading'),
-            error: t('associations.error'),
-            noMembers: t('associations.noMembers'),
-            empty: t('associations.empty'),
-            drawTitle: t('associations.drawTitle'),
-            drawHint: t('associations.drawHint'),
-            drawTargets: t('associations.drawTargets'),
-            drawCycles: t('associations.drawCycles'),
-            drawClosed: t('associations.drawClosed'),
-            drawOpen: t('associations.drawOpen'),
-            drawRun: t('associations.drawRun'),
-            drawImpact: t('associations.drawImpact'),
-            drawDone: t('associations.drawDone'),
-            drawFailed: t('associations.drawFailed'),
-            drawIsolated: t('associations.drawIsolated'),
-            drawCulprits: t('associations.drawCulprits'),
-            drawWarning: t('associations.drawWarning'),
-            drawRedrawConfirm: t('associations.drawRedrawConfirm'),
-          }}
-          exclusions={group.exclusions}
-          onCreateTeam={async (team) => {
-            await associationData.createTeam(team);
-          }}
-          onUpdateTeam={async (id, team) => {
-            await associationData.updateTeam(id, team);
-          }}
-          onDeleteTeam={(id) => void associationData.deleteTeam(id)}
-          onCreateAssociation={async (association) => {
-            await associationData.createAssociation(association);
-          }}
-          onUpdateAssociation={async (id, association) => {
-            await associationData.updateAssociation(id, association);
-          }}
-          onDeleteAssociation={(id) => void associationData.deleteAssociation(id)}
-          onError={(message) => setToast({ message, tone: 'error' })}
-        />
-      ) : null}
+        {activeTab === 'associations' ? (
+          <AssociationsPanel
+            teams={associationData.teams}
+            associations={associationData.associations}
+            participants={members.map((member) => ({ uid: member.uid, name: member.displayName }))}
+            loading={associationData.loading}
+            error={associationData.error ? t('associations.error') : null}
+            canAdminister={isAdmin}
+            labels={{
+              title: t('associations.title'),
+              team: t('associations.team'),
+              association: t('associations.association'),
+              even: t('associations.even'),
+              wallet: t('associations.wallet'),
+              manual: t('associations.manual'),
+              draw: t('associations.draw'),
+              mixed: t('associations.mixed'),
+              delete: t('associations.delete'),
+              createTeam: t('associations.createTeam'),
+              createAssociation: t('associations.createAssociation'),
+              impact: t('associations.impact'),
+              name: t('associations.name'),
+              members: t('associations.members'),
+              spendMode: t('associations.spendMode'),
+              from: t('associations.from'),
+              to: t('associations.to'),
+              mode: t('associations.mode'),
+              active: t('associations.active'),
+              save: t('associations.save'),
+              cancel: t('associations.cancel'),
+              edit: t('associations.edit'),
+              loading: t('associations.loading'),
+              error: t('associations.error'),
+              noMembers: t('associations.noMembers'),
+              empty: t('associations.empty'),
+              drawTitle: t('associations.drawTitle'),
+              drawHint: t('associations.drawHint'),
+              drawTargets: t('associations.drawTargets'),
+              drawCycles: t('associations.drawCycles'),
+              drawClosed: t('associations.drawClosed'),
+              drawOpen: t('associations.drawOpen'),
+              drawRun: t('associations.drawRun'),
+              drawImpact: t('associations.drawImpact'),
+              drawDone: t('associations.drawDone'),
+              drawFailed: t('associations.drawFailed'),
+              drawIsolated: t('associations.drawIsolated'),
+              drawCulprits: t('associations.drawCulprits'),
+              drawWarning: t('associations.drawWarning'),
+              drawRedrawConfirm: t('associations.drawRedrawConfirm'),
+            }}
+            exclusions={group.exclusions}
+            onCreateTeam={async (team) => {
+              await associationData.createTeam(team);
+            }}
+            onUpdateTeam={async (id, team) => {
+              await associationData.updateTeam(id, team);
+            }}
+            onDeleteTeam={(id) => void associationData.deleteTeam(id)}
+            onCreateAssociation={async (association) => {
+              await associationData.createAssociation(association);
+            }}
+            onUpdateAssociation={async (id, association) => {
+              await associationData.updateAssociation(id, association);
+            }}
+            onDeleteAssociation={(id) => void associationData.deleteAssociation(id)}
+            onError={(message) => setToast({ message, tone: 'error' })}
+          />
+        ) : null}
 
-      {activeTab === 'settings' ? (
-        <SettingsTab
-          group={group}
-          isAdmin={isAdmin}
-          isOwner={role === 'owner'}
-          onError={(message) => setToast({ message, tone: 'error' })}
-          onSaved={() => setToast({ message: t('common.saved'), tone: 'info' })}
-          onDeleted={() => navigate('/')}
-        />
-      ) : null}
+        {activeTab === 'settings' ? (
+          <SettingsTab
+            group={group}
+            isAdmin={isAdmin}
+            isOwner={role === 'owner'}
+            onError={(message) => setToast({ message, tone: 'error' })}
+            onSaved={() => setToast({ message: t('common.saved'), tone: 'info' })}
+            onDeleted={() => navigate('/')}
+          />
+        ) : null}
+      </div>
 
       <GroupRules
         open={rulesOpen}

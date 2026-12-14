@@ -259,7 +259,12 @@ pantalla de administración disfrazada de pestaña.
   al revés. Se hace con `document.startViewTransition()` y una regla `::view-transition-*` en
   `src/styles/app.css`, no con un `keyframe` normal: el nodo viejo se desmonta en el mismo fotograma y
   una animación de entrada deja un hueco blanco donde estaba. View Transitions fotografía los dos
-  estados.
+  estados. Mientras eso no existe, la entrada se anima con `group-enter-right/left` sobre **dos
+  envoltorios que no contienen nada `fixed`** (el bloque del título y el cuerpo), y la clase se retira
+  cuando la animación acaba: un `transform` —incluida la matriz identidad que deja una animación con
+  `fill-mode: both`— convierte al elemento en el bloque contenedor de `position: fixed`, y la barra
+  inferior pasaba a colgar del contenido (un hueco debajo en un tablero corto, y fuera de la pantalla
+  en uno largo).
 - **Sin la API no hay animación**, y no pasa nada: Chrome Android y Safari 18+ la tienen; el resto
   cambia de pantalla como hoy. Y con `prefers-reduced-motion: reduce` no se anima aunque exista.
 - La dirección la da la ruta, que ya se conoce (`useRoute()`): entrar en `settings` es siempre

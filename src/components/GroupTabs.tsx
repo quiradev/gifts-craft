@@ -69,6 +69,16 @@ function Ramp({ side }: { side: 'left' | 'right' }) {
  * and 1280 px and say the two layouts are the ones that were designed, not the ones that fitted.
  * `settings` is not offered: that screen is a route of its own with its own way back (T68), and the
  * caller drops the bar there so a screen that is *about* the group is not navigated like a tab.
+ *
+ * The selected tab is the brand orange (`primary`) over `primary-soft` on the phone: the bar *is*
+ * the bottom of the screen, so a dark pill there reads as a slab sitting on it, while a colour says
+ * which section you are in from across the room. The desktop row keeps the dark pill its
+ * `tab-active` token asks for, because there it sits under the header over content, not on an edge.
+ *
+ * Never mount this under an ancestor that transforms: a `transform` — the identity matrix a filled
+ * animation leaves behind included — makes that ancestor the containing block for `position: fixed`,
+ * and the bar then hangs off the content instead of the screen. The caller keeps it as a sibling of
+ * the animated wrappers for exactly that reason (`GroupView`).
  */
 export function GroupTabs({
   groupId,
@@ -98,7 +108,9 @@ export function GroupTabs({
             onClick={() => navigate(`/g/${groupId}/${id}`)}
             aria-current={activeTab === id ? 'page' : undefined}
             className={`touch-target flex flex-1 flex-col items-center justify-center gap-1 rounded-xl py-2.5 text-[11px] font-semibold sm:flex-none sm:flex-row sm:gap-1.5 sm:rounded-full sm:px-4 sm:py-2 sm:text-sm ${
-              activeTab === id ? 'text-secondary sm:bg-secondary sm:text-neutral' : 'text-muted hover:text-secondary'
+              activeTab === id
+                ? 'bg-primary-soft text-primary sm:bg-secondary sm:text-neutral'
+                : 'text-muted hover:text-secondary'
             }`}
           >
             <Icon name={ICONS[id]} size={24} />
