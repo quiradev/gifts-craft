@@ -4,7 +4,7 @@ Este fichero existe para que no haya que recordar nada de memoria: **lo que est�
 no está aplicado**, en orden, con los comandos listos para pegar. Se tacha al hacerlo y se borra
 cuando esté todo.
 
-Última actualización: **2026-12-14, 18:45 UTC**.
+Última actualización: **2026-12-14, 19:00 UTC**.
 
 ## Estado de un vistazo
 
@@ -21,6 +21,7 @@ cuando esté todo.
 | Lista negra y ficha (T59, T61) | **En `main` y publicadas con este push**: lista negra en la ficha del miembro (regla desplegada) y página `#/g/<id>/m/<uid>` con filtros y orden. |
 | `NaN` en el aviso de reglas | **Arreglado y publicado**: un grupo creado antes del freno ya no pinta «NaN €»; los ajustes se completan con sus valores por defecto al leer el grupo. |
 | Subgrupos y asociaciones (T73) | **Desplegadas y verificadas**: `teams` y `associations` con lectura del grupo y escritura de dueño/admin; la pestaña aparece en topología `directed` (preset «custom») y expone el sorteo. |
+| Barra inferior del grupo | **Publicada** con el push de `fa43e19` (run `49365443673`, los tres jobs en verde): opaca, 73,5 px de alto, iconos de 24 px y las esquinas de arriba subiendo 14 px hacia el canto. **Falta verla en tu teléfono**; lo demás está medido en Chromium. |
 | Paseo de dos cuentas | **No hecho** por el agente (requiere tu navegador y dos sesiones). Es el único hueco que queda en la interfaz. |
 
 ## 1. Qué acaba de entrar en producción (reglas)
@@ -144,6 +145,7 @@ sigue haciendo falta pulsar más, es un fallo real: mándame el `?v=` que quede 
 | **PWA / aviso de versión** | Se comprueba en el dispositivo del dueño, con dos builds. |
 | **La cámara del móvil** (T64) | El campo `capture="environment"` abre la cámara en iOS/Android, pero eso solo se ve en un teléfono de verdad: en el banco de pruebas se eligió una foto con el selector de ficheros (y se comprobó la reducción). |
 | **Los iconos en un iPhone** | El `woff2` se sirve desde el propio sitio y va precacheado, pero el aspecto final (tamaños, el «⋮») conviene mirarlo en el móvil del dueño. |
+| **La barra inferior del grupo en un teléfono** | La forma de las esquinas, el alto útil con el `safe-area-inset-bottom` real y cómo cae el dedo se juzgan en el dispositivo; en Chromium solo se comprobó la geometría (390×844 y 1280×800, con 34 px de inset simulados). |
 
 ## Cómo saber que está todo bien (en la app)
 
