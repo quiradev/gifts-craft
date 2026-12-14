@@ -4,23 +4,23 @@ Este fichero existe para que no haya que recordar nada de memoria: **lo que est�
 no está aplicado**, en orden, con los comandos listos para pegar. Se tacha al hacerlo y se borra
 cuando esté todo.
 
-Última actualización: **2026-12-14, 18:10 UTC**.
+Última actualización: **2026-12-14, 18:45 UTC**.
 
 ## Estado de un vistazo
 
 | Qué | Estado |
 |---|---|
-| Reglas de Firestore | **Publicadas** el 2026-12-13 a las 22:23Z (release `9e46a9db…`, sha256 `6a994172…` = `git show <commit>:firestore.rules`). En producción: prioridad (T60), lista negra (T59) y foto del deseo (T64). |
-| `npm run verify:rules` | **169/169 en verde** contra el ruleset desplegado. En el árbol hay **197 casos** (los 169 más 12 de T73, subgrupos y asociaciones) que pasan **solo en el emulador** hasta que se publique la regla nueva. |
-| Bundle (sitio) | **Se publica con este push**: `main` lleva T58, T60, T63+T64, T59/T61 y el arreglo del `NaN`. Pages y Hosting lo construyen juntos. |
-| Documentación | Los commits son locales y se publican con el push. |
+| Reglas de Firestore | **Publicadas** el 2026-12-14 junto al commit `0bcbf7e`: esquema v2 validado (T69), subgrupos y asociaciones (`teams`/`associations`, T73), además de lo que ya estaba (prioridad T60, lista negra T59, foto T64, ideas T74). |
+| `npm run verify:rules` | **197/197 en verde contra el ruleset desplegado** (los 12 de T73 incluidos), y 197/197 también en el emulador antes de publicar. |
+| Bundle (sitio) | **Publicado**: `main` lleva T69–T73 además de lo anterior, y las dos URLs sirven ya el mismo `index-Ds0BwCwO.js` (marcadores `drawCulprits` y `per_relation_fixed` presentes). |
+| Documentación | **Publicada** con el mismo push (`docs/TASKS.md`, `DATA-MODEL`, `PRODUCT-SPEC`, `RULES-ENGINE`, `MEMBER-PAGE-AND-PREFERENCES`). |
 | Aviso de versión (T58) | **Publicado con este push**; queda confirmarlo en tu dispositivo: tras un despliegue, **un solo** toque en «Actualizar» debe dejar la build nueva. |
 | Prioridad 1–5 (T60) | **Publicada** con este push (el selector y la escala de la tarjeta; las reglas ya lo estaban). |
 | Iconos y cabecera (T63) | **Publicados** con este push: Material Icons autohospedado, cabecera del grupo con el nombre a varias líneas, controles como iconos y el menú flotante `⋮` en miembros. |
 | Foto del deseo (T64) | **Reglas desplegadas y verificadas** (11 casos dentro de los 153); el bundle sale con este push. |
 | Lista negra y ficha (T59, T61) | **En `main` y publicadas con este push**: lista negra en la ficha del miembro (regla desplegada) y página `#/g/<id>/m/<uid>` con filtros y orden. |
 | `NaN` en el aviso de reglas | **Arreglado y publicado**: un grupo creado antes del freno ya no pinta «NaN €»; los ajustes se completan con sus valores por defecto al leer el grupo. |
-| Reglas de T73 | **Escritas y verificadas en el emulador (197/197), sin publicar**: `groups/{gid}/teams` y `groups/{gid}/associations` siguen denegadas en producción, así que la pestaña nueva lee vacío y no deja guardar. Desplegar con `firebase deploy --only firestore:rules` cuando se commitee. |
+| Subgrupos y asociaciones (T73) | **Desplegadas y verificadas**: `teams` y `associations` con lectura del grupo y escritura de dueño/admin; la pestaña aparece en topología `directed` (preset «custom») y expone el sorteo. |
 | Paseo de dos cuentas | **No hecho** por el agente (requiere tu navegador y dos sesiones). Es el único hueco que queda en la interfaz. |
 
 ## 1. Qué acaba de entrar en producción (reglas)
