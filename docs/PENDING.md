@@ -22,7 +22,7 @@ cuando esté todo.
 | `NaN` en el aviso de reglas | **Arreglado y publicado**: un grupo creado antes del freno ya no pinta «NaN €»; los ajustes se completan con sus valores por defecto al leer el grupo. |
 | Subgrupos y asociaciones (T73) | **Desplegadas y verificadas**: `teams` y `associations` con lectura del grupo y escritura de dueño/admin; la pestaña aparece en topología `directed` (preset «custom») y expone el sorteo. |
 | Barra inferior del grupo | **Publicada**; el hueco de debajo era el `transform` de la animación de entrada (arreglado 2026-12-14) y en el móvil es **solo iconos** (59 px, 8 px de aire bajo el icono, etiqueta solo para el lector de pantalla, activo en naranja con el óvalo pegado al icono). **Falta verla en tu teléfono**; lo demás está medido en Chromium. |
-| Barra y gastos (T76) | **En el árbol, sin publicar**: mano tendida en vez del icono de compartir, interruptor de «Partner Exchange» (subgrupos) en los grupos donde aplica, «Ver mi lista» con etiqueta, gastos centrados en tu gasto y barra que desaparece cuando solo queda una sección. **No toca reglas**. |
+| Barra y gastos (T76 + T77) | **Publicada** el 2026-12-16 (run `49832804696`, tres jobs en verde: Pages, Hosting y reglas): mano tendida en vez del icono de compartir, interruptor de «Partner Exchange» (subgrupos) donde aplica, «Ver mi lista» con etiqueta, «No regalar» en el tablero de deseos, gastos centrados en tu gasto y barra que desaparece con una sola sección. **Falta verlo en tu teléfono.** |
 | Paseo de dos cuentas | **No hecho** por el agente (requiere tu navegador y dos sesiones). Es el único hueco que queda en la interfaz. |
 
 ## 1. Qué acaba de entrar en producción (reglas)
@@ -180,11 +180,15 @@ Qué mirar en el móvil, en dos minutos:
    la miniatura de la tarjeta tiene que ser la foto. «Quitar» devuelve la imagen del enlace.
 4. Si al guardar la foto sale «faltan las reglas nuevas de Firestore», es que el paso 1 no se hizo.
 
-## 9. La barra y los gastos (T76) — bundle, sin reglas
+## 9. La barra, los gastos y la lista negra (T76 + T77) — **publicado**
 
-**No hay nada que desplegar en Firestore**: `enableAssociations` entra en el mapa de ajustes y
-`settingsValid()` deja pasar claves que no conoce a propósito, así que basta con el bundle
-(`npm run deploy`, o el push y el workflow, que publica los dos hosts).
+Bundle publicado el **2026-12-16** (run `49832804696`; Pages, Hosting y reglas en verde, y el bundle
+de los dos hosts comprobado a mano: `assets/index-BXzLBVFs.js` contiene «No regalar», «Partner
+Exchange» y `handshake`). **No hubo cambios de reglas**: `enableAssociations` entra en el mapa de
+ajustes y `settingsValid()` deja pasar claves que no conoce a propósito.
+
+Lo que queda es mirarlo en tu teléfono. Ojo: la app es una PWA, así que la pestaña abierta sigue con
+el bundle viejo hasta que aceptes el aviso de versión nueva (o recargues).
 
 Qué mirar en el móvil, en dos minutos:
 
