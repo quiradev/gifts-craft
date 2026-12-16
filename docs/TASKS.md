@@ -158,9 +158,14 @@ merging them back was a manual job).
 | T78 | El dinero de una reserva: reservar sin importe, por qué no se puede uno apuntar, y corregir tu parte | `default` | T77 | — | done · commit `8672c73` · 269 tests · tsc y build verdes |
 | T79 | El Registro del grupo: una colección que solo crece, con la línea de cada hecho, dentro de la pestaña de Miembros | `default` | T37 | — | done · reglas nuevas verificadas en el emulador · 279 tests · tsc y build verdes |
 | T80 | El enlace, como píldora con su dominio, y ningún texto largo rompiendo una tarjeta | `default` | T77 | — | done · `domainOf` con 4 casos · medido a 390×844 y 1280×800 (scrollWidth == viewport) |
+| T81 | El símbolo de un deseo sin foto (emoji o icono de Material) y una sola miniatura en todas las listas | `default` | T77, T79 | — | done · `src/lib/symbols.ts` + `WishThumb` · `verify:rules` 211/211 en el emulador (3 casos nuevos) · 294 tests · tsc y build verdes · medido a 390×844 y 1280×800 |
+| T82 | El «+» de la lista negra en el móvil, y las categorías: sugeridas al añadir y filtrables en el tablero | `default` | T61, T77 | — | done · `src/lib/categories.ts` + 16 chips · 294 tests · medido a 390×844 y 1280×800 |
+| T83 | Las salidas de una reserva: quitarse uno mismo (no a todos), abrir/cerrar la participación, marcar comprado con el importe real y deshacerlo, todo por cualquier miembro | `default` | T78 | — | done · `verify:rules` 232/232 en el emulador · 301 tests · tsc y build verdes · medido a 390×844 y 1280×800 · **reglas sin desplegar** |
+| T84 | La tarjeta dice quién la escribió, y cuántos deseos hay ocultos para ti | `default` | T81 | — | done · `groups/{gid}/hidden/{uid}` · 301 tests · medido a 390×844 y 1280×800 |
+| T85 | Modalidad estricta de reversión: solo el dueño y los admins deshacen una compra o vacían una reserva | `architect` | T83 | — | backlog · declarada el 2026-12-17 a petición del dueño («eso no lo quiero ahora») |
 
 `—` in the Kanban column means the task was delivered in the foreground by the orchestrator,
-so there was never a card to claim: T10, T11, T14, T18, T19, T48, T76–T80 are execution records in
+so there was never a card to claim: T10, T11, T14, T18, T19, T48, T76–T84 are execution records in
 this log rather than on the board. Everything else has a card, and the card is the execution record.
 
 ### T76 — La barra y los gastos, según lo que el grupo permite (done)
@@ -335,6 +340,174 @@ vez y luego se rinde.
 **Verificado**: `tsc`, **279 pruebas**, `build`, y las dos superficies miradas en Chromium a
 **390×844** y **1280×800** con una URL de más de 300 caracteres: sin desbordes
 (`document.scrollWidth === innerWidth` en las dos anchuras) y con la píldora en su sitio.
+
+### T81 — El símbolo del deseo, y una sola miniatura (done)
+
+Dos quejas del dueño, y resultaron ser el mismo cuadrado.
+
+**1. «En la miniatura de la lista de deseos no se ve la imagen, solo las iniciales.»** La causa está
+medida, no supuesta: `MemberPage` (la ficha de una persona, que es «la pantalla de deseos inmediata»)
+**nunca recibía `customImages`** y nunca pasaba `imageSrc` a `WishCard`, así que todo deseo cuya foto
+vive en `media/photo` — o sea, la que se sube desde el móvil — caía en las iniciales; en el tablero sí
+se veía, porque `WishesTab` sí lo pasaba, y de ahí que la misma foto apareciera en un sitio y no en el
+otro. El mismo hueco estaba en las listas de los demás del tablero, que tampoco lo pasaban, y al ir a
+mirarlo apareció un tercero, este sin que nadie lo hubiera reportado: `RevealOverlay` pintaba
+`<img src={wish.imageUrl}>` **crudo**, así que con el marcador `media` montaba una imagen rota en la
+lista del revelado.
+
+La corrección es una sola pieza, `WishThumb` (`src/components/WishThumb.tsx`), que ahora usan la
+tarjeta, la hoja del deseo, la ficha del miembro y el revelado, y una sola regla de preferencia:
+foto → símbolo → iniciales. `customImages` viaja hasta `MemberPage` y hasta todas las tarjetas del
+tablero.
+
+**2. «Que se pueda poner un emoji o un icono, para que no sea las letras, porque así se identifica
+raro.»** Un deseo sin foto es la mayoría de los deseos, y «SE» (las dos primeras letras de *setas*) no
+identifica nada. Junto a Galería y Cámara hay ahora **Emoji** e **Icono**: 24 emoji y 24 iconos de
+Material en una rejilla de un toque, y el elegido se pinta en el mismo cuadrado, en la tarjeta y en la
+lista.
+
+**Dónde se guarda, y por qué no hay campo nuevo.** En `imageUrl`, con un prefijo que no puede
+confundirse con una URL: `emoji:🎁` e `icon:home` (`src/lib/symbols.ts`). Es el mismo campo que ya
+llevaba el marcador `media`, y las reglas ya lo aceptan en `create` **y** en `update` sin mirar su
+forma, así que esto no necesita release de reglas ni migración. Tres casos nuevos en
+`verify:rules` lo sujetan: un deseo **puede** nacer con un emoji, su dueño **puede** cambiarlo por un
+icono y **puede** quitarlo — si algún día alguien añade un «`imageUrl` tiene que ser una URL», salta
+ahí y no en un teléfono. `wishImageSrc()` devuelve `null` para un símbolo (nunca llega a un `<img>`), y
+un nombre de icono que no esté en el catálogo se trata como **ningún** símbolo: la fuente es de
+ligaduras y un nombre desconocido pinta la palabra.
+
+**Y «Quitar» ahora quita.** Antes, quitar una foto caía en la imagen del enlace (deliberado) pero
+quitar la imagen del enlace no cambiaba nada visible; ahora dejar el cuadrado vacío es lo que hace, y
+si había foto guardada en `media/photo`, su documento se borra también en ese mismo guardado.
+
+**Verificado**: `tsc` limpio, **294 pruebas** (11 nuevas: 7 de `symbols.ts` —incluida la que exige que cada
+chip sea **un solo grafema**— y 3 de `categories.ts`, más 1 de `wishImageSrc`), `build` verde, `verify:rules`
+**211/211 en el emulador local** con `RULES_EMULATOR=1` (sin tocar el proyecto real), y las superficies
+miradas en Chromium a **390×844** y **1280×800** con el banco de pruebas borrado al terminar: la ficha
+del miembro y el tablero pintan la misma foto (medido en el DOM: `img 160px` en las dos), la rejilla de
+los 24 iconos mide **22×22 px cada uno** (un nombre sin ligadura mediría cientos de píxeles, como el
+`partner_exchange` de T76) y el filtro de categorías del tablero se pulsó, no solo se montó.
+
+**Lo que NO se ha podido comprobar aquí**: los emoji. Este contenedor **no tiene ninguna fuente de
+emoji** (`fc-list | grep -ci emoji` = 0), así que en las capturas solo se pintan los tres que cubre la
+fuente de reserva (☕ ✈️ ❤️) y el resto salen como cajas — es la máquina, no la app. Lo que sí está
+sujeto por pruebas es que los 24 son emoji de Unicode 6.0–11.0 (todo teléfono desde 2018) y que cada
+uno es **un solo grafema**. Conviene que el dueño mire la rejilla una vez en su móvil.
+
+### T82 — El «+» de la lista negra y las categorías (done)
+
+**1. «El botón de añadir en modo móvil no se ve bien.»** El campo de «Mejor no regalarme» era un
+`flex-1` **sin `min-w-0`**: un hijo de flex no encoge por debajo de su ancho intrínseco, así que a
+390 px empujaba a la píldora de «Añadir algo» y su texto se partía en dos líneas. Ahora el campo tiene
+`min-w-0` y el botón es **un cuadrado de 44×44 con un «+»** —el nombre sigue en `aria-label` y en el
+`title`, así que un lector de pantalla y una pulsación larga lo dicen igual—, que es literalmente lo
+que el dueño pidió.
+
+**2. «En las listas poder filtrar por las categorías, y sugerir unas cuantas, lo típico: hogar, salud,
+belleza, viajes.»** Al añadir un deseo, la categoría tiene ya **16 chips** (Hogar, Tecnología, Ropa,
+Belleza, Salud, Libros, Cocina, Deporte, Viajes, Música, Juguetes, Mascotas, Jardín, Coche, Trabajo,
+Otros) y el campo sigue aceptando cualquier palabra. El chip **escribe su etiqueta**, no una clave: es
+lo que la lista enseña y por lo que filtra después (`src/lib/categories.ts` explica el trueque), y así
+un deseo guardado antes de los chips sigue funcionando sin migrar nada.
+
+En el tablero, encima de las listas, hay una fila con **las categorías que el grupo ha escrito de
+verdad** y un «Todas». Con un filtro puesto, quien no tiene nada en esa categoría **no deja una caja
+vacía**: en una lista por persona, eso era una línea de ruido por miembro. La ficha del miembro ya
+tenía filtros (T61); esto los pone donde el grupo decide qué comprar.
+
+**Verificado**: `tsc` limpio, **294 pruebas**, `build` verde y las dos superficies a **390×844** y
+**1280×800** con el banco borrado al terminar: el campo y el «+» miden 272 + 44 px en un móvil de 390
+(sin desborde), y el chip «Cocina» se pulsó y dejó solo los dos deseos de esa categoría.
+
+### T83 — Las salidas de una reserva (done)
+
+Cinco cosas del dueño, y la primera era un fallo de los que se descubren usando la app: reservó un
+regalo **junto con otra persona**, quiso quitarse un momento para mirarlo, pulsó «Liberar» y
+**desaparecieron todos** — su fila y la del otro. La regla hacía exactamente eso
+(`releaseWish` vaciaba `buyers`), y la única puerta era el reserver o un admin.
+
+**1. Quitarse es quitarse uno.** El botón es ahora **«Quitar mi participación»** y quita la fila del
+que lo pulsa: si quedan filas, el regalo sigue reservado para los demás y la autoría pasa a la
+primera que queda (una reserva no puede nombrar a quien ya no está); si era la última, vuelve a la
+lista y se limpia, que es el caso en que vaciarlo es lo correcto. Los administradores no tienen una
+puerta aparte: la regla nueva se lee del espejo `buyerUids`, no del rol.
+
+**2. «Solo yo» ↔ «con más gente», después y en las dos direcciones.** Antes, la decisión se tomaba
+solo al reservar y cambiarla obligaba a salirse y volver a entrar (y de «con más gente» a «solo yo» no
+había manera). Ahora hay un interruptor en la ficha que mueve `openForMoreCollaborators`, y solo lo
+mueve quien hizo la reserva. Cerrarlo **no echa a nadie**: eso es «quitar mi participación», y son
+dos intenciones distintas.
+
+**3. Marcar comprado lo puede hacer cualquier miembro.** No solo los compradores: el grupo está
+mirando el mismo regalo la misma tarde y quien lo paga lo marca. El documento guarda quién lo marcó
+(`boughtByUid`, que además viaja al libro) pero ya no es una puerta.
+
+**4. Al marcarlo, se pregunta el importe real.** Al darle a «Marcar comprado» la hoja abre un paso
+—«¿Cuánto costó al final?», precargado con el total del deseo o con la suma de lo que cada uno puso—
+y con ese número se **reparten las partes otra vez**, en proporción a lo que cada uno había previsto
+(`rescaleShares`, céntimo exacto por resto mayor): si se reservaron 10 € cada uno para algo de 30 € y
+el ticket fue de 24 €, cada fila pasa a 8 € y los 2 € de cada uno vuelven a su cuota. Sin esto, el
+importe real no llegaba a las cuotas: `committedCentsFor` suma las filas.
+
+**5. Deshacerlo, también cualquier miembro.** Vuelve a `reserved` con las mismas personas y los
+mismos importes — duplicar la compra es un toque — y el motivo deja de ser obligatorio: el actor
+queda escrito en el libro, que es donde el grupo lo lee.
+
+**Lo que las reglas NO pueden comprobar, y por qué.** Rules v2 no sabe sumar una lista de mapas: al
+cerrar la compra se puede comprobar que son **las mismas personas** (mismo número de filas y el mismo
+espejo `buyerUids`), el precio contra el techo y que el importe no sea negativo, pero no que la suma
+de las partes dé el total. Es el límite ya aceptado en `DATA-MODEL §5` («un comprador puede tocar la
+fila de otro mientras el tamaño no cambie»), y aquí se paga a cambio de que la cuenta no viva en
+ningún servidor.
+
+**Un techo que apareció a mitad de camino, y es el hallazgo de la tarjeta.** Las cinco ramas nuevas
+parecían inofensivas, y al probarlas el amigo invisible se rompió: las reglas de **miembros** dejaron
+de poder evaluarse con `Unable to evaluate the expression as the maximum of 1000 expressions has been
+reached`, así que volver a entrar con un código, entregar el puesto de admin o salir del grupo
+dejaron de funcionar *sin que ninguna de esas ramas se hubiera tocado*. Se aprendió lo importante: el
+presupuesto de expresiones es **por documento y para todas sus reglas**, y lo barato es que la rama
+buena se evalúe antes que la cadena larga. Las cinco se movieron **delante** de la máquina de estados
+en las dos rutas, y el contador de T84 —que iba a ser un campo más del miembro— se sacó a su propia
+colección. Sin el `verify:rules` esto llegaba a producción como «la app no me deja volver al grupo».
+
+**Verificado**: `tsc` limpio, **301 pruebas** (7 nuevas, de las que 6 son de `rescaleShares` y el
+resto del libro y de las decisiones), `build` verde y **`verify:rules` 232/232 en el emulador local**
+(`RULES_EMULATOR=1`) con los casos nuevos: una
+fila se va y la otra queda, un `buyerUids` no puede perder a alguien que no es el que escribe, el
+autor no puede dejar `reservedByUid` en nadie, el interruptor solo lo mueve el reserver, un miembro
+que **no** está en el regalo puede cerrarlo con su importe real, el destinatario no puede tocarlo, y
+el último comprador en salir devuelve el regalo a la lista. Medido en Chromium a **390×844** y
+**1280×800** (banco borrado al terminar): un solo campo de importe en la ficha, el interruptor en
+«Con más gente», el paso de compra con el total precargado y los dos botones del pie sin desbordes.
+
+### T84 — Quién escribió la tarjeta, y cuántos deseos están ocultos (done)
+
+Dos cosas del dueño, y las dos son de lectura.
+
+**1. Cada tarjeta dice de quién es.** Las que escribió el dueño de la lista van en blanco; las que
+añadió otra persona (una sorpresa) van en un **dorado suave** (`bg-tertiary/10`, dentro de los tokens
+existentes) y llevan una insignia con el nombre del autor. Se lee del documento
+(`createdByUid !== recipientUid`), no se adivina, y la insignia y el fondo son la misma condición,
+así que no pueden discrepar.
+
+**2. Cuántos deseos hay ocultos, sin enseñar ninguno.** El destinatario no puede leer ni el nombre de
+lo que le están preparando — es la ceguera, y es lo que hace que la sorpresa sea una sorpresa — así
+que lo que cruza la pared es **un número**: `groups/{gid}/hidden/{uid}` con `{count}`, legible por
+todo el grupo y escrito con `increment` **en el mismo batch** que el alta o el borrado del regalo (o
+el estado no puede mentir). La lista del destinatario pinta una tarjeta: «Deseos ocultos: 3 · son
+sorpresas que alguien del grupo está preparando para ti; no puedes ver ni siquiera sus nombres».
+
+Dos decisiones que costaron su rato: el contador **no** cabe en el documento de miembro (el bloque de
+miembros ya está en el techo de expresiones, ver T83), y el borrado de un deseo es una **transacción**
+y no un `increment(-1)` a ciegas: una sorpresa escrita antes de que el contador existiera no tiene
+documento que bajar, y eso no puede impedir borrarla. El contador entra además en la cascada de borrado
+del grupo (`deleteGroupCascade`), con los demás hijos.
+
+**Verificado**: `tsc` limpio, **301 pruebas**, `build` verde, **`verify:rules` 232/232** con siete
+casos del contador (nace en uno, sube de uno en uno, no salta de dos en dos, no baja de cero, el
+destinatario lo **lee** pero no lo escribe), y las superficies miradas en Chromium a 390×844 y
+1280×800 con el banco borrado al terminar: la tarjeta dorada con la insignia del autor, el contador en
+dorado, y las dos en la misma pantalla sin desbordes (`scrollWidth === innerWidth`).
 
 ### T18 — Deleting a group (done)
 Owner-only, in the rules tab, behind a two-step confirmation. It is a **cascade**: subcollections
@@ -1233,3 +1406,5 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-16 | **T77: la lista negra, en el tablero.** El dueño: «en la parte de deseos se pudiera ver lo que no quieren que se les regale… ahora mismo solo puedo ver eso si me meto en la lista de alguien», y pidió un botón que cambie la vista, con la idea de iterar según cómo se vea. El dato ya era del grupo (`Member.avoid`: lo lee cualquiera, lo escribe su dueño), así que no hay reglas ni escrituras nuevas: falta era la vista. El tablero de deseos gana un conmutador **«Sus deseos / No regalar»** (dos botones con `aria-pressed`, a ancho completo en el móvil y del tamaño del texto desde `sm`), y `AvoidBoard` (`src/components/AvoidBoard.tsx`, presentacional) pinta una tarjeta por persona con sus términos como chips, «Editar la mía» en la propia y un hueco dicho en voz alta donde no hay nada. Medido: `tsc` limpio, **269 pruebas**, `build` verde y las dos vistas en Chromium a **390×844** y **1280×800** con el banco borrado al terminar (el cambio de vista pulsado, no solo montado), y de paso dos retoques que la captura de escritorio pidió: el conmutador deja de estirarse a lo ancho y las tarjetas pasan a dos columnas desde `sm`. Es una primera versión a propósito: si en el teléfono estorba, se cambia por chips bajo cada nombre y se borra el botón. |
 | 2026-12-16 | **T79 + T80: el Registro del grupo, y el enlace como píldora.** El Registro (`groups/{gid}/events`, append-only) entra con los hechos del grupo — creado, renombrado, reglas, entradas, salidas, expulsiones, roles y sorteo — dentro de la pestaña de Miembros con el mismo conmutador que el tablero de deseos; los hechos de un regalo quedan para su propia ruta, porque un evento de compra en la colección del grupo lo leería el destinatario. Tres cosas se midieron en lugar de suponerse: una rama `getAfter` en la regla devolvía `permission-denied` (se evalúa con avaricia y un documento ausente la convierte en error), así que la línea del alta y la del grupo recién creado se escriben **después** de su batch, cuando `isMember` ya contesta que sí; `allow delete: if governs(gid)` dejaba al dueño borrar líneas sueltas, así que el borrado queda prohibido del todo y la cascada del grupo **no toca** el registro (precio declarado: eventos ilegibles para siempre); y la primera verificación de reglas que corrí **fue contra el proyecto real** por no poner `RULES_EMULATOR=1` — ver nota aparte. De paso, el enlace de un deseo pasa de URL cruda a **píldora con su dominio** (`domainOf` + `LinkPill`): una URL pegada no tiene espacios, así que no se parte y se lleva por delante la tarjeta; la píldora es visual dentro de la tarjeta (que es un `<button>`, y un `<a>` dentro no es HTML válido) y **es el enlace** en la hoja. Y la clase de fallo que pedía atajar el dueño: un hijo de flex sin `min-w-0` no encoge, así que `truncate` no truncaba — corregido en la tarjeta, en los compradores, en los equipos y en el reparto. La foto del tablero se leía una sola vez por sesión y se marcaba como leída antes de saber la respuesta: ahora reintenta una vez. `tsc` limpio, **279 pruebas**, `build` verde, suite de reglas **verde en el emulador local** y las dos superficies medidas a 390×844 y 1280×800 (sin desbordes). |
 | 2026-12-17 | **T79 corregido: el Registro se deriva, y solo se guarda lo que no tiene fecha en ningún sitio.** El dueño: «en Miembros el registro no funciona bien, dice que no ha podido cargarlo… recuerda que no había una tabla como tal, sino lecturas agregadas de los datos almacenados ordenados por fecha; como mucho, si algunas cosas no persisten, tiene sentido guardarlo mínimamente pero sin duplicar muchos datos». Las dos cosas eran verdad. La lectura fallaba en producción porque el Registro dependía de que la release de reglas de la colección hubiera llegado; y el suplemento era más grande de lo pedido. Ahora se derivan seis hechos de los documentos que ya los cuentan (`createdAt` del grupo y del deseo, `joinedAt`, `leftAt`, `boughtAt` con su importe) y se guardan solo los cinco que no tienen fecha en ningún sitio (reglas, renombrado, roles, expulsión, sorteo). Un hecho, una fuente: sin líneas repetidas, sin tabla paralela, y **el registro se lee entero aunque la colección no esté** — si falta, lo dice en una línea discreta en vez de enseñar un error. Las compras, además, solo pueden venir de ahí: su precio vive en el espacio del comprador y el destinatario no lo lee. Y las escrituras del suplemento ya **no van dentro del batch de la acción**: con la versión anterior, un ruleset sin la colección hacía fallar guardar las reglas, salir del grupo, expulsar o sortear (una mina que no llegó a pisarse porque nadie tocó esas pantallas). `tsc` limpio, **283 pruebas** (4 nuevas de la derivación, incluida la que comprueba que nunca se le enseña al que mira lo gastado en él), `build` verde, y la lista compuesta mirada a 390×844. |
+| 2026-12-17 | **T81 + T82: el símbolo del deseo, una sola miniatura, el «+» de la lista negra y las categorías.** Cuatro cosas del dueño y la primera era un fallo de verdad: «en la miniatura de la lista de deseos no se ve la imagen, solo las iniciales» — `MemberPage` **nunca recibía `customImages`**, así que la foto que se sube desde el móvil (la que vive en `media/photo`, con `imageUrl == 'media'`) caía en las iniciales justo donde se decide qué comprar, mientras el tablero sí la enseñaba; el mismo hueco estaba en las listas de los demás y, de propina, `RevealOverlay` pintaba `<img src={wish.imageUrl}>` crudo, o sea una imagen rota con el marcador. Se arregla con una pieza compartida (`WishThumb`) en la tarjeta, la hoja, la ficha y el revelado, con una sola preferencia: foto → símbolo → iniciales. Y como un deseo sin foto es la mayoría, `imageUrl` puede llevar ahora un **emoji o un icono de Material** (`emoji:🎁`, `icon:home`, en `src/lib/symbols.ts`): 24 y 24 en una rejilla de un toque junto a Galería y Cámara, sin campo nuevo, sin migración y sin release de reglas —`imageUrl` ya era una cadena libre en `create` y en `update`—, con **tres casos nuevos en `verify:rules`** que sujetan justo eso, y un nombre de icono fuera del catálogo tratado como ningún símbolo (la fuente es de ligaduras: un nombre desconocido pinta la palabra). De paso, «Quitar» ahora quita de verdad. En el móvil el campo de la lista negra no encogía (`flex-1` sin `min-w-0`, la clase de fallo de T80) y empujaba una píldora cuyo texto se partía: ahora es un botón cuadrado con un «+». Y la categoría deja de ser texto suelto: 16 chips sugeridos al añadir —escriben su etiqueta, que es lo que la lista enseña y por lo que filtra— y una fila de chips en el tablero con las categorías que el grupo ha escrito de verdad, que esconde a quien no tiene nada en esa categoría en vez de dejar una caja vacía por miembro. Medido: `tsc` limpio, **294 pruebas** (11 nuevas), `build` verde, **`verify:rules` 211/211 en e... [truncated]
+| 2026-12-17 | **T83 + T84: las salidas de una reserva, y lo que la tarjeta dice de sí misma.** El dueño reservó un regalo en conjunto, se quiso quitar un momento y «Liberar» **borró a todos** — la regla vaciaba `buyers`, y la única puerta era el reserver o un admin. Ahora el botón es «Quitar mi participación» y se lleva **tu fila**: si quedan filas el regalo sigue reservado (la autoría pasa a la primera que queda, que una reserva no nombra a quien ya no está) y si eras la última vuelve a la lista. De paso, las otras tres puertas que faltaban: el interruptor «solo yo ↔ con más gente» funciona **después** de reservar y en las dos direcciones (cerrarlo no echa a nadie), marcar comprado lo puede hacer **cualquier miembro** y **pregunta el importe real** —con ese total se reparten las partes otra vez en proporción (`rescaleShares`, céntimo exacto), así que lo que costó de menos vuelve a la cuota de cada uno—, y deshacer una compra también lo puede hacer cualquiera, sin motivo obligatorio (el actor queda en el libro). Y la ficha deja de tener dos campos de importe a la vez: uno antes de entrar, otro cuando ya estás dentro. **El hallazgo fue el techo de expresiones**: las cinco ramas nuevas rompieron el amigo invisible sin tocarlo — las reglas de **miembros** dejaron de evaluarse (`maximum of 1000 expressions`) y con ellas volver con un código, el relevo de admin y salir del grupo; el presupuesto es por documento y para todas sus reglas, así que las ramas baratas van ahora **delante** de la cadena larga y el contador de T84 se sacó a su propia colección. Sin `verify:rules` eso llega a producción como «no me deja volver al grupo». **T84**: cada tarjeta dice quién la escribió —blanco para el dueño de la lista, dorado suave con la insignia del autor para lo que añadió otra persona— y el destinatario ve una tarjeta con **cuántos deseos tiene ocultos** (`groups/{gid}/hidden/{uid}`, `increment` en el mismo batch que el alta, borrado en transacción para que una sorpresa vieja sin contador no impida borrarla, y el contador dentro de la cascada del grupo). Medido: `tsc` limpio, **301 pruebas**, `build` verde, **`verify:rules` 232/232 en el emulador local** (21 casos nuevos: la fila que se va y la que queda, el espejo que no puede perder a otro, el interruptor solo del reserver, un miembro que no está en el regalo cerrándolo con su importe, el destinatario fuera, el último en salir devolviendo el regalo, y el contador de ocultos), y las superficies miradas en Chromium a 390×844 y 1280×800 con el banco borrado al terminar. **Las reglas NO están publicadas**: hasta el despliegue, quitarse en conjunto, el interruptor, el importe real y el contador de ocultos los rechaza el servidor. |

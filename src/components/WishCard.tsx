@@ -3,8 +3,9 @@ import { useI18n } from '../i18n';
 import type { TranslationKey } from '../i18n';
 import { Icon } from './Icon';
 import { LinkPill } from './LinkPill';
+import { WishThumb } from './WishThumb';
 import { formatMoney } from '../lib/money';
-import { effectiveStatus, isIdeaWish, isRecipientBlind, visibleBuyers, wishImageSrc } from '../lib/wishes';
+import { effectiveStatus, isIdeaWish, isRecipientBlind, visibleBuyers } from '../lib/wishes';
 import type { Wish } from '../lib/wishes';
 import type { GroupSettings } from '../lib/settings';
 
@@ -98,28 +99,31 @@ export function WishCard({
   }, [onWatch, wish.id]);
 
   const blind = isRecipientBlind(wish, viewerUid);
+  /**
+   * Who wrote this line: the person the list belongs to, or somebody else (a surprise). It is the
+   * difference the owner asked to *see* (2026-12-17) — a card in soft gold with the author's name
+   * is not the same object as a card in white — and it is read from the document, not guessed.
+   */
+  const byOther = wish.createdByUid !== wish.recipientUid;
+  const authorName = namesByUid.get(wish.createdByUid) ?? '';
   const loaded = wish.state !== null;
   const buyers = visibleBuyers({ settings, wish, viewerUid });
   const price = wish.state?.priceCents ?? null;
-  const image = imageSrc ?? wishImageSrc(wish, null);
 
   return (
-    <article ref={cardRef} className="rounded-2xl border border-border bg-surface">
+    <article
+      ref={cardRef}
+      className={`rounded-2xl border ${
+        byOther ? 'border-tertiary/60 bg-tertiary/10' : 'border-border bg-surface'
+      }`}
+    >
       <button
         type="button"
         onClick={() => onOpen(wish)}
         aria-label={t('wishes.openLabel', { title: wish.title || t('wishes.noTitle') })}
         className="flex w-full gap-3 rounded-2xl p-3 text-left"
       >
-        <span className="size-20 shrink-0 overflow-hidden rounded-xl bg-primary-soft">
-          {image ? (
-            <img src={image} alt="" className="size-full object-cover" loading="lazy" />
-          ) : (
-            <span className="grid size-full place-items-center text-lg font-semibold text-primary">
-              {(wish.storeName ?? wish.title).slice(0, 2).toUpperCase()}
-            </span>
-          )}
-        </span>
+        <WishThumb wish={wish} src={imageSrc ?? null} />
 
         <span className="min-w-0 flex-1">
           <span className="flex items-start justify-between gap-2">
@@ -147,6 +151,15 @@ export function WishCard({
 
           {wish.description ? (
             <span className="mt-1 block line-clamp-2 text-sm text-muted">{wish.description}</span>
+          ) : null}
+
+          {/* Who wrote it, said out loud: the gold card already tells the eye, and this tells the
+              person. `byOther` is the same condition, so the two can never disagree. */}
+          {byOther && authorName ? (
+            <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-surface/80 px-2 py-0.5 text-[11px] font-semibold text-secondary">
+              <Icon name="redeem" size={12} />
+              {t('wishes.addedBy', { name: authorName })}
+            </span>
           ) : null}
 
           <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">

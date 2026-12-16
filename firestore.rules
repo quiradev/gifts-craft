@@ -66,18 +66,21 @@ service cloud.firestore {
         : /databases/$(database)/documents/groups/$(gid)/wishes/$(event.wishId)/private/state;
     }
 
-    function ledgerActorAllowed(gid, event, before, after) {
-      return isAdmin(gid)
-        || event.buyerUid == uid()
-        || before.get('reservedByUid', null) == uid()
-        || uid() in before.get('buyerUids', [])
-        || after.get('reservedByUid', null) == uid()
-        || uid() in after.get('buyerUids', []);
+    function ledgerActorAllowed(gid) {
+      // Any member may close or undo a purchase (organisational, 2026-12-17), so "the actor is one
+      // of the gift's own" stopped being the condition — a non-buyer closing the present is exactly
+      // the case that used to be impossible. What holds, and is what actually matters, is that the
+      // event describes a transition that really happened in this same batch: `ledgerTransitionMatches`
+      // compares it against the stored and the post-write state field by field, and requires
+      // `event.actorUid == uid()`. This stays as a named gate so the reader sees it was decided.
+      return isMember(gid);
     }
 
     function ledgerTransitionMatches(gid, event) {
-      // A reversal has to be attributable: an admin can undo a purchase, but the reason and
-      // the fact that an admin did it are part of the event's content, not the writer's mood.
+      // A reversal has to be attributable: whoever undoes a purchase is written in the event, and
+      // so is the reason when one is given. It used to demand an admin and a written reason; since
+      // 2026-12-17 closing and reopening a gift is organisational, so any member may do it and the
+      // reason is optional — the actor in the event is what the group reads afterwards.
       let statePath = ledgerWishStateRef(gid, event);
       let before = get(statePath).data;
       let after = getAfter(statePath).data;
@@ -88,8 +91,10 @@ service cloud.firestore {
         && event.toStatus == after.status
         && event.revision == after.get('revision', 0)
         && event.revision == before.get('revision', 0) + 1
-        && (event.fromStatus != 'bought' || (isAdmin(gid) && event.reason is string && event.reason.size() > 0))
-        && ledgerActorAllowed(gid, event, before, after);
+        && (event.fromStatus != 'bought'
+            || event.reason == null
+            || (event.reason is string && event.reason.size() > 0))
+        && ledgerActorAllowed(gid);
     }
 
     function validLedgerEvent(gid, buyerUid, event) {
@@ -707,6 +712,100 @@ service cloud.firestore {
           // budgets only; the client refuses the same value, this is the half that holds).
           && priceWithinCeiling(gid, request.resource.data.get('priceCents', null));
 
+        // ── the moves a reservation did not have (owner, 2026-12-17) ─────────────────────────
+        // The chain above describes the reservation's birth, a buyer's own row, and the purchase it
+        // already knew. The five below are their own rules because each one changes *who is in the
+        // gift* or *what it cost*, and folding them into a six-branch chain is what made that chain
+        // unreadable — and what the 1,000-expression ceiling punished the last time it grew.
+
+        // A buyer walks out: exactly their own row, nothing else. The gift lives on for the others
+        // and its authorship passes to a row that is still there, so the reservation never names
+        // somebody who left. This is the move the button got wrong: it emptied the whole thing.
+        allow update: if isMember(gid)
+          && uid() != wishRecipient(gid, wishId)
+          && resource.data.status == 'reserved'
+          && request.resource.data.status == 'reserved'
+          && uid() in resource.data.get('buyerUids', [])
+          && !(uid() in request.resource.data.buyerUids)
+          && request.resource.data.buyers.size() == resource.data.buyers.size() - 1
+          && resource.data.buyers.hasAll(request.resource.data.buyers)
+          && request.resource.data.buyerUids.size() == resource.data.buyerUids.size() - 1
+          && resource.data.buyerUids.hasAll(request.resource.data.buyerUids)
+          && (request.resource.data.get('reservedByUid', null)
+                == resource.data.get('reservedByUid', null)
+              || (resource.data.get('reservedByUid', null) == uid()
+                  && request.resource.data.get('reservedByUid', null)
+                     in request.resource.data.buyerUids))
+          && changedKeys().hasOnly(['status', 'buyers', 'buyerUids', 'reservedByUid', 'updatedAt', 'revision'])
+          && request.resource.data.get('revision', 0) >= resource.data.get('revision', 0);
+
+        // …and the last one out returns the gift to the list. `reservedByUid` alone used to be the
+        // only way to empty a reservation, which left a joined buyer unable to undo their own last
+        // row: the caller is read from the mirror instead, and the rest is exactly the old branch.
+        allow update: if isMember(gid)
+          && uid() != wishRecipient(gid, wishId)
+          && resource.data.status == 'reserved'
+          && request.resource.data.status == 'available'
+          && uid() in resource.data.get('buyerUids', [])
+          && request.resource.data.buyers == []
+          && request.resource.data.buyerUids == []
+          && request.resource.data.get('reservedByUid', null) == null
+          && changedKeys().hasOnly([
+               'status', 'buyers', 'buyerUids', 'reservedByUid', 'openForMoreCollaborators',
+               'maxCollaborators', 'boughtAt', 'boughtByUid', 'updatedAt', 'revision',
+             ])
+          && request.resource.data.get('revision', 0) >= resource.data.get('revision', 0);
+
+        // "Solo yo" ↔ "con más gente", after the fact and in both directions. One flag, and only
+        // the person who made the reservation flips it. Closing it never removes a row that is
+        // already in: that is the branch above, a different intention.
+        allow update: if isMember(gid)
+          && uid() != wishRecipient(gid, wishId)
+          && resource.data.status == 'reserved'
+          && request.resource.data.status == 'reserved'
+          && uid() == resource.data.get('reservedByUid', null)
+          && changedKeys().hasOnly(['openForMoreCollaborators', 'updatedAt', 'revision'])
+          && request.resource.data.get('revision', 0) >= resource.data.get('revision', 0);
+
+        // The purchase, with what it really cost, by **any member** (owner, 2026-12-17): closing a
+        // gift is organisational. Who is in it cannot change — same number of rows and the same uid
+        // mirror — but what each row owes may, because the ticket is the truth and the plan was a
+        // guess (`rescaleShares`). The totals are not checkable here: rules v2 cannot sum a list of
+        // maps, the same declared limit as `DATA-MODEL §5`.
+        allow update: if isMember(gid)
+          && uid() != wishRecipient(gid, wishId)
+          && resource.data.status == 'reserved'
+          && request.resource.data.status == 'bought'
+          && request.resource.data.buyers.size() == resource.data.buyers.size()
+          && (request.resource.data.get('buyerUids', []) == resource.data.get('buyerUids', [])
+              || (resource.data.get('buyerUids', []).size() == 0
+                  && request.resource.data.buyerUids.size() == request.resource.data.buyers.size()))
+          && request.resource.data.get('boughtByUid', null) == uid()
+          && request.resource.data.get('boughtAt', null) != null
+          && (request.resource.data.get('priceCents', null) == null
+              || (request.resource.data.priceCents is int
+                  && priceWithinCeiling(gid, request.resource.data.priceCents)))
+          && changedKeys().hasOnly([
+               'status', 'buyers', 'buyerUids', 'boughtAt', 'boughtByUid', 'priceCents',
+               'openForMoreCollaborators', 'updatedAt', 'revision',
+             ]);
+
+        // Undoing it, by any member too: same evening, same mistake, whoever notices it.
+        allow update: if isMember(gid)
+          && uid() != wishRecipient(gid, wishId)
+          && resource.data.status == 'bought'
+          && request.resource.data.status == 'reserved'
+          && request.resource.data.buyers == resource.data.buyers
+          && request.resource.data.get('boughtAt', null) == null
+          && request.resource.data.get('boughtByUid', null) == null
+          && changedKeys().hasOnly([
+               'status', 'boughtAt', 'boughtByUid', 'openForMoreCollaborators', 'updatedAt', 'revision',
+             ])
+          // The revision is the client's own concurrency aid, not a security property: a hand-made
+          // write that does not carry one still undoes a purchase the same way.
+          && (!('revision' in changedKeys())
+              || request.resource.data.revision >= resource.data.revision);
+
         // The state machine of PRODUCT-SPEC §6, and nothing else:
         //   available → reserved   the caller is the one and only first buyer
         //   reserved  → reserved   joining a pooled reservation: one row arrives, the caller's
@@ -867,6 +966,39 @@ service cloud.firestore {
       }
     }
 
+    // ── how many wishes are hidden from somebody ───────────────────────────────
+    // A surprise and an idea are denied to the person they are for — that is the whole point — so
+    // the only thing that can cross that wall is a number, and this is it: `groups/{gid}/hidden/{uid}`
+    // says how many exist for that person, and their own list draws one card with it (owner,
+    // 2026-12-17). It is written by whoever adds or removes a surprise (the client, in the same
+    // batch as the item), moves by one, never goes below zero, and the person it is hidden from
+    // cannot write it — only read it.
+    //
+    // Why its own path and not a field on the membership document: the members block is already at
+    // Firestore's 1,000-expression ceiling (the handover and the removal branches died the moment
+    // two more rules were added there), and a counter is not worth making the roster unreadable.
+    match /groups/{gid}/hidden/{memberUid} {
+      allow read: if isMember(gid);
+
+      allow create: if isMember(gid)
+        && uid() != memberUid
+        && request.resource.data.keys().hasOnly(['count', 'updatedAt'])
+        && request.resource.data.count is int
+        && request.resource.data.count == 1;
+
+      allow update: if isMember(gid)
+        && uid() != memberUid
+        && changedKeys().hasOnly(['count', 'updatedAt'])
+        && request.resource.data.count is int
+        && request.resource.data.count >= 0
+        && (request.resource.data.count == resource.data.count + 1
+            || (resource.data.count >= 1 && request.resource.data.count == resource.data.count - 1));
+
+      // Tidy-up, never the day-to-day: the count leaves with the group (cascade) and an admin may
+      // sweep a stale one.
+      allow delete: if governs(gid);
+    }
+
     // ── surprises ──────────────────────────────────────────────────────────────
     // A wish somebody else wrote into your list. It cannot live in `wishes`: Firestore answers a
     // *query* as a whole, so a single denied candidate turns the recipient's own list into
@@ -927,6 +1059,83 @@ service cloud.firestore {
           // A gift cannot be born above the group's own ceiling (strict per-gift / per-recipient
           // budgets only; the client refuses the same value, this is the half that holds).
           && priceWithinCeiling(gid, request.resource.data.get('priceCents', null));
+
+        // ── the same five moves, on a surprise (owner, 2026-12-17) ───────────────────────────
+        // The two paths carry the same state machine by hand, so a rule that lands in one and not
+        // the other is a gift that cannot be left, closed or undone depending on who wrote it. The
+        // only difference is how the person it is for is kept out: `uid() != rid`, not a field.
+        allow update: if isMember(gid)
+          && uid() != rid
+          && resource.data.status == 'reserved'
+          && request.resource.data.status == 'reserved'
+          && uid() in resource.data.get('buyerUids', [])
+          && !(uid() in request.resource.data.buyerUids)
+          && request.resource.data.buyers.size() == resource.data.buyers.size() - 1
+          && resource.data.buyers.hasAll(request.resource.data.buyers)
+          && request.resource.data.buyerUids.size() == resource.data.buyerUids.size() - 1
+          && resource.data.buyerUids.hasAll(request.resource.data.buyerUids)
+          && (request.resource.data.get('reservedByUid', null)
+                == resource.data.get('reservedByUid', null)
+              || (resource.data.get('reservedByUid', null) == uid()
+                  && request.resource.data.get('reservedByUid', null)
+                     in request.resource.data.buyerUids))
+          && changedKeys().hasOnly(['status', 'buyers', 'buyerUids', 'reservedByUid', 'updatedAt', 'revision'])
+          && request.resource.data.get('revision', 0) >= resource.data.get('revision', 0);
+
+        allow update: if isMember(gid)
+          && uid() != rid
+          && resource.data.status == 'reserved'
+          && request.resource.data.status == 'available'
+          && uid() in resource.data.get('buyerUids', [])
+          && request.resource.data.buyers == []
+          && request.resource.data.buyerUids == []
+          && request.resource.data.get('reservedByUid', null) == null
+          && changedKeys().hasOnly([
+               'status', 'buyers', 'buyerUids', 'reservedByUid', 'openForMoreCollaborators',
+               'maxCollaborators', 'boughtAt', 'boughtByUid', 'updatedAt', 'revision',
+             ])
+          && request.resource.data.get('revision', 0) >= resource.data.get('revision', 0);
+
+        allow update: if isMember(gid)
+          && uid() != rid
+          && resource.data.status == 'reserved'
+          && request.resource.data.status == 'reserved'
+          && uid() == resource.data.get('reservedByUid', null)
+          && changedKeys().hasOnly(['openForMoreCollaborators', 'updatedAt', 'revision'])
+          && request.resource.data.get('revision', 0) >= resource.data.get('revision', 0);
+
+        allow update: if isMember(gid)
+          && uid() != rid
+          && resource.data.status == 'reserved'
+          && request.resource.data.status == 'bought'
+          && request.resource.data.buyers.size() == resource.data.buyers.size()
+          && (request.resource.data.get('buyerUids', []) == resource.data.get('buyerUids', [])
+              || (resource.data.get('buyerUids', []).size() == 0
+                  && request.resource.data.buyerUids.size() == request.resource.data.buyers.size()))
+          && request.resource.data.get('boughtByUid', null) == uid()
+          && request.resource.data.get('boughtAt', null) != null
+          && (request.resource.data.get('priceCents', null) == null
+              || (request.resource.data.priceCents is int
+                  && priceWithinCeiling(gid, request.resource.data.priceCents)))
+          && changedKeys().hasOnly([
+               'status', 'buyers', 'buyerUids', 'boughtAt', 'boughtByUid', 'priceCents',
+               'openForMoreCollaborators', 'updatedAt', 'revision',
+             ]);
+
+        allow update: if isMember(gid)
+          && uid() != rid
+          && resource.data.status == 'bought'
+          && request.resource.data.status == 'reserved'
+          && request.resource.data.buyers == resource.data.buyers
+          && request.resource.data.get('boughtAt', null) == null
+          && request.resource.data.get('boughtByUid', null) == null
+          && changedKeys().hasOnly([
+               'status', 'boughtAt', 'boughtByUid', 'openForMoreCollaborators', 'updatedAt', 'revision',
+             ])
+          // The revision is the client's own concurrency aid, not a security property: a hand-made
+          // write that does not carry one still undoes a purchase the same way.
+          && (!('revision' in changedKeys())
+              || request.resource.data.revision >= resource.data.revision);
 
         // The state machine of PRODUCT-SPEC §6, and nothing else:
         //   available → reserved   the caller is the one and only first buyer

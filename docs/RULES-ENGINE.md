@@ -432,8 +432,28 @@ export function canTransition(from, action, actorRole, actorUid, boughtByUid) {
 }
 ```
 
-Toda transición se persiste con `status` en `private/state` **y** un evento en
-`audit/` cuando la hace un admin. El destinatario nunca recibe ninguno de los dos.
+Toda transición se persiste con `status` en `private/state` **y** un evento en el libro
+(`ledger/{uid}/events/{wishId}_{revision}`), que es inmutable. El destinatario nunca recibe ninguno
+de los dos.
+
+**Revisión del 2026-12-17 (T83).** El esquema de arriba se queda corto en cuatro cosas que el dueño
+pidió al usarlo, y las cuatro están ya en las reglas y en el cliente:
+
+- **`release` ya no vacía la reserva.** El botón es `leaveGift`: quita **tu fila** y, si eras la
+  última, devuelve el regalo a la lista. Un admin no tiene una puerta aparte, y su propia salida
+  tampoco echa a nadie.
+- **`openForMoreCollaborators` se cambia después**, en las dos direcciones, y solo por quien hizo la
+  reserva. Cerrarlo no echa a nadie: eso es `leaveGift`, y son dos intenciones distintas.
+- **`confirm` lo firma cualquier miembro**, no solo un comprador, y **pregunta el importe real**:
+  `rescaleShares` reparte el total de la factura entre las filas, en proporción a lo que cada una
+  había previsto, con el céntimo del resto repartido de forma determinista. Es lo que hace que un
+  regalo más barato de lo previsto devuelva cuota.
+- **`reopen` lo puede hacer cualquier miembro y sin motivo escrito.** El actor queda en el evento.
+
+Las cinco ramas nuevas de las reglas van **antes** de la cadena larga de la máquina de estados, y no
+es estilo: el presupuesto de 1.000 expresiones es por documento y cuenta todas las reglas juntas, y
+al añadirlas detrás dejaron de evaluarse las reglas de **miembros** (volver con un código, el relevo
+de admin, salir del grupo). Ver `TASKS.md` T83 y `DATA-MODEL §4.3`.
 
 ## 8. Checklist de pruebas (lo que el critique revisará)
 

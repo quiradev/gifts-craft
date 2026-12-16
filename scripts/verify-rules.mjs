@@ -1198,6 +1198,33 @@ async function main() {
       updatedAt: serverTimestamp(),
     }), { allow: false });
 
+  // ── the glyph that stands in for a photo ─────────────────────────────────────────────
+  // An emoji or a Material icon travels in `imageUrl` as `emoji:🎁` / `icon:home`
+  // (`src/lib/symbols.ts`): the same field the photo marker uses, and these rules pin *which*
+  // fields may change, never the shape of this one. These three checks hold exactly that, so a
+  // future "imageUrl must be a URL" guard lights up here instead of on a phone.
+  await check('a wish CAN be born identified by an emoji', () =>
+    setDoc(doc(collection(db, 'groups', groupRef.id, 'wishes')), {
+      recipientUid: owner.uid,
+      createdByUid: owner.uid,
+      audience: 'group',
+      title: 'Con emoji',
+      description: null,
+      category: 'Cocina',
+      url: null,
+      imageUrl: 'emoji:🎁',
+      storeName: null,
+      priority: null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  await check('its owner CAN swap the emoji for an icon', () =>
+    updateDoc(wishRef, { imageUrl: 'icon:home', updatedAt: serverTimestamp() }), { allow: true });
+
+  await check('its owner CAN take the glyph away again', () =>
+    updateDoc(wishRef, { imageUrl: null, updatedAt: serverTimestamp() }), { allow: true });
+
   // ── the photo a person picked off their phone ────────────────────────────────────────
   // `imageUrl == 'media'` is a pointer to this document, not a URL, and the document is a data
   // URL because this project has no Storage bucket. Shape and ceiling are pinned server-side: the
@@ -1485,14 +1512,18 @@ async function main() {
       updatedAt: serverTimestamp(),
     }), { allow: true });
 
-  await signInAs(member);
-  await check('a co-member CANNOT undo a purchase somebody else marked bought', () =>
+  // The recipient of *this* wish is `member`, so the co-member who undoes it is the creator: the
+  // point of the case is that it is nobody's purchase, not that the blind person may touch it.
+  await signInAs(owner);
+  // Since 2026-12-17 undoing a purchase is organisational, not a privilege: the group is looking at
+  // the same present on the same evening and whoever notices the mistake taps it back.
+  await check('a co-member CAN undo a purchase somebody else marked bought', () =>
     updateDoc(state2Ref, {
       status: 'reserved',
       boughtAt: null,
       boughtByUid: null,
       updatedAt: serverTimestamp(),
-    }), { allow: false });
+    }), { allow: true });
 
   await signInAs(other);
   await check('the buyer who marked it bought CAN undo the purchase', () =>
@@ -1521,7 +1552,7 @@ async function main() {
       updatedAt: serverTimestamp(),
     }), { allow: false });
 
-  await check('an admin CANNOT reverse a purchase without an audit reason', async () => {
+  await check('an admin CAN reverse a purchase too, and no reason is asked for any more', async () => {
     const batch = writeBatch(db);
     batch.update(state2Ref, {
       status: 'reserved',
@@ -1535,24 +1566,6 @@ async function main() {
       buyerUid: other.uid, actorUid: owner.uid, fromStatus: 'bought', toStatus: 'reserved',
       amountCents: 1500, deltaBoughtCents: -1500, deltaReservedCents: 1500,
       reason: null, createdAt: serverTimestamp(),
-    });
-    await batch.commit();
-  }, { allow: false });
-
-  await check('the admin CAN reopen a bought gift as reserved with a reason', async () => {
-    const batch = writeBatch(db);
-    batch.update(state2Ref, {
-      status: 'reserved',
-      revision: 2,
-      boughtAt: null,
-      boughtByUid: null,
-      updatedAt: serverTimestamp(),
-    });
-    batch.set(state2Event2, {
-      wishId: wish2Ref.id, recipientUid: member.uid, isSurprise: false, revision: 2,
-      buyerUid: other.uid, actorUid: owner.uid, fromStatus: 'bought', toStatus: 'reserved',
-      amountCents: 1500, deltaBoughtCents: -1500, deltaReservedCents: 1500,
-      reason: 'Correction requested by group admin', createdAt: serverTimestamp(),
     });
     await batch.commit();
   }, { allow: true });
@@ -1624,6 +1637,183 @@ async function main() {
       buyerUids: [owner.uid, other.uid, member.uid],
       updatedAt: serverTimestamp(),
     }), { allow: false });
+
+
+  // ── what a reservation could not do (owner, 2026-12-17) ────────────────────────────────
+  // Four moves the state machine was missing: walking out with your own row, flipping "solo yo"
+  // and "con más gente" after the fact, closing the purchase (any member, with the real total) and
+  // undoing it (any member). Each is a branch of its own, so each gets its own checks here.
+  const wish3Ref = doc(collection(db, 'groups', groupRef.id, 'wishes'));
+  const state3Ref = doc(db, 'groups', groupRef.id, 'wishes', wish3Ref.id, 'private', 'state');
+
+  await signInAs(member);
+  await check('a wish for one member exists, with its buyer space', async () => {
+    const batch = writeBatch(db);
+    batch.set(wish3Ref, {
+      recipientUid: member.uid, createdByUid: member.uid, audience: 'group',
+      title: 'Fondo común', description: null, category: null, url: null, imageUrl: null,
+      storeName: null, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    batch.set(state3Ref, {
+      recipientUid: member.uid, status: 'available', isSurprise: false, priceCents: 3000,
+      reservedByUid: null, buyers: [], buyerUids: [], openForMoreCollaborators: false,
+      maxCollaborators: null, revision: 0, boughtAt: null, boughtByUid: null,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: true });
+
+  await signInAs(owner);
+  await check('a member reserves it on their own, closed', () =>
+    updateDoc(state3Ref, {
+      status: 'reserved', revision: 1, reservedByUid: owner.uid,
+      buyers: [{ uid: owner.uid, alias: '#1', amountCents: 3000, paid: false }],
+      buyerUids: [owner.uid], openForMoreCollaborators: false, updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  // "Solo yo" → "con más gente": the switch the form never offered after the reservation.
+  await check('the reserver CAN open a closed reservation afterwards', () =>
+    updateDoc(state3Ref, { openForMoreCollaborators: true, revision: 2, updatedAt: serverTimestamp() }),
+    { allow: true });
+
+  await signInAs(other);
+  await check('somebody who did not reserve it CANNOT flip the switch', () =>
+    updateDoc(state3Ref, { openForMoreCollaborators: false, revision: 3, updatedAt: serverTimestamp() }),
+    { allow: false });
+
+  // The purchase, by somebody who is not even in the gift, with the total on the ticket.
+  await check('any member CAN close the purchase of a gift they are not in, with the real total', () =>
+    updateDoc(state3Ref, {
+      status: 'bought', boughtAt: serverTimestamp(), boughtByUid: other.uid,
+      priceCents: 2400,
+      buyers: [{ uid: owner.uid, alias: '#1', amountCents: 2400, paid: false }],
+      buyerUids: [owner.uid], openForMoreCollaborators: false, revision: 3,
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  // Undoing it, with the ledger event the client writes and a reason nobody is obliged to give.
+  await check('and any member CAN undo it, with a note the ledger keeps', async () => {
+    const batch = writeBatch(db);
+    batch.update(state3Ref, {
+      status: 'reserved', boughtAt: null, boughtByUid: null, revision: 4,
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'groups', groupRef.id, 'ledger', owner.uid, 'events', `${wish3Ref.id}_4`), {
+      wishId: wish3Ref.id, recipientUid: member.uid, isSurprise: false, revision: 4,
+      buyerUid: owner.uid, actorUid: other.uid, fromStatus: 'bought', toStatus: 'reserved',
+      amountCents: 2400, deltaBoughtCents: -2400, deltaReservedCents: 2400,
+      reason: 'El ticket era otro', createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: true });
+
+  await signInAs(member);
+  await check('the person the gift is for CANNOT close it (they never see the buyer space)', () =>
+    updateDoc(state3Ref, {
+      status: 'bought', boughtAt: serverTimestamp(), boughtByUid: member.uid, revision: 5,
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+
+  // The last one out returns the gift to the list, and they do not need to be the reserver for it.
+  await signInAs(other);
+  await check('a buyer who joined CANNOT empty a reservation whose author is still inside', () =>
+    updateDoc(state3Ref, {
+      status: 'available', reservedByUid: null, buyers: [], buyerUids: [], revision: 5,
+      openForMoreCollaborators: false, maxCollaborators: null, updatedAt: serverTimestamp(),
+    }), { allow: false });
+
+  await signInAs(owner);
+  await check('the last buyer out CAN return the gift to the list', () =>
+    updateDoc(state3Ref, {
+      status: 'available', reservedByUid: null, buyers: [], buyerUids: [],
+      openForMoreCollaborators: false, maxCollaborators: null, boughtAt: null, boughtByUid: null,
+      revision: 5, updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  // Walking out of a shared gift: your row, and only yours.
+  const wish4Ref = doc(collection(db, 'groups', groupRef.id, 'wishes'));
+  const state4Ref = doc(db, 'groups', groupRef.id, 'wishes', wish4Ref.id, 'private', 'state');
+
+  await signInAs(member);
+  await check('a second wish to pool exists', async () => {
+    const batch = writeBatch(db);
+    batch.set(wish4Ref, {
+      recipientUid: member.uid, createdByUid: member.uid, audience: 'group',
+      title: 'Regalo a medias', description: null, category: null, url: null, imageUrl: null,
+      storeName: null, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    batch.set(state4Ref, {
+      recipientUid: member.uid, status: 'available', isSurprise: false, priceCents: 3000,
+      reservedByUid: null, buyers: [], buyerUids: [], openForMoreCollaborators: false,
+      maxCollaborators: null, revision: 0, boughtAt: null, boughtByUid: null,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }, { allow: true });
+
+  await signInAs(owner);
+  await check('two members put their name in it', async () => {
+    await updateDoc(state4Ref, {
+      status: 'reserved', revision: 1, reservedByUid: owner.uid,
+      buyers: [{ uid: owner.uid, alias: '#1', amountCents: 1500, paid: false }],
+      buyerUids: [owner.uid], openForMoreCollaborators: true, updatedAt: serverTimestamp(),
+    });
+    await signInAs(other);
+    await updateDoc(state4Ref, {
+      buyers: [
+        { uid: owner.uid, alias: '#1', amountCents: 1500, paid: false },
+        { uid: other.uid, alias: '#2', amountCents: 1500, paid: false },
+      ],
+      buyerUids: [owner.uid, other.uid], revision: 2, updatedAt: serverTimestamp(),
+    });
+  }, { allow: true });
+
+  await check('a buyer walks out with their own row, and the gift stays reserved for the other', () =>
+    updateDoc(state4Ref, {
+      buyers: [{ uid: owner.uid, alias: '#1', amountCents: 1500, paid: false }],
+      buyerUids: [owner.uid], reservedByUid: owner.uid, revision: 3, updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  await check('a buyer CANNOT take somebody else row out with their own', () =>
+    updateDoc(state4Ref, {
+      buyers: [], buyerUids: [], revision: 4, updatedAt: serverTimestamp(),
+    }), { allow: false });
+
+  await signInAs(owner);
+  await check('the buyer who is not the author CANNOT hand the reservation to nobody', () =>
+    updateDoc(state4Ref, {
+      reservedByUid: null, revision: 4, updatedAt: serverTimestamp(),
+    }), { allow: false });
+
+  // ── the number of wishes hidden from somebody ─────────────────────────────────────────
+  // The recipient is denied every surprise document, so a number in its own document is the only
+  // thing that crosses that wall: it starts at one, moves by one, never goes below zero, and the
+  // person it is hidden from can read it but not write it.
+  const counterDoc = doc(db, 'groups', groupRef.id, 'hidden', member.uid);
+  await signInAs(owner);
+  await check('a member CAN count the first hidden wish of somebody else', () =>
+    setDoc(counterDoc, { count: 1, updatedAt: serverTimestamp() }), { allow: true });
+
+  await check('and CAN add one more', () =>
+    updateDoc(counterDoc, { count: 2, updatedAt: serverTimestamp() }), { allow: true });
+
+  await check('but CANNOT jump by two', () =>
+    updateDoc(counterDoc, { count: 4, updatedAt: serverTimestamp() }), { allow: false });
+
+  await check('and CANNOT write a negative count', () =>
+    updateDoc(counterDoc, { count: -1, updatedAt: serverTimestamp() }), { allow: false });
+
+  await check('removing one is allowed too', () =>
+    updateDoc(counterDoc, { count: 1, updatedAt: serverTimestamp() }), { allow: true });
+
+  await check('the counter cannot be born at two', () =>
+    setDoc(doc(db, 'groups', groupRef.id, 'hidden', other.uid), { count: 2, updatedAt: serverTimestamp() }),
+    { allow: false });
+
+  await signInAs(member);
+  await check('the person it is hidden from CAN read the number', () => getDoc(counterDoc), { allow: true });
+  await check('but CANNOT write it', () =>
+    updateDoc(counterDoc, { count: 0, updatedAt: serverTimestamp() }), { allow: false });
 
   // ── B4 (round 3): the row-edit branch pins who reserved ───────────────────────────────
   // It pinned the row count and the mirror but left `reservedByUid` free, so a buyer who

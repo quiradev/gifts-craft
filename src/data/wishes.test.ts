@@ -10,7 +10,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const harness = vi.hoisted(() => {
   const listeners = new Map<string, { next: (snapshot: unknown) => void; error: (error: unknown) => void }[]>();
   const documents = new Map<string, Record<string, unknown>>();
-  const writes: { path: string; kind: 'update' | 'set'; data: Record<string, unknown> }[] = [];
+  const writes: {
+    path: string;
+    kind: 'update' | 'set' | 'delete';
+    data: Record<string, unknown>;
+    /** `tx.set(..., { merge: true })` is how the hidden counter is born and moved. */
+    merge?: boolean;
+  }[] = [];
   let failSet = false;
   const opened: string[] = [];
   const closed: string[] = [];
@@ -55,11 +61,15 @@ vi.mock('firebase/firestore', () => ({
     return () => harness.closed.push(ref.path);
   },
   serverTimestamp: () => 'server-timestamp',
+  // The counter of hidden wishes is written with `increment`, and the harness resolves it the way
+  // Firestore does — against whatever the document already had — so a test can read the number.
+  increment: (by: number) => ({ __increment: by }),
   runTransaction: vi.fn(async (_db: unknown, callback: (tx: {
     get: (ref: { path: string }) => Promise<{ exists: () => boolean; data: () => Record<string, unknown> | undefined }>;
     update: (ref: { path: string }, data: Record<string, unknown>) => void;
-    set: (ref: { path: string }, data: Record<string, unknown>) => void;
-  }) => Promise<unknown>) => {
+    set: (ref: { path: string }, data: Record<string, unknown>, options?: { merge?: boolean }) => void;
+    delete: (ref: { path: string }) => void;
+    }) => Promise<unknown>) => {
     const pending: typeof harness.writes = [];
     const tx = {
       get: async (ref: { path: string }) => ({
@@ -67,18 +77,26 @@ vi.mock('firebase/firestore', () => ({
         data: () => harness.documents.get(ref.path),
       }),
       update: (ref: { path: string }, data: Record<string, unknown>) => pending.push({ path: ref.path, kind: 'update', data }),
-      set: (ref: { path: string }, data: Record<string, unknown>) => {
+      set: (ref: { path: string }, data: Record<string, unknown>, options?: { merge?: boolean }) => {
         if (harness.shouldFailSet()) throw new Error('ledger write failed');
-        pending.push({ path: ref.path, kind: 'set', data });
+        pending.push({ path: ref.path, kind: 'set', data, merge: options?.merge === true });
       },
+      delete: (ref: { path: string }) => pending.push({ path: ref.path, kind: 'delete', data: {} }),
     };
     const result = await callback(tx);
     for (const write of pending) {
       harness.writes.push(write);
-      harness.documents.set(write.path, {
-        ...(write.kind === 'update' ? harness.documents.get(write.path) : {}),
-        ...write.data,
-      });
+      if (write.kind === 'delete') {
+        harness.documents.delete(write.path);
+        continue;
+      }
+      const stored = write.kind === 'update' || write.merge ? harness.documents.get(write.path) : {};
+      const next: Record<string, unknown> = { ...stored };
+      for (const [key, value] of Object.entries(write.data)) {
+        const delta = (value as { __increment?: number } | null)?.__increment;
+        next[key] = typeof delta === 'number' ? Number(next[key] ?? 0) + delta : value;
+      }
+      harness.documents.set(write.path, next);
     }
     return result;
   }),
@@ -88,7 +106,7 @@ vi.mock('firebase/firestore', () => ({
 
 vi.mock('../firebase', () => ({ db: {} }));
 
-const { subscribeWishes, confirmBought, reopenPurchase, releaseWish } = await import('./wishes');
+const { subscribeWishes, confirmBought, reopenPurchase, leaveWish, setSharing, deleteWish } = await import('./wishes');
 
 const WISHES = 'groups/g1/wishes';
 const FIRST = 'groups/g1/wishes/w1/private/state';
@@ -270,10 +288,11 @@ describe('financial state transitions', () => {
       deltaBoughtCents: 1000, deltaReservedCents: -1000, reason: null,
     });
 
-    await reopenPurchase({ groupId: 'g1', wish, actorUid: 'admin', isAdmin: true, reason: 'Purchase cancelled' });
+    // Any member undoes it, no reason asked: the actor is what the ledger keeps.
+    await reopenPurchase({ groupId: 'g1', wish, actorUid: 'luis' });
     expect(harness.documents.get(FIRST)).toMatchObject({ status: 'reserved', revision: 3 });
     expect(harness.documents.get('groups/g1/ledger/ana/events/w1_3')).toMatchObject({
-      deltaBoughtCents: -1000, deltaReservedCents: 1000, reason: 'Purchase cancelled', actorUid: 'admin',
+      deltaBoughtCents: -1000, deltaReservedCents: 1000, reason: null, actorUid: 'luis',
     });
   });
 
@@ -287,29 +306,108 @@ describe('financial state transitions', () => {
     expect(harness.writes).toHaveLength(0);
   });
 
-  it('refuses an administrative reversal without a reason', async () => {
+  it('spreads the real total over the rows that planned it, so the leftover quota comes back', async () => {
     harness.documents.set(FIRST, {
-      recipientUid: 'marta', status: 'bought', priceCents: 1000, reservedByUid: 'ana',
-      buyers: [{ uid: 'ana', alias: '#1', amountCents: 1000, paid: true }], buyerUids: ['ana'],
-      boughtByUid: 'ana', revision: 1, openForMoreCollaborators: false,
-    });
-    harness.documents.set('groups/g1/ledger/admin/events/w1_2', {
-      wishId: 'w1', recipientUid: 'marta', isSurprise: false, revision: 2, buyerUid: 'ana',
-      actorUid: 'admin', fromStatus: 'bought', toStatus: 'reserved', amountCents: 1000,
-      deltaBoughtCents: -1000, deltaReservedCents: 1000, reason: null, createdAt: new Date(),
+      ...reservedState(),
+      priceCents: 3000,
+      buyers: [
+        { uid: 'ana', alias: '#1', amountCents: 1000, paid: false },
+        { uid: 'luis', alias: '#2', amountCents: 1000, paid: false },
+        { uid: 'eva', alias: '#3', amountCents: 1000, paid: false },
+      ],
+      buyerUids: ['ana', 'luis', 'eva'],
     });
 
-    await expect(reopenPurchase({ groupId: 'g1', wish, actorUid: 'admin', isAdmin: true, reason: '   ' }))
-      .rejects.toThrow('reason required');
+    // The ticket said 24 €, not 30: 8 € each, not 10.
+    await confirmBought({ groupId: 'g1', wish, uid: 'luis', priceCents: 2400 });
+    const state = harness.documents.get(FIRST) as { priceCents: number; buyers: { amountCents: number }[] };
+    expect(state.priceCents).toBe(2400);
+    expect(state.buyers.map((buyer) => buyer.amountCents)).toEqual([800, 800, 800]);
   });
 
-  it('releasing a reservation clears buyers and reverses the reserved balance', async () => {
+  it('keeps the people and only rescales when the planned shares were uneven', async () => {
+    harness.documents.set(FIRST, {
+      ...reservedState(),
+      priceCents: 3000,
+      buyers: [
+        { uid: 'ana', alias: '#1', amountCents: 2000, paid: false },
+        { uid: 'luis', alias: '#2', amountCents: 1000, paid: false },
+      ],
+      buyerUids: ['ana', 'luis'],
+    });
+
+    await confirmBought({ groupId: 'g1', wish, uid: 'eva', priceCents: 1500 });
+    const state = harness.documents.get(FIRST) as { buyers: { uid: string; amountCents: number }[] };
+    expect(state.buyers.map((buyer) => buyer.uid)).toEqual(['ana', 'luis']);
+    expect(state.buyers.map((buyer) => buyer.amountCents)).toEqual([1000, 500]);
+  });
+
+  it('leaving a shared gift takes your row, not everybody else’s', async () => {
+    harness.documents.set(FIRST, {
+      ...reservedState(),
+      buyers: [
+        { uid: 'ana', alias: '#1', amountCents: 1000, paid: false },
+        { uid: 'luis', alias: '#2', amountCents: 1000, paid: false },
+      ],
+      buyerUids: ['ana', 'luis'],
+    });
+
+    await leaveWish({ groupId: 'g1', wish, actorUid: 'ana' });
+    expect(harness.documents.get(FIRST)).toMatchObject({
+      status: 'reserved',
+      buyers: [{ uid: 'luis', alias: '#2', amountCents: 1000, paid: false }],
+      buyerUids: ['luis'],
+      // The reservation passes to the first row still standing.
+      reservedByUid: 'luis',
+      revision: 2,
+    });
+  });
+
+  it('leaving as the last one returns the gift to the list', async () => {
     harness.documents.set(FIRST, reservedState());
 
-    await releaseWish({ groupId: 'g1', wish, actorUid: 'ana', isAdmin: false });
+    await leaveWish({ groupId: 'g1', wish, actorUid: 'ana' });
     expect(harness.documents.get(FIRST)).toMatchObject({ status: 'available', revision: 2, buyers: [] });
     expect(harness.documents.get('groups/g1/ledger/ana/events/w1_2')).toMatchObject({
       deltaBoughtCents: 0, deltaReservedCents: -1000,
     });
+  });
+
+  it('deleting a surprise takes its hidden counter down with it, in one transaction', async () => {
+    const surprise = { id: 'w2', recipientUid: 'marta', createdByUid: 'ana' };
+    harness.documents.set('groups/g1/recipientWishes/marta/surprises/w2', { recipientUid: 'marta' });
+    harness.documents.set('groups/g1/recipientWishes/marta/surprises/w2/private/state', { status: 'available' });
+    harness.documents.set('groups/g1/hidden/marta', { count: 2 });
+
+    await deleteWish('g1', surprise);
+
+    expect(harness.documents.has('groups/g1/recipientWishes/marta/surprises/w2')).toBe(false);
+    expect(harness.documents.has('groups/g1/recipientWishes/marta/surprises/w2/private/state')).toBe(false);
+    expect(harness.documents.get('groups/g1/hidden/marta')).toMatchObject({ count: 1 });
+  });
+
+  it('and deleting a surprise written before the counter existed does not try to go below zero', async () => {
+    const old = { id: 'w3', recipientUid: 'marta', createdByUid: 'ana' };
+    harness.documents.set('groups/g1/recipientWishes/marta/surprises/w3', { recipientUid: 'marta' });
+
+    await deleteWish('g1', old);
+
+    // No counter document at all: nothing to decrement, and the delete goes through anyway.
+    expect(harness.documents.has('groups/g1/recipientWishes/marta/surprises/w3')).toBe(false);
+    expect(harness.documents.has('groups/g1/hidden/marta')).toBe(false);
+  });
+
+  it('opens and closes the participation without touching who is in it', async () => {
+    const original = { ...reservedState(), openForMoreCollaborators: false };
+    harness.documents.set(FIRST, original);
+
+    await setSharing({ groupId: 'g1', wish, actorUid: 'ana', open: true });
+    expect(harness.documents.get(FIRST)).toMatchObject({
+      openForMoreCollaborators: true,
+      buyers: original.buyers,
+      revision: 2,
+    });
+
+    await expect(setSharing({ groupId: 'g1', wish, actorUid: 'luis', open: false })).rejects.toThrow();
   });
 });

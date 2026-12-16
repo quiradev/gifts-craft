@@ -363,7 +363,15 @@ export async function deleteGroupCascade(groupId: string, requesterUid: string):
     ),
   );
 
+  /**
+   * The counters of hidden wishes (`groups/{gid}/hidden/{uid}`) live under the group and are read
+   * by it; they go with it, like the membership records. They are a number, not a list, so this is
+   * the least painful subcollection the cascade walks.
+   */
+  const hiddenCounters = await getDocs(collection(firestore, 'groups', groupId, 'hidden'));
+
   const refs = [
+    ...hiddenCounters.docs.map((counter) => counter.ref),
     ...wishes.docs.flatMap((wish) => [
       doc(firestore, 'groups', groupId, 'wishes', wish.id, 'private', 'state'),
       wish.ref,

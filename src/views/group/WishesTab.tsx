@@ -6,6 +6,8 @@ import { WishCard } from '../../components/WishCard';
 import { WishSheet } from '../../components/WishSheet';
 import { WishDetailSheet } from '../../components/WishDetailSheet';
 import { canEditWish, wishImageSrc } from '../../lib/wishes';
+import { inCategory } from '../../lib/categories';
+import { categoriesOf } from '../../lib/memberPage';
 import type { ViewerRole, Wish } from '../../lib/wishes';
 import type { GroupSettings } from '../../lib/settings';
 import type { Member } from '../../data/groups';
@@ -21,6 +23,7 @@ export function WishesTab({
   namesByUid,
   role,
   customImages,
+  hiddenForMe,
   onWatchWish,
   onError,
   onInfo,
@@ -37,6 +40,12 @@ export function WishesTab({
   role: ViewerRole;
   /** Photos picked off a phone, by wish id: data URLs the group screen fetched from `media/photo`. */
   customImages: Record<string, string>;
+  /**
+   * How many wishes exist for the viewer and are hidden from them — surprises and ideas somebody
+   * else wrote. They cannot read one of those documents (`firestore.rules` denies it, by design),
+   * so the group screen subscribes to the number alone (`data/hiddenWishes.ts`).
+   */
+  hiddenForMe: number;
   /** Opens the buyer-space listener for one wish; the card calls it when it scrolls in. */
   onWatchWish: (wishId: string) => void;
   onError: (message: string) => void;
@@ -54,13 +63,22 @@ export function WishesTab({
    * bajo cada nombre.
    */
   const [board, setBoard] = useState<'wishes' | 'avoid'>('wishes');
+  /**
+   * One category at a time, or none. The chips are the categories that appear in the lists — typed
+   * by hand, or one of the form's suggestions (`src/lib/categories.ts`) — so the filter never
+   * offers a word that would empty the board.
+   */
+  const [category, setCategory] = useState<string | null>(null);
 
   // Keep the opened wish in sync with the live snapshot (someone else may reserve it).
   const live = opened ? (wishes.find((wish) => wish.id === opened.id) ?? opened) : null;
   // The edit sheet reads the same snapshot, so a co-author's change shows up in it too.
   const edited = editing ? (wishes.find((wish) => wish.id === editing.id) ?? editing) : null;
 
+  const categories = categoriesOf(wishes);
   const mine = wishes.filter((wish) => wish.recipientUid === viewerUid);
+  /** What survives the filter. `null` is "all", which is also where an uncategorised wish lives. */
+  const inView = (wish: Wish) => inCategory(wish, category);
   const others = members.filter((member) => member.uid !== viewerUid);
 
   /**
@@ -124,15 +142,60 @@ export function WishesTab({
         <AvoidBoard groupId={groupId} members={members} viewerUid={viewerUid} />
       ) : (
         <>
-          <section className="space-y-3">
+          {/* The categories the group actually wrote, as one row of chips. It is a filter, not a
+              menu: with nothing chosen the board is what it always was, and an item nobody
+              categorised still shows there — that is `inCategory`'s `null` branch. */}
+          {categories.length > 0 ? (
+            <div
+              role="group"
+              aria-label={t('wishes.filter.category')}
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              <span className="text-xs text-muted">{t('wishes.filter.category')}</span>
+              {[null, ...categories].map((value) => (
+                <button
+                  key={value ?? '__all'}
+                  type="button"
+                  aria-pressed={category === value}
+                  onClick={() => setCategory(value)}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                    category === value
+                      ? 'bg-secondary text-white'
+                      : 'border border-border text-muted hover:border-secondary'
+                  }`}
+                >
+                  {value ?? t('wishes.filter.all')}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          {/* One card with a number and nothing else. It is the only thing the viewer may know
+              about the gifts being prepared for them, and saying it out loud beats a list that
+              silently looks complete. */}
+          {hiddenForMe > 0 ? (
+            <div className="rounded-2xl border border-tertiary/60 bg-tertiary/10 p-4">
+              <p className="flex items-center gap-2 text-sm font-semibold">
+                <Icon name="visibility_off" size={18} />
+                {t('wishes.hiddenCount', { count: hiddenForMe })}
+              </p>
+              <p className="mt-1 text-xs text-muted">{t('wishes.hiddenHint')}</p>
+            </div>
+          ) : null}
+
+          <section className="space-y-2">
             <h3 className="text-sm font-semibold uppercase tracking-wide text-muted">{t('wishes.mine')}</h3>
             {mine.length === 0 ? (
               <p className="rounded-2xl border border-dashed border-border bg-surface p-4 text-sm text-muted">
                 {t('wishes.emptyMine')}
               </p>
+            ) : mine.filter(inView).length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-border bg-surface p-4 text-sm text-muted">
+                {t('wishes.filter.noneInCategory', { category: category ?? '' })}
+              </p>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {mine.map((wish) => (
+                {mine.filter(inView).map((wish) => (
                   <WishCard
                     key={wish.id}
                     wish={wish}
@@ -140,7 +203,7 @@ export function WishesTab({
                     viewerUid={viewerUid}
                     namesByUid={namesByUid}
                     canEdit={canEdit(wish)}
-                    imageSrc={wishImageSrc(wish, customImages[wish.id])}
+                    imageSrc={customImages[wish.id] ?? null}
                     onWatch={onWatchWish}
                     onOpen={setOpened}
                     onEdit={setEditing}
@@ -152,8 +215,12 @@ export function WishesTab({
 
           {others.map((member) => {
             const list = wishes.filter((wish) => wish.recipientUid === member.uid);
+            const shown = list.filter(inView);
+            // With a filter on, a person with nothing in that category is one line of noise per
+            // member; the section only appears when it has something to show.
+            if (category !== null && shown.length === 0) return null;
             return (
-              <section key={member.uid} className="space-y-3">
+              <section key={member.uid} className="space-y-2">
                 {/* The heading is the way into that person's page: list, blacklist, filters. */}
                 <a
                   href={`#/g/${groupId}/m/${member.uid}`}
@@ -171,7 +238,7 @@ export function WishesTab({
                   </p>
                 ) : (
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {list.map((wish) => (
+                    {shown.map((wish) => (
                       <WishCard
                         key={wish.id}
                         wish={wish}
@@ -179,6 +246,7 @@ export function WishesTab({
                         viewerUid={viewerUid}
                         namesByUid={namesByUid}
                         canEdit={canEdit(wish)}
+                        imageSrc={customImages[wish.id] ?? null}
                         onWatch={onWatchWish}
                         onOpen={setOpened}
                         onEdit={setEditing}

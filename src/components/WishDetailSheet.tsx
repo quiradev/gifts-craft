@@ -2,12 +2,31 @@ import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../i18n';
 import { Sheet, inputClass } from './Sheet';
 import { LinkPill } from './LinkPill';
+import { WishThumb } from './WishThumb';
 import type { Wish } from '../lib/wishes';
-import { canEditWish, canJoin, canRelease, effectiveStatus, isRecipientBlind, projectBudget } from '../lib/wishes';
+import {
+  canChangeSharing,
+  canEditWish,
+  canJoin,
+  canLeaveGift,
+  canMarkBought,
+  effectiveStatus,
+  isRecipientBlind,
+  projectBudget,
+} from '../lib/wishes';
 import { canUndoPurchase } from '../lib/purchaseUndo';
 import { formatMoney, splitEvenly } from '../lib/money';
 import { SCOPE_KEY } from '../lib/rulesSummary';
-import { confirmBought, joinWish, releaseWish, reopenPurchase, reserveWish, setBuyerAmount, setBuyerPaid } from '../data/wishes';
+import {
+  confirmBought,
+  joinWish,
+  leaveWish,
+  reopenPurchase,
+  reserveWish,
+  setBuyerAmount,
+  setBuyerPaid,
+  setSharing,
+} from '../data/wishes';
 import type { GroupSettings } from '../lib/settings';
 
 /**
@@ -55,6 +74,13 @@ export function WishDetailSheet({
   const [withOthers, setWithOthers] = useState(false);
   const [amount, setAmount] = useState<string>('');
   const [shareDraft, setShareDraft] = useState<string>('');
+  /**
+   * The purchase step: the sheet asks what the present really cost before closing it, because the
+   * total is what re-spreads everybody's row (`confirmBought`). One step inside this sheet, not a
+   * second dialog on top of it — the same shape as deleting a wish.
+   */
+  const [confirming, setConfirming] = useState(false);
+  const [realTotal, setRealTotal] = useState<string>('');
   const [busy, setBusy] = useState(false);
 
   const state = wish?.state ?? null;
@@ -76,6 +102,7 @@ export function WishDetailSheet({
   useEffect(() => {
     if (!open) return;
     setWithOthers(false);
+    setConfirming(false);
     if (price === null || !money) {
       setAmount('');
       return;
@@ -97,6 +124,16 @@ export function WishDetailSheet({
     if (!open) return;
     setShareDraft(mine?.amountCents == null ? '' : (mine.amountCents / 100).toFixed(2));
   }, [open, wish?.id, mineUid, mine?.amountCents]);
+
+  /**
+   * What the purchase step starts at: the wish's own total when there is one, and otherwise the sum
+   * of what the rows planned — which is the only estimate anybody has when nobody wrote a price.
+   */
+  const plannedTotal = useMemo(() => {
+    if (price !== null) return price;
+    const planned = buyers.reduce<number>((sum, buyer) => sum + (buyer.amountCents ?? 0), 0);
+    return planned > 0 ? planned : null;
+  }, [price, buyers]);
 
   const proposed = useMemo(() => {
     if (!money || price === null) return [];
@@ -136,6 +173,17 @@ export function WishDetailSheet({
   const joinDecision = status === 'reserved' && !mine
     ? canJoin({ settings, wish, viewerUid, wishes })
     : null;
+  /** Any member may close the purchase; leaving is your own row, and only if you are in it. */
+  const markDecision = canMarkBought(wish);
+  const leaveDecision = canLeaveGift(wish, viewerUid);
+  const shareDecision = canChangeSharing(wish, viewerUid);
+  const undoDecision = canUndoPurchase(wish);
+  /** The purchase step's total, in cents; empty means "the price the wish already has". */
+  const realTotalCents = realTotal.trim() === ''
+    ? null
+    : Math.round(Number(realTotal.replace(',', '.')) * 100);
+  const realTotalValid = realTotal.trim() === ''
+    || (Number.isFinite(Number(realTotal.replace(',', '.'))) && realTotalCents !== null && realTotalCents >= 0);
   const joinRefusal = joinDecision && !joinDecision.ok ? joinDecision.code : null;
   const buyersMax = state?.maxCollaborators ?? settings.maxCollaboratorsPerGift;
 
@@ -143,6 +191,21 @@ export function WishDetailSheet({
   const shareCents = shareDraft.trim() === '' ? null : Math.round(Number(shareDraft.replace(',', '.')) * 100);
   const shareValid = shareDraft.trim() === '' || Number.isFinite(Number(shareDraft.replace(',', '.')));
   const shareChanged = (mine?.amountCents ?? null) !== shareCents;
+
+  /**
+   * Opening or closing the reservation, without closing the sheet: it is a switch, not a one-way
+   * action, and going back and forth to the board to flip it was the complaint.
+   */
+  const changeSharing = async (next: boolean) => {
+    setBusy(true);
+    try {
+      await setSharing({ groupId, wish, actorUid: viewerUid, open: next });
+    } catch {
+      onError(t('error.generic'));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   /** Saves without closing the sheet: correcting a share is something you may repeat. */
   const saveShare = async () => {
@@ -181,6 +244,30 @@ export function WishDetailSheet({
       title={t('wishDetail.title')}
       onClose={onClose}
       footer={
+        confirming ? (
+          <>
+            <button
+              type="button"
+              disabled={busy || !realTotalValid}
+              onClick={() =>
+                void run(() =>
+                  confirmBought({ groupId, wish, uid: viewerUid, priceCents: realTotalCents }),
+                )
+              }
+              className="touch-target flex-1 rounded-xl bg-success px-4 font-semibold text-surface disabled:opacity-50"
+            >
+              {busy ? t('common.saving') : t('reserve.boughtConfirm')}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirming(false)}
+              className="touch-target rounded-xl border border-border px-4 text-muted disabled:opacity-50"
+            >
+              {t('common.cancel')}
+            </button>
+          </>
+        ) : (
         <>
           {status === 'available' ? (
             <button
@@ -225,65 +312,77 @@ export function WishDetailSheet({
             </button>
           ) : null}
 
-          {status === 'reserved' && mine ? (
+          {/* Closing the purchase is organisational (owner, 2026-12-17): any member may, buyer or
+              not, and the sheet asks what it really cost before writing it — the total is what
+              re-spreads everybody's row and gives back the quota nobody spent. */}
+          {markDecision.ok ? (
             <button
               type="button"
               disabled={busy}
-              onClick={() => void run(() => confirmBought({ groupId, wish, uid: viewerUid }))}
+              onClick={() => {
+                setRealTotal(plannedTotal === null ? '' : (plannedTotal / 100).toFixed(2));
+                setConfirming(true);
+              }}
               className="touch-target flex-1 rounded-xl bg-success px-4 font-semibold text-surface disabled:opacity-50"
             >
               {t('wishes.markBought')}
             </button>
           ) : null}
 
-          {/* A purchase closed by mistake comes back to `reserved` with the same buyers; the
-              rules let the buyer who marked it (and an admin) write that, and this is the only
-              place the app ever offers it. */}
-          {wish && canUndoPurchase(wish, viewerUid, role).ok ? (
+          {/* A purchase closed by mistake comes back to `reserved` with the same buyers, and any
+              member can undo it. The ledger keeps the actor. */}
+          {undoDecision.ok ? (
             <button
               type="button"
               disabled={busy}
-              onClick={() => {
-                const reason = role === 'member' ? null : window.prompt(t('wishes.undoReasonPrompt'));
-                if (role !== 'member' && !reason?.trim()) return;
-                void run(() => reopenPurchase({
-                  groupId, wish, actorUid: viewerUid, isAdmin: role !== 'member', reason,
-                }));
-              }}
+              onClick={() => void run(() => reopenPurchase({ groupId, wish, actorUid: viewerUid }))}
               className="touch-target rounded-xl border border-border px-4 text-muted disabled:opacity-50"
             >
               {t('wishes.reopenPurchase')}
             </button>
           ) : null}
 
-          {status === 'reserved' && (state ? canRelease(wish, viewerUid, role).ok : false) ? (
+          {/* Your row, and only yours: this used to be "Liberar", which emptied the reservation
+              including everybody else's part. */}
+          {leaveDecision.ok ? (
             <button
               type="button"
               disabled={busy}
-              onClick={() => void run(() => releaseWish({
-                groupId, wish, actorUid: viewerUid, isAdmin: role !== 'member',
-              }))}
+              onClick={() => void run(() => leaveWish({ groupId, wish, actorUid: viewerUid }))}
               className="touch-target rounded-xl border border-border px-4 text-muted disabled:opacity-50"
             >
-              {t('wishes.release')}
+              {buyers.length > 1 ? t('wishes.leaveGift') : t('wishes.leaveGiftSolo')}
             </button>
           ) : null}
         </>
+        )
       }
     >
       <div className="space-y-4">
+        {/* The purchase, step by step: the total first, because it is what re-spreads the rows.
+            Any member may close it — the group is organising itself, not asking permission. */}
+        {confirming ? (
+          <div className="space-y-2 rounded-xl border border-success/40 bg-neutral p-3">
+            <p className="text-sm font-semibold">{t('reserve.boughtTitle')}</p>
+            <label className="block text-sm">
+              {t('reserve.boughtTotal')}
+              <input
+                value={realTotal}
+                onChange={(event) => setRealTotal(event.target.value)}
+                inputMode="decimal"
+                autoFocus
+                className={`numeric mt-1 ${inputClass}`}
+              />
+            </label>
+            <p className="text-xs text-muted">{t('reserve.boughtHint')}</p>
+            {!realTotalValid ? <p className="text-xs text-danger">{t('reserve.amountInvalid')}</p> : null}
+          </div>
+        ) : null}
+
         {/* What the person actually wrote. The card clamps the notes to two lines and has no room
             for the category, so this is the only place the whole item can be read. */}
         <div className="flex gap-3">
-          <div className="size-20 shrink-0 overflow-hidden rounded-xl bg-primary-soft">
-            {imageSrc ? (
-              <img src={imageSrc} alt="" className="size-full object-cover" />
-            ) : (
-              <span aria-hidden="true" className="grid size-full place-items-center text-lg font-semibold text-primary">
-                {(wish.storeName ?? wish.title).slice(0, 2).toUpperCase()}
-              </span>
-            )}
-          </div>
+          <WishThumb wish={wish} src={imageSrc} />
           <div className="min-w-0 flex-1">
             <h3 className="text-base font-semibold leading-snug">{wish.title || t('wishes.noTitle')}</h3>
             <p className="text-xs text-muted">
@@ -367,7 +466,10 @@ export function WishDetailSheet({
           </fieldset>
         ) : null}
 
-        {money && !blind ? (
+        {/* One amount field at a time. Before the reservation (or when joining) this is the plan
+            you bring; once you are in, the only editable number is your own row (`reserve.shareMine`
+            below). Two boxes called "my share" was what the owner could not tell apart. */}
+        {money && !blind && (status === 'available' || !mine) ? (
           <div className="space-y-2 rounded-xl bg-neutral p-3">
             <label className="block text-sm font-semibold">
               {t('reserve.amountMine')}
@@ -461,7 +563,7 @@ export function WishDetailSheet({
 
         {/* A share is a plan, and the real cost is known later: the row is yours to correct,
             before and after the purchase. Empty is "not decided yet", not zero. */}
-        {money && mine && !blind ? (
+        {money && mine && !blind && !confirming ? (
           <div className="space-y-2 rounded-xl border border-border p-3">
             <label className="block text-sm font-semibold">
               {t('reserve.shareMine')}
@@ -484,6 +586,35 @@ export function WishDetailSheet({
             >
               {busy ? t('common.saving') : t('reserve.shareSave')}
             </button>
+          </div>
+        ) : null}
+
+        {/* "Solo yo" ↔ "con más gente", in both directions and after the fact. Closing it never
+            removes the people already in — that is "quitar mi participación", below. */}
+        {mine && status === 'reserved' && settings.allowCollaborations && shareDecision.ok ? (
+          <div className="space-y-2 rounded-xl border border-border p-3">
+            <p className="text-sm font-semibold">{t('reserve.sharing')}</p>
+            <div role="group" aria-label={t('reserve.sharing')} className="flex gap-1.5">
+              {[false, true].map((open) => (
+                <button
+                  key={String(open)}
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={(state?.openForMoreCollaborators ?? false) === open}
+                  onClick={() => void changeSharing(open)}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold disabled:opacity-50 ${
+                    (state?.openForMoreCollaborators ?? false) === open
+                      ? 'bg-secondary text-white'
+                      : 'border border-border text-muted hover:border-secondary'
+                  }`}
+                >
+                  {t(open ? 'reserve.withOthers' : 'reserve.solo')}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-muted">
+              {t(state?.openForMoreCollaborators ? 'reserve.withOthersHint' : 'reserve.soloHint')}
+            </p>
           </div>
         ) : null}
 

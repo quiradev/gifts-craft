@@ -9,6 +9,7 @@ import type { WishFeed } from '../data/wishes';
 import { WISH_IMAGE_REF, needsEveryWishState, redactFor } from '../lib/wishes';
 import { canSeeGiftPrice, giversByRecipient, redactGiftPrice } from '../lib/audience';
 import { readWishImage } from '../data/wishImages';
+import { subscribeHiddenCount } from '../data/hiddenWishes';
 import type { Wish } from '../lib/wishes';
 import { navigate } from '../app/router';
 import { resolveTab, visibleTabs } from '../app/groupTabs';
@@ -79,6 +80,11 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
   const [wishesLoaded, setWishesLoaded] = useState(false);
   /** Photos picked off a phone, by wish id. Fetched once per wish, only for the ones that have one. */
   const [customImages, setCustomImages] = useState<Record<string, string>>({});
+  /**
+   * How many wishes are hidden from the viewer: the number their own list is allowed to know
+   * (`data/hiddenWishes.ts`). One document, one listener, and nothing else leaves the buyer space.
+   */
+  const [hiddenForMe, setHiddenForMe] = useState(0);
   const fetchedImages = useRef(new Map<string, number>());
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -181,6 +187,12 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
     };
   }, [groupId, eagerWishStates, memberKey, user?.uid]);
   const watchWish = useCallback((wishId: string) => wishFeed.current?.watch(wishId), []);
+
+  const viewerUidForHidden = user?.uid ?? '';
+  useEffect(
+    () => (viewerUidForHidden ? subscribeHiddenCount(groupId, viewerUidForHidden, setHiddenForMe) : undefined),
+    [groupId, viewerUidForHidden],
+  );
 
   useEffect(() => {
     if (!toast) return;
@@ -377,6 +389,8 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
             namesByUid={namesByUid}
             settings={group.settings}
             role={role}
+            customImages={customImages}
+            hiddenForMe={hiddenForMe}
             onWatchWish={watchWish}
             onError={(message) => setToast({ message, tone: 'error' })}
             onInfo={(message) => setToast({ message, tone: 'info' })}
@@ -439,6 +453,7 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
             namesByUid={namesByUid}
             role={role}
             customImages={customImages}
+            hiddenForMe={hiddenForMe}
             onWatchWish={watchWish}
             onError={(message) => setToast({ message, tone: 'error' })}
             onInfo={(message) => setToast({ message, tone: 'info' })}

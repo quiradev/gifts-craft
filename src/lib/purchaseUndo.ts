@@ -1,24 +1,25 @@
-import type { Decision, ViewerRole, Wish } from './wishes';
+import type { Decision, Wish } from './wishes';
 
 /**
  * Undoing a purchase (`bought → reserved`).
  *
- * `bought` used to be terminal for everybody but an admin, and the app never offered the way
- * back to anyone: a member who tapped "mark as bought" by mistake was stuck with a gift the
- * whole group saw as closed. The rule now allows the person who marked it bought, and the
- * interface has to show them the way out.
+ * `bought` used to be terminal for everybody but the person who marked it — and an admin, with a
+ * written reason. The owner's call of 2026-12-17 is that this is **organisational**: the group is
+ * looking at the same present on the same evening, and whoever notices the mistake taps it back.
+ * The role is not consulted, and neither is who closed it.
  *
- * Going back to `reserved` (not to `available`) is deliberate: the buyers stay exactly who
- * they were and a second tap on "comprar" restores the purchase. Emptying the reservation is
- * a separate action with its own permissions, so undoing cannot be used to wipe a row.
+ * Going back to `reserved` (not to `available`) is still deliberate: the buyers stay exactly who
+ * they were and a second tap on "comprar" restores the purchase. Walking out of the gift is a
+ * separate action with its own permissions (`canLeaveGift`), so undoing cannot be used to wipe a row.
+ *
+ * The ledger keeps the transition with its actor, which is now where the record of "who undid what"
+ * lives, since a written reason is no longer asked for. The `strict` alternative — only owner and
+ * admins may undo — is declared as **T85** in `docs/TASKS.md` rather than built (owner's call,
+ * 2026-12-17: not now).
  */
-export function canUndoPurchase(wish: Wish, viewerUid: string, role: ViewerRole): Decision {
+export function canUndoPurchase(wish: Wish): Decision {
   const state = wish.state;
   if (!state) return { ok: false, code: 'not_a_buyer_view' };
   if (state.status !== 'bought') return { ok: false, code: 'not_bought' };
-  if (viewerUid === state.boughtByUid) return { ok: true };
-  // A purchase written before `boughtByUid` existed has no marker: let an admin undo it
-  // rather than leave it stuck forever.
-  if (role === 'owner' || role === 'admin') return { ok: true };
-  return { ok: false, code: 'not_your_purchase' };
+  return { ok: true };
 }

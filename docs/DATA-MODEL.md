@@ -161,6 +161,24 @@ miembros sin leer `users/{uid}` de cada uno (N lecturas → 1). `role` es la **�
 sobre quién es admin (decisión M3): el documento del grupo ya no lleva `adminUids`, así que no
 hay una segunda lista que pueda desmentirle.
 
+### `groups/{groupId}/hidden/{uid}` — cuántos deseos se le esconden a alguien
+
+```js
+{ count: number, updatedAt: Timestamp }
+```
+
+Un regalo sorpresa y una idea están **denegados a la persona a la que van**: eso es la ceguera, y es
+por lo que su lista no puede contarlos. Lo único que cruza esa pared es **un número**, y vive aquí:
+legible por todo el grupo, escrito por quien añade o quita el deseo —`increment(1)` **en el mismo
+batch** que el alta, y una transacción al borrar, porque una sorpresa escrita antes de que existiera
+el contador no tiene documento que bajar y eso no puede impedir borrarla—, y con dos ramas que solo
+dejan moverlo de uno en uno y nunca por debajo de cero. El destinatario lo **lee** y no lo escribe.
+
+No es un campo de `members/{uid}` a propósito: el bloque de reglas de miembros está en el techo de
+1.000 expresiones de Firestore (ver `TASKS.md`, T83), y un contador cosmético no puede ser la razón
+por la que un relevo de admin o una salida dejen de evaluarse. Entra en la cascada de borrado del
+grupo (`deleteGroupCascade`).
+
 ### `groups/{groupId}/wishes/{wishId}` — cara pública
 
 > **Corrección (2026-12-11), importante:** la versión original de este documento proponía un
@@ -256,6 +274,27 @@ del servidor, no una decisión de la UI.
 
 Ruta `private` como **documento único**: `wishes/{wishId}/private/state`. Lectura y escritura
 exigen `uid() != wishRecipient(gid, wishId)`: el destinatario sale del **padre**, no de una copia.
+
+#### Las transiciones que aceptan las reglas hoy (2026-12-17)
+
+La máquina de estados está escrita como un encadenado de ramas **más cinco ramas propias**, y el
+orden importa: las cinco van **antes** de la cadena porque el presupuesto de expresiones es de 1.000
+por documento y para todas sus reglas juntas (`TASKS.md`, T83).
+
+| Movimiento | Quién | Qué puede cambiar |
+|---|---|---|
+| `available → reserved` | cualquier miembro menos el destinatario | una fila, la suya: `buyers`, `buyerUids`, `reservedByUid`, `openForMoreCollaborators` |
+| `reserved → reserved` (apuntarse) | cualquier miembro que no esté dentro | una fila más, y solo la suya; exige `openForMoreCollaborators` y el espejo completo |
+| `reserved → reserved` (ajustar tu parte) | quien está en el regalo | los importes y `paid` de las filas; quién está dentro y quién reservó, congelados |
+| `reserved → reserved` (quitarse) | **la fila que se va**, leída del espejo | una fila menos, y tiene que ser la suya; `reservedByUid` pasa a una fila que queda si se va su autor |
+| `reserved → available` (irse el último) | quien estaba dentro | vacía filas y limpia la reserva: el regalo vuelve a la lista |
+| `reserved → reserved` (abrir/cerrar) | quien hizo la reserva | solo `openForMoreCollaborators`; cerrar **no** echa a nadie |
+| `reserved → bought` | **cualquier miembro** menos el destinatario, con el importe real | las mismas personas (mismo número de filas y el mismo espejo) y los importes de cada fila, repartidos por `rescaleShares` |
+| `bought → reserved` | **cualquier miembro** menos el destinatario | solo el sello de la compra: `buyers` congelados |
+
+El evento del libro (`ledger/{uid}/events/{wishId}_{revision}`) acompaña a cada transición y exige
+`event.actorUid == uid()` y que la revisión sea la del estado después y la anterior más uno. Desde el
+2026-12-17 **no exige ser admin ni un motivo escrito**: el actor es el registro.
 
 ### `groups/{groupId}/wishes/{wishId}/buyers/{uid}` — quién puso cuánto
 
@@ -837,6 +876,8 @@ match /groups/{gid}/members/{memberUid} {
 | Ceguera del destinatario | **Reglas** (documento distinto y ruta fija) | Ninguna: garantizada |
 | Integridad de las filas de `buyers[]` | Cliente (la regla fija el número de filas, que no entre ni salga nadie y que `buyerUids` sea el mismo; no el contenido de cada fila) | Un comprador puede reescribir el importe o el `paid` de **otro** comprador del mismo regalo. Se cierra con `buyers/{uid}` (§6.3), que es un cambio de forma |
 | Anonimato en `hidden` | **Reglas** (ni un uid en el documento público; las etiquetas exigen `visual`) | Ninguna para el grupo; los co-compradores de un mismo regalo sí se conocen entre sí (`buyers/{uid}`), que es lo que hace posible repartir cuotas |
+| **Que las partes sumen el total real** | Cliente (`rescaleShares`) al cerrar la compra | Rules v2 no sabe sumar una lista de mapas, así que al pasar a `bought` la regla comprueba *quiénes* son (mismo número de filas y el mismo `buyerUids`), que el precio sea un entero dentro del techo y que nada sea negativo — pero no que Σ partes == precio. Un cliente que mienta descuadra su propio reparto; el ticket y el precio quedan en el documento para que el grupo lo vea |
+| **El número de deseos ocultos** | Cliente (`increment(±1)` en el mismo batch) y reglas que solo dejan moverse **de uno en uno** | Un miembro decidido puede inflar el contador de otro sin añadir ningún deseo (`hidden/{uid}` es cosmético, y así se declara). No revela nada de lo escondido y se puede volver a dejar en su sitio |
 
 Cerrar las filas "cliente" exigiría Cloud Functions, es decir backend. Queda fuera del
 alcance por restricción del proyecto y se documenta como decisión consciente.

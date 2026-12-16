@@ -4,7 +4,7 @@ Este fichero existe para que no haya que recordar nada de memoria: **lo que est�
 no está aplicado**, en orden, con los comandos listos para pegar. Se tacha al hacerlo y se borra
 cuando esté todo.
 
-Última actualización: **2026-12-16, 17:30 UTC**.
+Última actualización: **2026-12-17** (T81–T84 sin publicar; ver §12).
 
 ## Estado de un vistazo
 
@@ -25,6 +25,9 @@ cuando esté todo.
 | Barra y gastos (T76 + T77) | **Publicada** el 2026-12-16 (run `49832804696`, tres jobs en verde: Pages, Hosting y reglas): mano tendida en vez del icono de compartir, interruptor de «Partner Exchange» (subgrupos) donde aplica, «Ver mi lista» con etiqueta, «No regalar» en el tablero de deseos, gastos centrados en tu gasto y barra que desaparece con una sola sección. **Falta verlo en tu teléfono.** |
 | Registro del grupo (T79) | **Sin publicar, y con reglas nuevas**: el push despliega `groups/{gid}/events` (append-only, sin borrado). Verificado en el emulador local, no en producción. |
 | Enlace en píldora (T80) | **Sin publicar**: el enlace de un deseo sale como píldora con su dominio en vez de la URL cruda, y los textos largos ya no desbordan. Sin reglas. |
+| Emoji, iconos y categorías (T81 + T82) | **Sin publicar**: emoji o icono como imagen de un deseo sin foto, la misma miniatura en todas las listas, el «+» de la lista negra en el móvil y las categorías sugeridas y filtrables. **Sin reglas nuevas** (tres casos añadidos a los que ya existían). |
+| Salidas de una reserva (T83) | **Sin publicar y con reglas nuevas**, y es el despliegue que más conviene mirar: quitarse uno mismo sin vaciar el regalo, abrir/cerrar la participación después, marcar comprado con el importe real (cualquier miembro) y deshacerlo. Hasta que las reglas suban, esas cuatro acciones las rechaza el servidor. |
+| Tarjetas y deseos ocultos (T84) | **Sin publicar**: la tarjeta dorada de lo que añadió otra persona y la tarjeta «deseos ocultos: N» en la lista del destinatario. Trae la colección `groups/{gid}/hidden/{uid}` — **hasta que las reglas suban no aparece el número** (la escritura se deniega y el contador se queda en cero). |
 | Paseo de dos cuentas | **No hecho** por el agente (requiere tu navegador y dos sesiones). Es el único hueco que queda en la interfaz. |
 
 ## 1. Qué acaba de entrar en producción (reglas)
@@ -250,6 +253,44 @@ Los documentos se pueden borrar desde la consola de Firebase (Firestore → grup
 las cuentas desde Authentication → Users. Si prefieres un comando, se escribe un script de limpieza
 con la cuenta de servicio de despliegue (borra por nombre de grupo y por prefijo de email) y se corre
 una vez. No afectan a nada de la app: son datos de un grupo que nadie ve.
+
+## 12. Lo que trae el despliegue siguiente (T81 + T82 + T83 + T84)
+
+Cuatro cosas del dueño, en un push. **Este despliegue sí toca las reglas y hay que mirar el run**: el
+job `firestore` publica un ruleset con cinco ramas nuevas por ruta (`wishes` y `surprises`):
+quitarse una fila, devolver el regalo al salir el último, el interruptor de participación, el cierre
+de la compra con su importe y el deshacerlo; además la colección `groups/{gid}/hidden/{uid}` y un
+libro mayor que ya no exige ser admin ni un motivo para deshacer.
+
+Y una cosa que se aprendió a golpes esta vez, por si vuelve a pasar: **el presupuesto de expresiones
+de Firestore es de 1.000 por documento y cuenta todas las reglas juntas**. Las cinco ramas nuevas,
+puestas al final del bloque de `private/state`, dejaron las reglas de **miembros** sin poder
+evaluarse — volver al grupo con un código, el relevo de admin y salir dejaron de funcionar sin que
+nadie las tocara —. Por eso ahora van **antes** de la cadena larga. Si en el futuro un `verify:rules`
+en rojo señala un `Unable to evaluate the expression as the maximum of 1000 expressions`, el
+remedio no es reescribir la rama que falla: es bajar el número de expresiones que se evalúan antes de
+llegar a ella.
+
+Qué mirar, en tres minutos, con dos cuentas (o una tuya y otra de alguien):
+
+1. **Quitarse de un regalo compartido.** Reserva un regalo «con más gente», entra con la otra cuenta,
+   apúntate, y sal con la segunda. Debe quedar la primera persona dentro y el regalo seguir
+   reservado; si sales tú siendo el último, vuelve a la lista. El botón dice **«Quitar mi
+   participación»** (o «Dejar libre el regalo» si estás solo).
+2. **Lo de «solo yo» y «con más gente».** Con la reserva ya hecha, cambia el interruptor en las dos
+   direcciones: cerrarlo no debe echar a nadie.
+3. **Marcar comprado.** Dale desde cualquier cuenta: se abre un paso que pregunta **cuánto costó al
+   final**, precargado con el total. Escribe menos de lo previsto y comprueba que tu cuota baja sola
+   (Gastos → lo que llevas comprometido). Y **deshacer compra** debe dejarlo como estaba, sin pedirte
+   motivo.
+4. **Deseos ocultos.** Con una cuenta, añade un deseo a la lista de la otra persona (una sorpresa);
+   con la otra, mira su lista: debe aparecer una tarjeta dorada «Deseos ocultos: 1» sin decir de qué
+   es. Al borrar la sorpresa, el número baja.
+5. **Las tarjetas.** Lo que ha añadido otra persona sale en dorado suave con «Añadido por …»; lo
+   tuyo, en blanco.
+
+Si algo de esto se queda «en blanco» o no responde, es que el ruleset viejo sigue en pie: no hay
+nada roto en el bundle, solo falta la mitad del servidor.
 
 ## Lo que NO hay que hacer
 

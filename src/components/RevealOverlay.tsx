@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import { useFocusTrap } from '../lib/useFocusTrap';
+import { WishThumb } from './WishThumb';
 import type { Member } from '../data/groups';
 import type { Wish } from '../lib/wishes';
 
@@ -186,11 +187,10 @@ export function RevealOverlay({
                 <ul className="mt-2 space-y-2">
                   {wishes.slice(0, 4).map((wish) => (
                     <li key={wish.id} className="flex items-center gap-2">
-                      <span className="size-8 shrink-0 overflow-hidden rounded-lg bg-primary-soft">
-                        {wish.imageUrl ? (
-                          <img src={wish.imageUrl} alt="" className="size-full object-cover" />
-                        ) : null}
-                      </span>
+                      {/* The stored field is not always a URL (`media`, or a symbol): the shared
+                          square resolves it, so an emoji shows as an emoji and a photo the list
+                          never fetched does not land here as a broken image. */}
+                      <WishThumb wish={wish} className="size-8 rounded-lg" glyphSize={32} />
                       <span className="min-w-0 flex-1 truncate text-sm">{wish.title}</span>
                     </li>
                   ))}

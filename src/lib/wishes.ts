@@ -1,5 +1,6 @@
 import type { AccountingScope, BudgetScope, GroupSettings } from './settings';
 import { isBudgetFlexible } from './settings';
+import { isWishSymbolUrl } from './symbols';
 import { splitEvenlyByUid } from './finance';
 
 /**
@@ -99,11 +100,20 @@ export const WISH_IMAGE_REF = 'media';
 /**
  * The URL to paint for a wish: the stored photo when there is one, the link's image otherwise.
  * `custom` is the data URL the list fetched for that wish, or `null` while it has not arrived.
+ *
+ * A **symbol** (`emoji:🎁`, `icon:home` — see `src/lib/symbols.ts`) is stored in the same field and
+ * is not a URL: it answers `null` here so no `<img>` ever asks the network for it, and the card
+ * draws the glyph instead.
  */
+export function resolveWishImage(candidate: string | null | undefined): string | null {
+  return isWishSymbolUrl(candidate) ? null : candidate ?? null;
+}
+
 export function wishImageSrc(
   wish: Pick<WishPublic, 'imageUrl'>,
   custom: string | null | undefined,
 ): string | null {
+  if (isWishSymbolUrl(wish.imageUrl)) return null;
   if (wish.imageUrl === WISH_IMAGE_REF) return custom ?? null;
   return wish.imageUrl ?? custom ?? null;
 }
@@ -399,34 +409,57 @@ export function canJoin(input: {
   return ALLOW;
 }
 
-export function canConfirmBought(wish: Wish, viewerUid: string): Decision {
+/**
+ * Closing the purchase is **organisational**, not a privilege (owner, 2026-12-17): whoever is
+ * holding the phone when the present is paid for marks it, buyer or not, because the alternative is
+ * a group waiting for the one person who tapped "reservar" to be online. The recipient is still out
+ * of it — they never receive this document, so `state` is `null` for them and nothing is offered.
+ *
+ * Going back is the same rule (`canUndoPurchase`): undoing is a correction, and the transition is
+ * written to the ledger with its actor either way.
+ */
+export function canMarkBought(wish: Wish): Decision {
   const state = wish.state;
   if (!state) return deny('not_a_buyer_view');
   if (state.status !== 'reserved') return deny('not_reserved');
-  if (!state.buyers.some((b) => b.uid === viewerUid)) return deny('not_a_buyer');
   return ALLOW;
 }
 
-export function canRelease(wish: Wish, viewerUid: string, role: ViewerRole): Decision {
+/**
+ * Walking out of a gift: **your row and only yours**.
+ *
+ * The button used to be "Liberar", and what it released was the whole reservation — every buyer's
+ * row, including the ones who had just joined to pool a present. Somebody stepping out for a minute
+ * to look at the thing does not get to empty everybody else's promise, and being an admin is not a
+ * reason for it either (owner, 2026-12-17). Leaving with rows left keeps the gift reserved for the
+ * rest; leaving as the last one is what returns it to the list.
+ */
+export function canLeaveGift(wish: Wish, viewerUid: string): Decision {
   const state = wish.state;
   if (!state) return deny('not_a_buyer_view');
   if (state.status !== 'reserved') return deny('not_reserved');
-  // The rule says the same thing (`reservedByUid == uid() || isAdmin`): a co-buyer who joined
-  // somebody else's reservation may change their own share, not empty the whole thing.
-  if (state.reservedByUid === viewerUid || role !== 'member') return ALLOW;
+  // A document from before the uid mirror existed has its rows but no `buyerUids`: the reserver is
+  // read from `reservedByUid` there, and only for them.
+  if (state.buyers.some((buyer) => buyer.uid === viewerUid)) return ALLOW;
+  if ((state.buyerUids ?? []).length === 0 && state.reservedByUid === viewerUid) return ALLOW;
   return deny('not_a_buyer');
 }
 
-/** An admin can reverse a purchase only with an auditable reason; bought→available stays forbidden. */
-export function canReopenBought(wish: Wish, role: ViewerRole, reason: string): Decision {
-  if (!wish.state) return deny('not_a_buyer_view');
-  if (wish.state.status !== 'bought') return deny('not_bought');
-  if (role === 'member') return deny('admin_only');
-  const normalized = reason.trim();
-  if (!normalized) return deny('reason_required');
-  if (normalized.length > 500) return deny('reason_too_long');
-  return ALLOW;
+/**
+ * Opening or closing a reservation that is already made — "solo yo" ↔ "con más gente", in **both**
+ * directions (owner, 2026-12-17). What it changes is one flag: closing it stops new people joining,
+ * it never removes the ones already in. Who may flip it is whoever made the reservation, which is
+ * the same pair the rules allow to write `openForMoreCollaborators`.
+ */
+export function canChangeSharing(wish: Wish, viewerUid: string): Decision {
+  const state = wish.state;
+  if (!state) return deny('not_a_buyer_view');
+  if (state.status !== 'reserved') return deny('not_reserved');
+  if (state.reservedByUid === viewerUid) return ALLOW;
+  if ((state.buyerUids ?? []).length === 0 && state.buyers[0]?.uid === viewerUid) return ALLOW;
+  return deny('not_reserver');
 }
+
 
 /**
  * Who may rewrite the public face of a wish — title, notes, category, link, image, store.

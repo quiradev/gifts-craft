@@ -21,6 +21,48 @@ export function splitEvenlyByUid(totalCents: number, participantUids: string[]):
   return shares.length === 0 ? {} : Object.fromEntries(sorted.map((uid, index) => [uid, shares[index]!])) as Record<string, number>;
 }
 
+/**
+ * What each row owes once the real total is known.
+ *
+ * A share is a *plan*: ten euros each for a present expected to cost thirty. When the ticket says
+ * twenty-four, the plan is wrong and every row keeps a promise the purchase did not make — which is
+ * why the quota stayed eaten after a cheaper purchase. This spreads `totalCents` over the rows that
+ * already exist:
+ *
+ *   - all amounts known and summing above zero → **in proportion** to what each one planned, in
+ *     integer cents (largest-remainder, ties by index), so one row's rounding never lands on another;
+ *   - otherwise (a row with no amount, or everybody at zero) → **even**, which is the fair guess
+ *     when there never was a plan.
+ *
+ * The sum is always exactly `totalCents`. No rows means no shares, and a malformed total gives
+ * nothing rather than a guess.
+ */
+export function rescaleShares(totalCents: number, amounts: readonly (number | null)[]): number[] {
+  if (amounts.length === 0) return [];
+  if (!Number.isSafeInteger(totalCents) || totalCents < 0) return [];
+  const known = amounts.map((amount) =>
+    Number.isSafeInteger(amount) && (amount as number) >= 0 ? (amount as number) : null,
+  );
+  const planned = known.reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
+  if (known.some((amount) => amount === null) || planned === 0) {
+    return splitEvenly(totalCents, amounts.length);
+  }
+  const raw = known.map((amount) => Math.floor(((amount as number) * totalCents) / planned));
+  let leftOver = totalCents - raw.reduce((sum, cents) => sum + cents, 0);
+  const order = known
+    .map((amount, index) => ({ index, remainder: ((amount as number) * totalCents) % planned }))
+    .sort((a, b) => b.remainder - a.remainder || a.index - b.index);
+  const shares = [...raw];
+  for (const { index } of order) {
+    if (leftOver <= 0) break;
+    shares[index] = (shares[index] ?? 0) + 1;
+    leftOver -= 1;
+  }
+  // The leftover can only survive a rounding corner; the last row takes it so the total holds.
+  if (leftOver > 0) shares[shares.length - 1] = (shares[shares.length - 1] ?? 0) + leftOver;
+  return shares;
+}
+
 /** Apply an N→M multiplier to a relationship's base amount without using floating point. */
 export function scaleRelationBudget(
   baseCents: number,

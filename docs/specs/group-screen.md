@@ -262,8 +262,8 @@ viewer may rewrite the item (the recipient of the list, or its author):
 | State | Primary | Secondary |
 |---|---|---|
 | available | `reserve.confirm` | — |
-| reserved, someone else, collaborations on | `wishes.join` | `wishes.release` if `canRelease(...)` |
-| reserved, mine | `wishes.markBought` | `wishes.release` if allowed |
+| reserved, someone else, collaborations on | `wishes.join` | — |
+| reserved, mine | `wishes.markBought` (cualquier miembro) | `wishes.leaveGift` (`wishes.leaveGiftSolo` si es el último) si `canLeaveGift(...)` |
 | bought / unknown | — | — |
 
 A `collision` from a concurrent reservation surfaces as `reserve.alreadyTaken`, everything else as
@@ -423,7 +423,8 @@ compile; placeholders are `{name}`-style and are interpolated by the provider.
 | `reserve.confirm` | Reserve | Reservar |
 | `wishes.join` | Join this gift | Apuntarme a este regalo |
 | `wishes.markBought` | Mark as bought | Marcar comprado |
-| `wishes.release` | Release | Liberar |
+| `wishes.leaveGift` | Leave this gift | Quitar mi participación |
+| `wishes.leaveGiftSolo` | Free the gift again | Dejar libre el regalo |
 | `reserve.total` | Total | Total |
 | `reserve.mode` | How do you want to do it | Cómo quieres hacerlo |
 | `reserve.solo` | On my own | Yo solo |

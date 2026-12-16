@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useI18n } from '../../i18n';
 import { WishCard } from '../../components/WishCard';
+import { Icon } from '../../components/Icon';
 import { WishSheet } from '../../components/WishSheet';
 import { WishDetailSheet } from '../../components/WishDetailSheet';
 import { canEditWish } from '../../lib/wishes';
@@ -36,6 +37,8 @@ export function MemberPage({
   namesByUid,
   settings,
   role,
+  customImages = {},
+  hiddenForMe = 0,
   onWatchWish,
   onError,
   onInfo,
@@ -50,6 +53,10 @@ export function MemberPage({
   namesByUid: Map<string, string>;
   settings: GroupSettings;
   role: ViewerRole;
+  /** Photos picked off a phone, by wish id — the same map the board holds (see `GroupView`). */
+  customImages?: Record<string, string>;
+  /** The count of what is hidden from *the viewer*, only drawn on their own page. */
+  hiddenForMe?: number;
   onWatchWish: (wishId: string) => void;
   onError: (message: string) => void;
   onInfo?: (message: string) => void;
@@ -173,6 +180,9 @@ export function MemberPage({
         {isMine ? (
           <div className="space-y-2">
             <div className="flex gap-2">
+              {/* `min-w-0` on the input: a flex child does not shrink below its intrinsic width,
+                  so without it the field pushed the button off a 390 px screen and the label
+                  ("Añadir algo") wrapped to two lines inside a pill that no longer fit either. */}
               <input
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
@@ -184,15 +194,20 @@ export function MemberPage({
                 }}
                 maxLength={AVOID_CHARS}
                 placeholder={t('member.avoid.placeholder')}
-                className="flex-1 rounded-xl border border-border bg-neutral px-3 py-2 text-sm"
+                className="min-w-0 flex-1 rounded-xl border border-border bg-neutral px-3 py-2 text-sm"
               />
+              {/* A plus in a square, not a word in a pill: the label was the thing that did not
+                  fit on a phone, and the field beside it already says what is being added. The
+                  name stays for a screen reader and for a long press. */}
               <button
                 type="button"
                 disabled={savingAvoid || draft.trim() === ''}
                 onClick={() => void addTerm()}
-                className="touch-target rounded-xl border border-secondary px-4 text-sm font-semibold text-secondary disabled:opacity-50"
+                aria-label={t('member.avoid.add')}
+                title={t('member.avoid.add')}
+                className="touch-target grid size-11 shrink-0 place-items-center rounded-xl border border-secondary text-secondary hover:bg-primary-soft disabled:opacity-50"
               >
-                {t('member.avoid.add')}
+                <Icon name="add" size={22} />
               </button>
             </div>
             <p className="text-xs text-muted">
@@ -201,6 +216,16 @@ export function MemberPage({
           </div>
         ) : null}
       </section>
+
+      {isMine && hiddenForMe > 0 ? (
+        <div className="rounded-2xl border border-tertiary/60 bg-tertiary/10 p-4">
+          <p className="flex items-center gap-2 text-sm font-semibold">
+            <Icon name="visibility_off" size={18} />
+            {t('wishes.hiddenCount', { count: hiddenForMe })}
+          </p>
+          <p className="mt-1 text-xs text-muted">{t('wishes.hiddenHint')}</p>
+        </div>
+      ) : null}
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -325,6 +350,7 @@ export function MemberPage({
                 viewerUid={viewerUid}
                 namesByUid={namesByUid}
                 canEdit={canEdit(wish)}
+                imageSrc={customImages[wish.id] ?? null}
                 onWatch={onWatchWish}
                 onOpen={setOpened}
                 onEdit={setEditing}

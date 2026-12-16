@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { canUndoPurchase } from './purchaseUndo';
 import type { Wish } from './wishes';
 
-function wishWith(status: 'available' | 'reserved' | 'bought', boughtByUid: string | null): Wish {
+function wishWith(status: 'available' | 'reserved' | 'bought'): Wish {
   return {
     id: 'w1',
     title: 'Libro',
@@ -13,49 +13,24 @@ function wishWith(status: 'available' | 'reserved' | 'bought', boughtByUid: stri
       buyerUids: ['ana'],
       openForMoreCollaborators: false,
       maxCollaborators: null,
-      boughtByUid,
+      boughtByUid: 'ana',
     },
   } as unknown as Wish;
 }
 
 describe('undoing a purchase', () => {
-  it('lets the buyer who marked it bought undo it', () => {
-    expect(canUndoPurchase(wishWith('bought', 'ana'), 'ana', 'member')).toEqual({ ok: true });
-  });
-
-  it('lets an admin undo somebody else purchase', () => {
-    expect(canUndoPurchase(wishWith('bought', 'ana'), 'luis', 'admin')).toEqual({ ok: true });
-    expect(canUndoPurchase(wishWith('bought', 'ana'), 'luis', 'owner')).toEqual({ ok: true });
-  });
-
-  it('keeps another member out', () => {
-    expect(canUndoPurchase(wishWith('bought', 'ana'), 'luis', 'member')).toEqual({
-      ok: false,
-      code: 'not_your_purchase',
-    });
+  it('is offered to anybody who can see the gift, buyer or not (owner, 2026-12-17)', () => {
+    // The role is not consulted any more: closing and reopening is organisational.
+    expect(canUndoPurchase(wishWith('bought'))).toEqual({ ok: true });
   });
 
   it('only applies to a gift that is actually bought', () => {
-    expect(canUndoPurchase(wishWith('reserved', null), 'ana', 'member')).toEqual({
-      ok: false,
-      code: 'not_bought',
-    });
-    expect(canUndoPurchase(wishWith('available', null), 'ana', 'admin')).toEqual({
-      ok: false,
-      code: 'not_bought',
-    });
-  });
-
-  it('does not offer it to a member when a legacy purchase has no marker', () => {
-    expect(canUndoPurchase(wishWith('bought', null), 'ana', 'member')).toEqual({
-      ok: false,
-      code: 'not_your_purchase',
-    });
-    expect(canUndoPurchase(wishWith('bought', null), 'ana', 'admin')).toEqual({ ok: true });
+    expect(canUndoPurchase(wishWith('reserved'))).toEqual({ ok: false, code: 'not_bought' });
+    expect(canUndoPurchase(wishWith('available'))).toEqual({ ok: false, code: 'not_bought' });
   });
 
   it('refuses when the viewer cannot see the state at all', () => {
-    expect(canUndoPurchase({ id: 'w1', title: 'Libro', state: null } as unknown as Wish, 'ana', 'admin'))
+    expect(canUndoPurchase({ id: 'w1', title: 'Libro', state: null } as unknown as Wish))
       .toEqual({ ok: false, code: 'not_a_buyer_view' });
   });
 });

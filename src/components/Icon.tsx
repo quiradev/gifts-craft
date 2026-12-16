@@ -44,6 +44,32 @@ export const ICONS = [
   'groups',
   'handshake',
   'payments',
+  // The wish-symbol catalogue (`src/lib/symbols.ts` picks from these, and a name that is not here
+  // does not compile). Everyday objects, because a glyph is what stands in for a missing photo.
+  'card_giftcard',
+  'home',
+  'spa',
+  'flight',
+  'checkroom',
+  'menu_book',
+  'headphones',
+  'sports_esports',
+  'sports_soccer',
+  'pets',
+  'restaurant',
+  'local_cafe',
+  'devices',
+  'watch',
+  'fitness_center',
+  'directions_bike',
+  'cake',
+  'brush',
+  'palette',
+  'toys',
+  'music_note',
+  'shopping_bag',
+  'kitchen',
+  'beach_access',
 ] as const;
 
 export type IconName = (typeof ICONS)[number];

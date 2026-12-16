@@ -1,6 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { calculateFinancialBalances, financialScopeKey, ledgerDeltas, scaleRelationBudget, splitEvenly, splitEvenlyByUid } from './finance';
+import { calculateFinancialBalances, financialScopeKey, ledgerDeltas, rescaleShares, scaleRelationBudget, splitEvenly, splitEvenlyByUid } from './finance';
 import { DEFAULT_PRESETS } from './settings';
+
+describe('the real total spread over the planned rows', () => {
+  it('turns 3 × 10 € into 3 × 8 € when the ticket says 24 €', () => {
+    expect(rescaleShares(2400, [1000, 1000, 1000])).toEqual([800, 800, 800]);
+  });
+
+  it('keeps an uneven plan uneven', () => {
+    expect(rescaleShares(1500, [2000, 1000])).toEqual([1000, 500]);
+  });
+
+  it('gives away every cent of an awkward total, once', () => {
+    const shares = rescaleShares(1000, [1, 1, 1]);
+    expect(shares.reduce((sum, cents) => sum + cents, 0)).toBe(1000);
+    expect(shares.slice().sort()).toEqual([333, 333, 334]);
+  });
+
+  it('splits evenly when somebody never planned an amount', () => {
+    expect(rescaleShares(900, [null, 300])).toEqual([450, 450]);
+    expect(rescaleShares(900, [0, 0])).toEqual([450, 450]);
+  });
+
+  it('refuses to invent shares for values it cannot trust', () => {
+    expect(rescaleShares(1000, [])).toEqual([]);
+    expect(rescaleShares(-1, [500])).toEqual([]);
+    expect(rescaleShares(1.5, [500])).toEqual([]);
+  });
+
+  it('accepts a total of zero, which is a real answer', () => {
+    expect(rescaleShares(0, [1000, 1000])).toEqual([0, 0]);
+  });
+});
 
 describe('exact money helpers', () => {
   it('distributes every cent without creating money', () => {

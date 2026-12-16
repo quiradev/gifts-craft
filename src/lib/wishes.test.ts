@@ -6,9 +6,10 @@ import {
   isSurpriseWish,
   wishDocPath,
   canEditWish,
+  canChangeSharing,
   canJoin,
-  canRelease,
-  canReopenBought,
+  canLeaveGift,
+  canMarkBought,
   canReserve,
   committedCentsFor,
   effectiveStatus,
@@ -294,7 +295,7 @@ describe('permissions', () => {
     });
   });
 
-  it('lets only the reserver or an admin release a reservation', () => {
+  it('lets a buyer walk out with their own row, and only their own', () => {
     const reserved = wish({}, {
       status: 'reserved',
       reservedByUid: 'ana',
@@ -303,23 +304,53 @@ describe('permissions', () => {
         { uid: 'ana', alias: '#1', amountCents: 1000, paid: false },
         { uid: 'luis', alias: '#2', amountCents: 500, paid: false },
       ],
+      buyerUids: ['ana', 'luis'],
     });
-    // The rule says the same (`reservedByUid == uid() || isAdmin`): a co-buyer may change
-    // their own share, not empty the whole reservation.
-    expect(canRelease(reserved, 'ana', 'member').ok).toBe(true);
-    expect(canRelease(reserved, 'luis', 'member')).toEqual({ ok: false, code: 'not_a_buyer' });
-    expect(canRelease(reserved, 'luis', 'admin').ok).toBe(true);
-    expect(canRelease(wish({}, { status: 'bought' }), 'ana', 'owner').ok).toBe(false);
+    // Everybody in the gift may leave — the reserver and the people who joined — and an admin who
+    // is not in it has no row to take: the button empties nobody else's part (owner, 2026-12-17).
+    expect(canLeaveGift(reserved, 'ana')).toEqual({ ok: true });
+    expect(canLeaveGift(reserved, 'luis')).toEqual({ ok: true });
+    expect(canLeaveGift(reserved, 'admin')).toEqual({ ok: false, code: 'not_a_buyer' });
+    expect(canLeaveGift(wish({}, { status: 'bought' }), 'ana')).toEqual({ ok: false, code: 'not_reserved' });
+    // A legacy document (rows, no uid mirror) is answered from `reservedByUid`.
+    const legacy = wish({}, {
+      status: 'reserved',
+      reservedByUid: 'ana',
+      buyers: [{ uid: 'ana', alias: '#1', amountCents: null, paid: false }],
+    });
+    expect(canLeaveGift(legacy, 'ana')).toEqual({ ok: true });
   });
 
-  it('requires an admin and a bounded audit reason to reopen a bought gift', () => {
-    const bought = wish({}, { status: 'bought', boughtByUid: 'ana' });
-    expect(canReopenBought(bought, 'admin', 'confirmed as returned')).toEqual({ ok: true });
-    expect(canReopenBought(bought, 'member', 'mistake')).toEqual({ ok: false, code: 'admin_only' });
-    expect(canReopenBought(bought, 'owner', '   ')).toEqual({ ok: false, code: 'reason_required' });
-    expect(canReopenBought(bought, 'owner', 'x'.repeat(501))).toEqual({ ok: false, code: 'reason_too_long' });
-    expect(canReopenBought(wish({}, { status: 'reserved' }), 'admin', 'mistake'))
-      .toEqual({ ok: false, code: 'not_bought' });
+  it('flips "solo yo" and "con más gente" in both directions, and only for the reserver', () => {
+    const reserved = wish({}, {
+      status: 'reserved',
+      reservedByUid: 'ana',
+      openForMoreCollaborators: false,
+      buyers: [
+        { uid: 'ana', alias: '#1', amountCents: 1000, paid: false },
+        { uid: 'luis', alias: '#2', amountCents: 500, paid: false },
+      ],
+      buyerUids: ['ana', 'luis'],
+    });
+    expect(canChangeSharing(reserved, 'ana')).toEqual({ ok: true });
+    expect(canChangeSharing(reserved, 'luis')).toEqual({ ok: false, code: 'not_reserver' });
+    expect(canChangeSharing(wish({}, { status: 'bought' }), 'ana'))
+      .toEqual({ ok: false, code: 'not_reserved' });
+    // A legacy document has no uid mirror: its first row is read as the reserver.
+    const legacy = wish({}, {
+      status: 'reserved',
+      reservedByUid: null,
+      buyers: [{ uid: 'ana', alias: '#1', amountCents: null, paid: false }],
+    });
+    expect(canChangeSharing(legacy, 'ana')).toEqual({ ok: true });
+  });
+
+  it('lets anybody who can see the gift mark it bought, and only while it is reserved', () => {
+    expect(canMarkBought(wish({}, { status: 'reserved' }))).toEqual({ ok: true });
+    // The recipient never receives the buyer space: `state` is null for them.
+    expect(canMarkBought({ ...wish({}, { status: 'reserved' }), state: null }))
+      .toEqual({ ok: false, code: 'not_a_buyer_view' });
+    expect(canMarkBought(wish({}, { status: 'bought' }))).toEqual({ ok: false, code: 'not_reserved' });
   });
 
   it('counts only gifts that are actually taken', () => {
@@ -453,6 +484,13 @@ describe('where a wish picture comes from', () => {
 
   it('never paints the marker as a URL', () => {
     expect(wishImageSrc({ imageUrl: WISH_IMAGE_REF }, null)).toBeNull();
+  });
+
+  it('never paints a symbol as a URL either — an emoji is a glyph, not a picture', () => {
+    expect(wishImageSrc({ imageUrl: 'emoji:🎁' }, null)).toBeNull();
+    expect(wishImageSrc({ imageUrl: 'icon:home' }, null)).toBeNull();
+    // A symbol beats a photo that is no longer there: the square draws the glyph, not a broken img.
+    expect(wishImageSrc({ imageUrl: 'icon:home' }, 'data:image/jpeg;base64,abc')).toBeNull();
   });
 
   it('paints the fetched photo when the marker is set', () => {

@@ -14,6 +14,17 @@ import {
   updateWishPrice,
 } from '../data/wishes';
 import { deleteWishImage, saveWishImage } from '../data/wishImages';
+import { SymbolMark } from './WishThumb';
+import {
+  EMOJI_CHOICES,
+  ICON_CHOICES,
+  encodeWishSymbol,
+  isWishSymbolUrl,
+  parseWishSymbol,
+  sameSymbol,
+} from '../lib/symbols';
+import type { WishSymbol } from '../lib/symbols';
+import { SUGGESTED_CATEGORIES, categoryLabelKey } from '../lib/categories';
 import { fetchMetadata, storeSearchLinks } from '../lib/metadata';
 import { parsePriceToCents, priceEdit } from '../lib/money';
 import { ImageError, prepareImage } from '../lib/images';
@@ -109,13 +120,20 @@ export function WishSheet({
   // Kept as it is stored, marker included: an edit that does not touch the photo must write the
   // same value back, or saving the title alone would unlink a picture nobody asked to remove.
   const [imageUrl, setImageUrl] = useState<string | null>(wish?.imageUrl ?? null);
-  const [linkImage, setLinkImage] = useState<string | null>(
-    wish?.imageUrl && wish.imageUrl !== WISH_IMAGE_REF ? wish.imageUrl : null,
-  );
   const [photo, setPhoto] = useState<string | null>(null);
   /** A photo picked in this session and not saved yet. */
   const [picked, setPicked] = useState<string | null>(null);
-  /** The stored photo was removed in this session: the save deletes it. */
+  /**
+   * The glyph the person chose instead of a photo (an emoji or a Material icon), stored inside
+   * `imageUrl` as `emoji:…` / `icon:…` (`src/lib/symbols.ts`). It starts from whatever the wish
+   * already carries, so editing the title of an item that is identified by an emoji keeps it.
+   */
+  const [symbol, setSymbol] = useState<WishSymbol | null>(() => parseWishSymbol(wish?.imageUrl));
+  /** Which chooser is open under the buttons: the emoji grid, the icon grid, or none. */
+  const [picking, setPicking] = useState<'emoji' | 'icon' | null>(null);
+  /** "Quitar" was pressed: there is no picture at all any more, whatever was stored. */
+  const [cleared, setCleared] = useState(false);
+  /** The stored photo was removed in this session: the save deletes its document too. */
   const [dropped, setDropped] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const galleryInput = useRef<HTMLInputElement>(null);
@@ -189,9 +207,19 @@ export function WishSheet({
   /** Nobody has money on it yet, so deleting one breaks no split and the confirm may say so. */
   const deletionIsQuiet = !wish?.state || wish.state.status === 'available';
   const searchLinks = storeSearchLinks(title);
-  /** What the photo slot shows: the pick, the stored picture, or the link's `og:image`. */
-  const preview =
-    picked ?? (dropped ? linkImage : (photo ?? (imageUrl === WISH_IMAGE_REF ? null : imageUrl)));
+  /**
+   * What the picture slot shows: the photo just picked, the stored one, or the link's `og:image`
+   * that came with the item. A symbol is not an image — it is drawn as a glyph in the same square —
+   * and a removed picture shows the empty slot again instead of falling back silently.
+   */
+  const preview = picked
+    ? picked
+    : cleared
+      ? null
+      : (photo ??
+        (imageUrl === WISH_IMAGE_REF || isWishSymbolUrl(imageUrl) ? null : imageUrl));
+  /** The glyph to draw in that square, when the picture is a symbol and no photo won. */
+  const glyph = picked ? null : symbol;
   const recipientName =
     recipientUid === viewerUid
       ? t('wishForm.forMyself')
@@ -204,9 +232,11 @@ export function WishSheet({
     setCategory('');
     setPrice('');
     setImageUrl(null);
-    setLinkImage(null);
     setPhoto(null);
     setPicked(null);
+    setSymbol(null);
+    setPicking(null);
+    setCleared(false);
     setDropped(false);
     setStoreName(null);
     setNote(null);
@@ -252,11 +282,10 @@ export function WishSheet({
       return;
     }
     if (!title.trim()) setTitle(result.data.title);
-    // The link fills the picture only when nobody chose one: a photo from the phone is a decision,
-    // and reading a link afterwards must not throw it away.
-    if (!picked && !photo && !dropped) {
+    // The link fills the picture only when nobody chose one: a photo from the phone, an emoji and
+    // an icon are decisions, and reading a link afterwards must not throw them away.
+    if (!picked && !symbol && !cleared && !photo) {
       setImageUrl(result.data.imageUrl);
-      setLinkImage(result.data.imageUrl);
     }
     setStoreName(result.data.storeName);
     setUrl(result.data.url);
@@ -276,6 +305,10 @@ export function WishSheet({
       setPicked(dataUrl);
       setPhoto(dataUrl);
       setDropped(false);
+      setCleared(false);
+      // A photo beats a glyph: the square shows the picture the person went and found.
+      setSymbol(null);
+      setPicking(null);
       setImageUrl(null);
     } catch (error) {
       const tooLarge = error instanceof ImageError && error.code === 'too_large';
@@ -285,10 +318,31 @@ export function WishSheet({
     }
   };
 
-  const dropPhoto = () => {
+  /**
+   * "Quitar" says what it means: the item ends up with **no** picture — not with the one it had
+   * before, which was the old behaviour's surprise. `dropped` is what makes the save delete the
+   * stored `media/photo` document as well.
+   */
+  const dropPicture = () => {
     setPicked(null);
-    setDropped(photo !== null || imageUrl === WISH_IMAGE_REF);
+    setSymbol(null);
+    setPicking(null);
     setPhoto(null);
+    setCleared(true);
+    setDropped(imageUrl === WISH_IMAGE_REF || dropped);
+  };
+
+  /** One emoji or one icon, chosen from the grid: it replaces the picture from this moment on. */
+  const chooseSymbol = (next: WishSymbol) => {
+    setSymbol(next);
+    setPicked(null);
+    setPhoto(null);
+    // A stored photo the glyph replaces leaves with it, or the document would linger under
+    // `media/photo` with nothing pointing at it.
+    setDropped(imageUrl === WISH_IMAGE_REF || dropped);
+    setCleared(false);
+    setImageUrl(null);
+    setPicking(null);
   };
 
   const save = async () => {
@@ -297,10 +351,17 @@ export function WishSheet({
       return;
     }
     /**
-     * What `imageUrl` will hold after this save: the marker while a photo is in play, the link's
-     * image when the photo was removed, and the field as it was otherwise.
+     * What `imageUrl` will hold after this save, in the order the square shows them: the `media`
+     * marker while a photo is in play, the glyph when one was chosen (`emoji:…` / `icon:…`),
+     * nothing at all when "Quitar" was pressed, and the field as it was otherwise.
      */
-    const nextImageUrl = picked ? WISH_IMAGE_REF : dropped ? (linkImage ?? null) : imageUrl;
+    const nextImageUrl = picked
+      ? WISH_IMAGE_REF
+      : symbol
+        ? encodeWishSymbol(symbol)
+        : cleared
+          ? null
+          : imageUrl;
     setBusy(true);
     try {
       if (wish) {
@@ -569,9 +630,11 @@ export function WishSheet({
             <span className="mt-1 block text-xs font-normal text-muted">{t('wishForm.urlHint')}</span>
           </label>
 
-          {/* The picture: the link supplies one when it can, and the phone overrides it. Two
-              inputs, not one with a toggle — `capture` is what opens the camera directly on a
-              phone, and a file picker without it is the gallery.
+          {/* The picture: the link supplies one when it can, a photo from the phone overrides it,
+              and an emoji or an icon identifies the item when there is no picture at all — which
+              is most of the time, and is what the initials in the card's square were failing to
+              do. Two file inputs, not one with a toggle — `capture` is what opens the camera
+              directly on a phone, and a file picker without it is the gallery.
               Not on an idea: its `media/photo` would hang from a path with no rule for it, so a
               proposal carries the link's picture and nothing else. */}
           {restricted ? null : (
@@ -581,6 +644,8 @@ export function WishSheet({
               <span className="grid size-20 shrink-0 place-items-center overflow-hidden rounded-xl bg-primary-soft">
                 {preview ? (
                   <img src={preview} alt="" className="size-full object-cover" />
+                ) : glyph ? (
+                  <SymbolMark symbol={glyph} />
                 ) : (
                   <Icon name="image" size={26} className="text-muted" />
                 )}
@@ -605,11 +670,45 @@ export function WishSheet({
                     <Icon name="photo_camera" size={18} />
                     {t('wishForm.imageCamera')}
                   </button>
-                  {preview ? (
+                  {/* Hidden with a picture of any kind: an emoji is not *instead of* a photo,
+                      it is what fills the square when there is none. */}
+                  {!preview && !glyph ? (
+                    <>
+                      <button
+                        type="button"
+                        aria-expanded={picking === 'emoji'}
+                        disabled={preparing}
+                        onClick={() => setPicking((current) => (current === 'emoji' ? null : 'emoji'))}
+                        className={`touch-target inline-flex items-center gap-1.5 rounded-xl border px-3 text-sm font-semibold disabled:opacity-50 ${
+                          picking === 'emoji'
+                            ? 'border-secondary bg-secondary text-white'
+                            : 'border-border text-secondary hover:border-secondary'
+                        }`}
+                      >
+                        <Icon name="redeem" size={18} />
+                        {t('wishForm.imageEmoji')}
+                      </button>
+                      <button
+                        type="button"
+                        aria-expanded={picking === 'icon'}
+                        disabled={preparing}
+                        onClick={() => setPicking((current) => (current === 'icon' ? null : 'icon'))}
+                        className={`touch-target inline-flex items-center gap-1.5 rounded-xl border px-3 text-sm font-semibold disabled:opacity-50 ${
+                          picking === 'icon'
+                            ? 'border-secondary bg-secondary text-white'
+                            : 'border-border text-secondary hover:border-secondary'
+                        }`}
+                      >
+                        <Icon name="image" size={18} />
+                        {t('wishForm.imageIcon')}
+                      </button>
+                    </>
+                  ) : null}
+                  {preview || glyph ? (
                     <button
                       type="button"
                       disabled={preparing}
-                      onClick={dropPhoto}
+                      onClick={dropPicture}
                       className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-danger/40 px-3 text-sm font-semibold text-danger hover:border-danger disabled:opacity-50"
                     >
                       <Icon name="delete" size={18} />
@@ -618,8 +717,62 @@ export function WishSheet({
                   ) : null}
                 </div>
                 <p className="text-xs text-muted">
-                  {preparing ? t('wishForm.imagePreparing') : t('wishForm.imageHint')}
+                  {preparing
+                    ? t('wishForm.imagePreparing')
+                    : picking
+                      ? t(picking === 'emoji' ? 'wishForm.iconEmoji' : 'wishForm.iconIcon')
+                      : t('wishForm.imageHint')}
                 </p>
+                {picking ? (
+                  <div
+                    role="group"
+                    aria-label={t(picking === 'emoji' ? 'wishForm.iconEmoji' : 'wishForm.iconIcon')}
+                    className="grid grid-cols-6 gap-1.5 sm:grid-cols-8"
+                  >
+                    {picking === 'emoji'
+                      ? EMOJI_CHOICES.map((emoji) => {
+                          const choice: WishSymbol = { kind: 'emoji', value: emoji };
+                          return (
+                            <button
+                              key={emoji}
+                              type="button"
+                              aria-pressed={sameSymbol(symbol, choice)}
+                              aria-label={emoji}
+                              onClick={() => chooseSymbol(choice)}
+                              className={`grid size-11 place-items-center rounded-xl border text-xl ${
+                                sameSymbol(symbol, choice)
+                                  ? 'border-secondary bg-primary-soft'
+                                  : 'border-border hover:border-secondary'
+                              }`}
+                            >
+                              {emoji}
+                            </button>
+                          );
+                        })
+                      : ICON_CHOICES.map((name) => {
+                          const choice: WishSymbol = { kind: 'icon', value: name };
+                          return (
+                            <button
+                              key={name}
+                              type="button"
+                              aria-pressed={sameSymbol(symbol, choice)}
+                              aria-label={name.replace(/_/g, ' ')}
+                              onClick={() => chooseSymbol(choice)}
+                              className={`grid size-11 place-items-center rounded-xl border ${
+                                sameSymbol(symbol, choice)
+                                  ? 'border-secondary bg-primary-soft text-secondary'
+                                  : 'border-border text-muted hover:border-secondary hover:text-secondary'
+                              }`}
+                            >
+                              <Icon name={name} size={22} />
+                            </button>
+                          );
+                        })}
+                  </div>
+                ) : null}
+                {!preview && !glyph ? (
+                  <p className="text-xs text-muted">{t('wishForm.symbolHint')}</p>
+                ) : null}
               </div>
             </div>
             {/* `sr-only`, not `hidden`: a display:none input is skipped by some Android WebViews
@@ -661,10 +814,41 @@ export function WishSheet({
           </label>
 
           <div className="grid gap-3 sm:grid-cols-3">
-            <label className="block text-sm font-semibold sm:col-span-2">
-              {t('wishForm.category')}
-              <input value={category} onChange={(event) => setCategory(event.target.value)} className={`mt-1 ${inputClass}`} />
-            </label>
+            <div className="block text-sm font-semibold sm:col-span-2">
+              <label className="block">
+                {t('wishForm.category')}
+                <input value={category} onChange={(event) => setCategory(event.target.value)} className={`mt-1 ${inputClass}`} />
+              </label>
+              {/* The chips are a shortlist, not a closed list: the field above still takes any
+                  word, and tapping one writes its label — which is what the list filters by later
+                  (`src/lib/categories.ts` explains why the label and not a key is stored). */}
+              <div
+                role="group"
+                aria-label={t('wishForm.category')}
+                className="mt-2 flex flex-wrap gap-1.5"
+              >
+                {SUGGESTED_CATEGORIES.map((id) => {
+                  const label = t(categoryLabelKey(id));
+                  const active = category.trim() === label;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setCategory(active ? '' : label)}
+                      className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                        active
+                          ? 'bg-secondary text-white'
+                          : 'border border-border text-muted hover:border-secondary hover:text-secondary'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-1 text-xs font-normal text-muted">{t('wishForm.categoryHint')}</p>
+            </div>
             {money && !restricted && !editing ? (
               <label className="block text-sm font-semibold">
                 {t('wishForm.price')}

@@ -16,9 +16,10 @@ import { db } from '../firebase';
 import { isSurpriseWish, nextAlias, normalizePriority, wishDocPath } from '../lib/wishes';
 import { wishImagePath } from './wishImages';
 import type { Buyer, Wish, WishPrivate, WishPublic } from '../lib/wishes';
-import { ledgerDeltas } from '../lib/finance';
+import { ledgerDeltas, rescaleShares } from '../lib/finance';
 import type { LedgerBuyer } from '../lib/finance';
 import { AppError } from './groups';
+import { hiddenDelta, hiddenRef } from './hiddenWishes';
 
 /**
  * Wish access layer.
@@ -324,6 +325,15 @@ export async function createWish(groupId: string, draft: WishDraft): Promise<str
     updatedAt: serverTimestamp(),
   });
 
+  // What the recipient *cannot* see, counted where they can read it. A surprise and an idea are
+  // both denied to the person they are for — that is the whole point — so the only thing that
+  // crosses that wall is a number: their own member document says how many are hidden, and their
+  // list draws one card with it (owner, 2026-12-17). It rides this same batch, so a half-written
+  // surprise cannot leave the count lying.
+  if (surprise || idea) {
+    batch.set(hiddenRef(groupId, draft.recipientUid), hiddenDelta(1), { merge: true });
+  }
+
   // An idea has no buyer space: it is a proposal nobody can reserve. Publishing it to the group
   // (`moveWishVisibility`) is what gives it a state document, with a price and buyers like any
   // other present.
@@ -508,49 +518,80 @@ export async function setBuyerPaid(input: {
   });
 }
 
-export async function confirmBought(input: { groupId: string; wish: WishRef; uid: string }): Promise<void> {
+/**
+ * Marks the gift as bought — and says what it really cost.
+ *
+ * `priceCents` is the total on the ticket, which is rarely the total that was planned: three people
+ * reserved ten euros each for a present expected at thirty and it came to twenty-four. Writing the
+ * real total alone would leave the rows at their old plan, so the quota would stay eaten by money
+ * nobody spent; `rescaleShares` spreads the real total over the same people, in proportion to what
+ * each had planned, and the quota that comes back is what `committedCentsFor` sees afterwards.
+ *
+ * Who may do it: **any member of the group** (owner, 2026-12-17) — it is organisational, not a
+ * privilege — which in practice means whoever can read the buyer space, i.e. everybody but the
+ * recipient. The rows stay the same people: a purchase never adds or removes a buyer.
+ */
+export async function confirmBought(input: {
+  groupId: string;
+  wish: WishRef;
+  uid: string;
+  /** The total on the ticket, or `null` to leave the price as the wish has it. */
+  priceCents?: number | null;
+}): Promise<void> {
+  requireValidCents(input.priceCents ?? null);
   const firestore = requireDb();
   await runTransaction(firestore, async (tx) => {
     const ref = stateRef(firestore, input.groupId, input.wish);
     const snapshot = await tx.get(ref);
     if (!snapshot.exists()) throw new AppError('unavailable');
     const state = snapshot.data() as WishPrivate;
-    if (state.status === 'bought' && state.boughtByUid === input.uid) return;
+    if (state.status === 'bought') return;
     if (state.status !== 'reserved') throw new AppError('collision');
-    if (!state.buyers.some((buyer) => buyer.uid === input.uid)) throw new AppError('unavailable');
+    const total = input.priceCents ?? state.priceCents;
+    // A purchase never invents a price: without a total the rows keep whatever plan they had.
+    const known = Number.isSafeInteger(total) && (total ?? -1) >= 0;
+    const shares = known ? rescaleShares(total!, state.buyers.map((buyer) => buyer.amountCents)) : [];
+    const buyers = known
+      ? state.buyers.map((buyer, index) => ({ ...buyer, amountCents: shares[index] ?? buyer.amountCents }))
+      : state.buyers;
     const revision = nextFinancialRevision(state);
     recordFinancialTransition({
       tx, firestore, groupId: input.groupId, wish: input.wish, actorUid: input.uid,
-      revision, from: state, toStatus: 'bought', toBuyers: state.buyers,
+      revision, from: state, toStatus: 'bought', toBuyers: buyers,
     });
-    // The buyers of a gift do not change when it is marked bought: the rules pin the array
-    // so that confirming cannot empty somebody else's row on the way. The uid mirror is
-    // rewritten anyway, which is also what upgrades a document written before it existed.
+    // The buyers of a gift do not change when it is marked bought: the rules pin who is in it so
+    // that confirming cannot empty somebody else's row on the way. What may change is what each
+    // row owes, and the wish's price, because that is the number the ticket just settled.
     tx.update(ref, {
       status: 'bought',
       boughtAt: serverTimestamp(),
       boughtByUid: input.uid,
       openForMoreCollaborators: false,
-      buyerUids: state.buyers.map((buyer) => buyer.uid),
+      priceCents: total,
+      buyers,
+      buyerUids: buyers.map((buyer) => buyer.uid),
       revision,
       updatedAt: serverTimestamp(),
     });
   });
 }
 
+
 /**
  * Undoes a purchase: `bought` back to `reserved`, with the same buyers and the same amounts.
  * The state document keeps every field the reservation had; only the purchase stamp goes away,
  * so the item shows up again as reserved and can be marked bought once more.
+ *
+ * **Any member** may do it (owner, 2026-12-17), the same way any member may mark it: a gift is
+ * organisational, and a group does not wait for one person to be online to fix its own board. The
+ * ledger records who undid it, which is what a written reason used to be for; restricting this to
+ * owner and admins is the `strict` variant, declared as **T85** in `docs/TASKS.md`.
  */
 export async function reopenPurchase(input: {
   groupId: string;
   wish: WishRef;
   actorUid: string;
-  isAdmin: boolean;
-  reason?: string | null;
 }): Promise<void> {
-  if (input.isAdmin && !input.reason?.trim()) throw new AppError('collision', 'reason required');
   const firestore = requireDb();
   await runTransaction(firestore, async (tx) => {
     const ref = stateRef(firestore, input.groupId, input.wish);
@@ -558,13 +599,10 @@ export async function reopenPurchase(input: {
     if (!snapshot.exists()) throw new AppError('unavailable');
     const state = snapshot.data() as WishPrivate;
     if (state.status !== 'bought') throw new AppError('collision');
-    if (!input.isAdmin && state.boughtByUid !== input.actorUid) throw new AppError('unavailable');
-    if (input.isAdmin && state.boughtByUid !== input.actorUid && !input.reason?.trim()) throw new AppError('collision');
     const revision = nextFinancialRevision(state);
     recordFinancialTransition({
       tx, firestore, groupId: input.groupId, wish: input.wish, actorUid: input.actorUid,
       revision, from: state, toStatus: 'reserved', toBuyers: state.buyers,
-      reason: input.reason?.trim() || null,
     });
     tx.update(ref, {
       status: 'reserved',
@@ -577,30 +615,106 @@ export async function reopenPurchase(input: {
   });
 }
 
-export async function releaseWish(input: { groupId: string; wish: WishRef; actorUid: string; isAdmin: boolean }): Promise<void> {
+/**
+ * Walking out of a gift: **your row and only yours**.
+ *
+ * This used to be `releaseWish`, and what it "released" was the whole reservation: every buyer's
+ * row, every amount, including the people who had just joined to pool the present. Somebody
+ * stepping out for a minute to look at the thing got everybody removed (owner, 2026-12-17).
+ *
+ * The two shapes of the same action, and the difference is who is left:
+ *   - rows remain  → the gift stays `reserved` for the others, and the reservation's authorship
+ *     passes to the first one left if it was the leaver's;
+ *   - nobody left  → the gift goes back to the list and everything about it is cleared, which is
+ *     the old behaviour and the correct one *when you are the last*.
+ *
+ * It is reversible the same way it was done: the gift is still there, and `joinWish` puts you back
+ * in it while it is open.
+ */
+export async function leaveWish(input: {
+  groupId: string;
+  wish: WishRef;
+  actorUid: string;
+}): Promise<void> {
   const firestore = requireDb();
   await runTransaction(firestore, async (tx) => {
     const ref = stateRef(firestore, input.groupId, input.wish);
     const snapshot = await tx.get(ref);
     if (!snapshot.exists()) throw new AppError('unavailable');
     const state = snapshot.data() as WishPrivate;
-    if (state.status === 'available') return;
     if (state.status !== 'reserved') throw new AppError('collision');
-    if (!input.isAdmin && state.reservedByUid !== input.actorUid) throw new AppError('unavailable');
+    const remaining = state.buyers.filter((buyer) => buyer.uid !== input.actorUid);
+    if (remaining.length === state.buyers.length) throw new AppError('unavailable');
+    const revision = nextFinancialRevision(state);
+
+    if (remaining.length === 0) {
+      recordFinancialTransition({
+        tx, firestore, groupId: input.groupId, wish: input.wish, actorUid: input.actorUid,
+        revision, from: state, toStatus: 'available', toBuyers: [],
+      });
+      tx.update(ref, {
+        status: 'available',
+        reservedByUid: null,
+        buyers: [],
+        buyerUids: [],
+        openForMoreCollaborators: false,
+        maxCollaborators: null,
+        boughtAt: null,
+        boughtByUid: null,
+        revision,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    // The reservation belongs to whoever opened it; when that one walks out it is handed to the
+    // first row still standing, so a reservation never has an author who is not in it.
+    const reservedByUid = state.reservedByUid === input.actorUid
+      ? remaining[0]!.uid
+      : state.reservedByUid;
+    recordFinancialTransition({
+      tx, firestore, groupId: input.groupId, wish: input.wish, actorUid: input.actorUid,
+      revision, from: state, toStatus: 'reserved', toBuyers: remaining,
+    });
+    tx.update(ref, {
+      buyers: remaining,
+      buyerUids: remaining.map((buyer) => buyer.uid),
+      reservedByUid,
+      revision,
+      updatedAt: serverTimestamp(),
+    });
+  });
+}
+
+/**
+ * Opens or closes a reservation that is already made — "solo yo" ↔ "con más gente", in both
+ * directions. Closing it stops new people joining; it never removes the ones already in, which is
+ * why this is not the same button as leaving. Only whoever made the reservation flips it.
+ */
+export async function setSharing(input: {
+  groupId: string;
+  wish: WishRef;
+  actorUid: string;
+  open: boolean;
+}): Promise<void> {
+  const firestore = requireDb();
+  await runTransaction(firestore, async (tx) => {
+    const ref = stateRef(firestore, input.groupId, input.wish);
+    const snapshot = await tx.get(ref);
+    if (!snapshot.exists()) throw new AppError('unavailable');
+    const state = snapshot.data() as WishPrivate;
+    if (state.status !== 'reserved') throw new AppError('collision');
+    const mine = state.reservedByUid === input.actorUid
+      || ((state.buyerUids ?? []).length === 0 && state.buyers[0]?.uid === input.actorUid);
+    if (!mine) throw new AppError('unavailable');
+    if (state.openForMoreCollaborators === input.open) return;
     const revision = nextFinancialRevision(state);
     recordFinancialTransition({
       tx, firestore, groupId: input.groupId, wish: input.wish, actorUid: input.actorUid,
-      revision, from: state, toStatus: 'available', toBuyers: [],
+      revision, from: state, toStatus: state.status, toBuyers: state.buyers,
     });
     tx.update(ref, {
-      status: 'available',
-      reservedByUid: null,
-      buyers: [],
-      buyerUids: [],
-      openForMoreCollaborators: false,
-      maxCollaborators: null,
-      boughtAt: null,
-      boughtByUid: null,
+      openForMoreCollaborators: input.open,
       revision,
       updatedAt: serverTimestamp(),
     });
@@ -636,15 +750,26 @@ export async function updateWishPrice(input: {
 
 export async function deleteWish(groupId: string, wish: WishRef): Promise<void> {
   const firestore = requireDb();
-  // One batch, so a failure cannot leave half a wish behind: the old code ignored a failed
-  // delete of the buyer space and went on to remove the face, orphaning the former. The photo
-  // goes in the same batch: Firestore does not cascade a subcollection, so leaving it out would
-  // keep a few hundred kilobytes nobody can reach.
-  const batch = writeBatch(firestore);
-  batch.delete(stateRef(firestore, groupId, wish));
-  batch.delete(doc(firestore, wishImagePath(groupId, wish)));
-  batch.delete(faceRef(firestore, groupId, wish));
-  await batch.commit();
+  const hidden = wish.type === 'idea' || isSurpriseWish(wish);
+  // One transaction, so a failure cannot leave half a wish behind: the old code ignored a failed
+  // delete of the buyer space and went on to remove the face, orphaning the former. The photo goes
+  // with it — Firestore does not cascade a subcollection, so leaving it out would keep a few
+  // hundred kilobytes nobody can reach — and so does the hidden counter, which the item was part
+  // of. It is a transaction and not a blind decrement because a surprise written before the
+  // counter existed has no document to decrement, and that must not break deleting it.
+  await runTransaction(firestore, async (tx) => {
+    if (hidden) {
+      const counter = hiddenRef(groupId, wish.recipientUid);
+      const snapshot = await tx.get(counter);
+      const count = snapshot.data()?.count;
+      if (typeof count === 'number' && Number.isSafeInteger(count) && count >= 1) {
+        tx.set(counter, hiddenDelta(-1), { merge: true });
+      }
+    }
+    tx.delete(stateRef(firestore, groupId, wish));
+    tx.delete(doc(firestore, wishImagePath(groupId, wish)));
+    tx.delete(faceRef(firestore, groupId, wish));
+  });
 }
 
 /** How an item's audience changes: it moves between the two routes under the recipient. */
