@@ -154,9 +154,10 @@ merging them back was a manual job).
 | T74 | Ideas secretas con la visibilidad que elija su autor: `type`, `viewerUids` y cambio de visibilidad sin perder autor | `default` | T61 | `t_d1c3e1f3` | done · reglas desplegadas · verify:rules 169/169 · commits c630620, 8f99467, bfc597c · 179 tests |
 | T75 | El precio se ve según la modalidad, y un secreto solo se comparte con quien también regala a esa persona | `default` | T70, T74 | `t_5bd975a5` | done · `src/lib/audience.ts` + 15 pruebas · 261 tests · tsc 0 |
 | T76 | La barra y los gastos, según lo que el grupo permite: mano tendida en vez del icono de compartir, interruptor de Partner Exchange, «Ver mi lista» con etiqueta, gastos personales y barra que desaparece cuando solo queda una sección | `default` | T73, T75 | — | done · 269 tests · tsc y build verdes · medido a 390×844 y 1280×800 |
+| T77 | La lista negra en el tablero: un botón cambia entre los deseos y lo que cada persona ha pedido que no le regalen | `default` | T76 | — | done · primera versión · medido a 390×844 y 1280×800 |
 
 `—` in the Kanban column means the task was delivered in the foreground by the orchestrator,
-so there was never a card to claim: T10, T11, T14, T18, T19, T48 and T76 are execution records in
+so there was never a card to claim: T10, T11, T14, T18, T19, T48, T76 and T77 are execution records in
 this log rather than on the board. Everything else has a card, and the card is the execution record.
 
 ### T76 — La barra y los gastos, según lo que el grupo permite (done)
@@ -213,6 +214,35 @@ manda T52), la de dos secciones de un miembro, y la pestaña de gastos con su re
 **Lo que no está probado:** el paseo con datos reales y dos cuentas — el agente no tiene sesión —, así
 que el interruptor de Partner Exchange sobre un grupo vivo y el aspecto de la tarjeta de salida en
 ajustes siguen siendo cosa del dispositivo del dueño. No hay despliegue de reglas que hacer.
+
+### T77 — La lista negra, en el tablero (done)
+
+La lista negra («no quiero que me regaléis esto») vivía en la ficha de cada miembro: para comparar lo
+que quiere cada uno con lo que **no** quiere había que entrar ficha por ficha. En el tablero hay ahora
+un botón que cambia la vista, porque en un móvil las dos listas a la vez convierten cada persona en un
+muro:
+
+| Vista | Qué enseña |
+|---|---|
+| **Sus deseos** | lo de siempre: mi lista y las de los demás, con sus tarjetas |
+| **No regalar** | una tarjeta por persona con sus términos como chips, `Editar la mía` en la propia y «no ha pedido que le eviten nada» donde no hay nada |
+
+Detalles que son decisión, no adorno: el dato **ya era del grupo** (`Member.avoid`, un campo de la
+ficha de miembro que lee todo el grupo y escribe solo su dueño), así que esto no toca reglas ni datos
+— es una vista que faltaba. Se reutiliza el vocabulario de la ficha (`members.you`, el mismo
+`member.avoid`), el botón lleva `aria-pressed` (no es un enlace, es un cambio de vista) y desde `sm`
+las tarjetas van a dos columnas para no dejar una lista de chips a lo ancho de la pantalla. La
+componente es presentacional (`src/components/AvoidBoard.tsx`, sin Firestore) para poder montarla en
+un banco y juzgarla a 390 px, que es donde se decide si esto cabe o estorba.
+
+**Es una primera versión, a propósito.** Si en el teléfono del dueño resulta que pasar de una vista a
+otra es peor que verlo todo junto, el cambio es meter unos chips bajo cada nombre en la vista de
+deseos y borrar el botón: por eso la regla de negocio no se movió a ningún sitio nuevo.
+
+**Verificado:** `tsc` limpio, **269 pruebas** (sin casos nuevos: la vista no tiene reglas propias — los
+datos y sus permisos ya estaban probados), `build` verde, y las dos vistas miradas en Chromium a
+**390×844** y **1280×800** con el banco de pruebas borrado al terminar (cambio de vista incluido,
+pulsando el botón, no solo montado).
 
 ### T18 — Deleting a group (done)
 Owner-only, in the rules tab, behind a two-step confirmation. It is a **cascade**: subcollections
@@ -1108,3 +1138,4 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-14 | **La barra del móvil se queda en iconos.** El dueño la vio bien de forma pero ancha y con demasiado aire: «en la versión de móvil yo creo que solo iconos, para que no quede tan ancho», y preguntó si el texto debe salir al pulsar o quedarse solo para accesibilidad. Se elige lo segundo: la etiqueta de cada pestaña pasa a `sr-only` (sigue en el árbol de accesibilidad, así que el botón conserva su nombre; `hidden` lo habría sacado también para el lector de pantalla en móvil) y vuelve a verse desde `sm`, donde la fila mantiene icono + texto como manda el token `tab-active`. El óvalo del activo deja de ocupar la pestaña entera y se pega al glifo (`size-11`, 44 px), que era justo lo que se veía como losa. La barra baja de **73,5 a 51 px** (medido en Chromium a 390×844 con `deviceScaleFactor` 2: `nav.height` 51, borde inferior en 844 = `innerHeight`, glifo activo 44 px frente a una pestaña de 95), el color sigue siendo el naranja de marca sobre `primary-soft`, y el estado se apoya en color **y** forma para no depender del color solo. Verificado en el árbol de accesibilidad (`Accessibility.getFullAXTree`): los cuatro botones siguen llamándose Wishes, Draw, Expenses y Members, y el `nav` «Group sections». En escritorio, medida de control: 46 px, `sticky`, pill activa `rgb(27, 42, 47)` con texto visible. `tsc` exit 0, **261 pruebas**, `build` verde. |
 | 2026-12-14 | **Margen bajo los iconos de la barra, medido sobre la captura del dueño.** Con la barra en solo iconos llegó la foto de su móvil (Android, WebAPK de Chrome: 1060×2376 = 390×873 CSS, factor 2,72) y el detalle que él describió —«un poco más de margen abajo opaco, porque se ve algo justo»—: muestreando el JPEG, el óvalo activo acababa en la fila 2306 y el blanco de la barra en la 2308, o sea **el icono tocaba el canto**; el `env(safe-area-inset-bottom)` de ese dispositivo vale **0** (la barra de gestos de Android queda fuera del web view, pintada con el `theme-color`), así que el `pb-[env(safe-area-inset-bottom)]` no aportaba nada y la barra quedaba en 51 px con 0 px por debajo. Ahora es `pb-[calc(env(safe-area-inset-bottom)_+_0.5rem)]`: 8 px medidos bajo el óvalo (7 px encima, 6 de padding más el borde) y **59 px** de barra, con el borde inferior en `innerHeight` y la regla presente en el CSS construido (`padding-bottom:calc(env(safe-area-inset-bottom) + .5rem)`). Sobre un iPhone el inset de 34 px se sigue sumando en vez de sustituirse. `tsc` exit 0, **261 pruebas**, `build` verde. |
 | 2026-12-16 | **T76: la barra y los gastos, atados a lo que la modalidad del grupo permite.** Cinco cosas del dueño, todas del mismo tipo: la interfaz ofrecía lo que el modo no usa y los gastos no contestaban a la pregunta. **Icono:** la pestaña de asociaciones deja el glifo de compartir (`share`, que es el de invitar) por una **mano tendida** — el `partner_exchange` que pidió el dueño no existe en la fuente que usamos: medido con la `woff2` de `@fontsource/material-icons` en Chromium, se pinta como palabra (384 px frente a 24 de un glifo), es de Material Symbols. **Interruptor:** `settings.enableAssociations`, encendido en `custom` y apagado en el resto, y `normalizeSettings` lo fuerza a `false` fuera de `directed` (sin aristas no hay subgrupo al que apuntar); apagarlo quita la pestaña y un enlace viejo cae en deseos. Sin reglas que desplegar: `settingsValid()` deja pasar claves desconocidas a propósito. **Mi lista:** el glifo de persona suelto junto al título pasa a botón con etiqueta «Ver mi lista» al lado de «Añadir un deseo» (`member.openMine` muere). **Gastos:** `summarizeMyExpenses()` (puro, 4 casos) da comprado, comprometido, presupuesto y restante, más lo que lleva el resto y mis regalos; **lo gastado en mí no aparece** (ni siendo admin) y **lo de los demás solo cuando la modalidad comparte precios**; una parte ilegible no suma cero (se avisa de que el total es parcial) y el desglose por regla queda plegado en un `<details>`. **Miembros y barra:** el roster es una herramienta — se ve donde el miembro elige a quién regala o lee los subgrupos, y en un sorteo uno-a-uno se queda para los admins —, así que «Salir del grupo» se muda a `LeaveGroupCard.tsx` y se pinta también en ajustes, y si solo queda **una sección** la barra no se dibuja. `visibleTabs`/`resolveTab` reciben el `viewer` con `isAdmin` por defecto `false`. Medido: `tsc` limpio, **269 pruebas**, `build` verde y las dos superficies vistas en Chromium a 390×844 y 1280×800 con un banco borrado al terminar; el paseo con dos cuentas sigue sin hacer. |
+| 2026-12-16 | **T77: la lista negra, en el tablero.** El dueño: «en la parte de deseos se pudiera ver lo que no quieren que se les regale… ahora mismo solo puedo ver eso si me meto en la lista de alguien», y pidió un botón que cambie la vista, con la idea de iterar según cómo se vea. El dato ya era del grupo (`Member.avoid`: lo lee cualquiera, lo escribe su dueño), así que no hay reglas ni escrituras nuevas: falta era la vista. El tablero de deseos gana un conmutador **«Sus deseos / No regalar»** (dos botones con `aria-pressed`, a ancho completo en el móvil y del tamaño del texto desde `sm`), y `AvoidBoard` (`src/components/AvoidBoard.tsx`, presentacional) pinta una tarjeta por persona con sus términos como chips, «Editar la mía» en la propia y un hueco dicho en voz alta donde no hay nada. Medido: `tsc` limpio, **269 pruebas**, `build` verde y las dos vistas en Chromium a **390×844** y **1280×800** con el banco borrado al terminar (el cambio de vista pulsado, no solo montado), y de paso dos retoques que la captura de escritorio pidió: el conmutador deja de estirarse a lo ancho y las tarjetas pasan a dos columnas desde `sm`. Es una primera versión a propósito: si en el teléfono estorba, se cambia por chips bajo cada nombre y se borra el botón. |

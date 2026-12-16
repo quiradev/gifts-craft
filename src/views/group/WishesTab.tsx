@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useI18n } from '../../i18n';
 import { Icon } from '../../components/Icon';
+import { AvoidBoard } from '../../components/AvoidBoard';
 import { WishCard } from '../../components/WishCard';
 import { WishSheet } from '../../components/WishSheet';
 import { WishDetailSheet } from '../../components/WishDetailSheet';
@@ -46,6 +47,13 @@ export function WishesTab({
   const [adding, setAdding] = useState(false);
   const [opened, setOpened] = useState<Wish | null>(null);
   const [editing, setEditing] = useState<Wish | null>(null);
+  /**
+   * Dos vistas del mismo tablero: los deseos y lo que cada persona pide que **no** le regalen. En
+   * un móvil no caben las dos a la vez sin convertir cada sección en un muro, así que se cambia con
+   * un botón. Es la primera versión: si al verla en el teléfono estorba, se cambia por unos chips
+   * bajo cada nombre.
+   */
+  const [board, setBoard] = useState<'wishes' | 'avoid'>('wishes');
 
   // Keep the opened wish in sync with the live snapshot (someone else may reserve it).
   const live = opened ? (wishes.find((wish) => wish.id === opened.id) ?? opened) : null;
@@ -90,54 +98,41 @@ export function WishesTab({
         </div>
       </div>
 
-      <section className="space-y-3">
-        <h3 className="text-sm font-semibold uppercase tracking-wide text-muted">{t('wishes.mine')}</h3>
-        {mine.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-border bg-surface p-4 text-sm text-muted">
-            {t('wishes.emptyMine')}
-          </p>
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {mine.map((wish) => (
-              <WishCard
-                key={wish.id}
-                wish={wish}
-                settings={settings}
-                viewerUid={viewerUid}
-                namesByUid={namesByUid}
-                canEdit={canEdit(wish)}
-                imageSrc={wishImageSrc(wish, customImages[wish.id])}
-                onWatch={onWatchWish}
-                onOpen={setOpened}
-                onEdit={setEditing}
-              />
-            ))}
-          </div>
-        )}
-      </section>
+      {/* Dos vistas del mismo tablero, un botón para cambiar. En el móvil ocupa el ancho entero
+          (dos mitades grandes para el pulgar); desde `sm` son dos píldoras del tamaño de su texto. */}
+      <div
+        role="group"
+        aria-label={t('wishes.board.label')}
+        className="flex gap-1 rounded-xl border border-border bg-surface p-1 sm:w-fit"
+      >
+        {(['wishes', 'avoid'] as const).map((id) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={board === id}
+            onClick={() => setBoard(id)}
+            className={`touch-target flex-1 rounded-lg px-3 py-1.5 text-sm font-semibold sm:flex-none ${
+              board === id ? 'bg-secondary text-neutral' : 'text-muted hover:text-secondary'
+            }`}
+          >
+            {t(id === 'wishes' ? 'wishes.board.wishes' : 'wishes.board.avoid')}
+          </button>
+        ))}
+      </div>
 
-      {others.map((member) => {
-        const list = wishes.filter((wish) => wish.recipientUid === member.uid);
-        return (
-          <section key={member.uid} className="space-y-3">
-            {/* The heading is the way into that person's page: list, blacklist, filters. */}
-            <a
-              href={`#/g/${groupId}/m/${member.uid}`}
-              aria-label={t('member.openTheirs', { name: member.displayName })}
-              className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-muted hover:text-secondary"
-            >
-              {member.photoURL ? (
-                <img src={member.photoURL} alt="" width={24} height={24} className="size-6 rounded-full" />
-              ) : null}
-              {t('wishes.forName', { name: member.displayName })}
-            </a>
-            {list.length === 0 ? (
+      {board === 'avoid' ? (
+        <AvoidBoard groupId={groupId} members={members} viewerUid={viewerUid} />
+      ) : (
+        <>
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-muted">{t('wishes.mine')}</h3>
+            {mine.length === 0 ? (
               <p className="rounded-2xl border border-dashed border-border bg-surface p-4 text-sm text-muted">
-                {t('wishes.emptyOthers', { name: member.displayName })}
+                {t('wishes.emptyMine')}
               </p>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {list.map((wish) => (
+                {mine.map((wish) => (
                   <WishCard
                     key={wish.id}
                     wish={wish}
@@ -145,6 +140,7 @@ export function WishesTab({
                     viewerUid={viewerUid}
                     namesByUid={namesByUid}
                     canEdit={canEdit(wish)}
+                    imageSrc={wishImageSrc(wish, customImages[wish.id])}
                     onWatch={onWatchWish}
                     onOpen={setOpened}
                     onEdit={setEditing}
@@ -153,8 +149,48 @@ export function WishesTab({
               </div>
             )}
           </section>
-        );
-      })}
+
+          {others.map((member) => {
+            const list = wishes.filter((wish) => wish.recipientUid === member.uid);
+            return (
+              <section key={member.uid} className="space-y-3">
+                {/* The heading is the way into that person's page: list, blacklist, filters. */}
+                <a
+                  href={`#/g/${groupId}/m/${member.uid}`}
+                  aria-label={t('member.openTheirs', { name: member.displayName })}
+                  className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-muted hover:text-secondary"
+                >
+                  {member.photoURL ? (
+                    <img src={member.photoURL} alt="" width={24} height={24} className="size-6 rounded-full" />
+                  ) : null}
+                  {t('wishes.forName', { name: member.displayName })}
+                </a>
+                {list.length === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-border bg-surface p-4 text-sm text-muted">
+                    {t('wishes.emptyOthers', { name: member.displayName })}
+                  </p>
+                ) : (
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {list.map((wish) => (
+                      <WishCard
+                        key={wish.id}
+                        wish={wish}
+                        settings={settings}
+                        viewerUid={viewerUid}
+                        namesByUid={namesByUid}
+                        canEdit={canEdit(wish)}
+                        onWatch={onWatchWish}
+                        onOpen={setOpened}
+                        onEdit={setEditing}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </>
+      )}
 
       <WishSheet
         open={adding}

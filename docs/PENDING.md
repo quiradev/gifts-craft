@@ -201,6 +201,10 @@ Qué mirar en el móvil, en dos minutos:
 5. **Miembros**: en un amigo invisible solo lo ven el creador y los admins; **«Salir del grupo» está
    también en Ajustes**, para que nadie se quede sin poder irse. Y si los ajustes dejan una sola
    sección visible, la barra de abajo no se pinta.
+6. **Tablero de deseos**: arriba hay un botón que cambia entre **«Sus deseos»** y **«No regalar»** —
+   lo que cada persona ha pedido que no le regalen, sin tener que entrar en su ficha. Es una primera
+   versión: si prefieres verlo junto a los deseos (unos chips bajo cada nombre, sin botón), dilo y se
+   cambia.
 
 **Lo que el agente no ha podido probar:** el paseo con dos cuentas reales. `tsc`, **269 pruebas** y
 `build` están en verde y las pantallas se han mirado en Chromium a 390×844 y 1280×800, pero un grupo
