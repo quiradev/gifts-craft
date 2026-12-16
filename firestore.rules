@@ -9,7 +9,15 @@ rules_version = '2';
 //   3. Aggregates (budgets, gift limits) cannot be checked here; they are enforced in
 //      client transactions and documented as non-guaranteed.
 //
-// NOT YET VERIFIED IN THE EMULATOR. T03 owns the negative-case suite.
+// The suite that keeps this honest is `scripts/verify-rules.mjs` (235 cases, run against the
+// emulator with RULES_EMULATOR=1), plus `src/client-against-rules.test.ts`, which runs the real
+// client against these rules — a hand-made write cannot see a mismatch between what the app sends
+// and what a rule accepts.
+//
+// Publish it with `firebase deploy --only firestore:rules`, or let the CI job do it: that job needs
+// `roles/firebaserules.admin` on the service account, and it fails (rather than warns) when a push
+// that changes this file cannot publish it — a bundle whose paths are not in the live ruleset
+// answers `permission-denied` on somebody's phone.
 
 service cloud.firestore {
   match /databases/{database}/documents {
