@@ -135,7 +135,12 @@ jobs:
   firestore:
     runs-on: ubuntu-latest
     steps:
+      # Full history: the guard below asks `git diff` whether this push touched `firestore.rules`,
+      # and a shallow clone (the default, depth 1) cannot answer that — it failed silently open on
+      # 2026-12-16 and let a rules-changing push pass with only a warning.
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Check for the deploy credential
         id: sa
@@ -161,30 +166,48 @@ jobs:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/service-account.json
         run: |
           set +e
+          # Which identity is in the secret. The email is not a secret and it is the first question
+          # when a deploy is refused: "the role is granted" is only true of an account.
+          who=$(python3 -c "import json,os;print(json.load(open(os.environ['GOOGLE_APPLICATION_CREDENTIALS'])).get('client_email','?'))" 2>/dev/null || echo '?')
           out=$(npx -y firebase-tools@15 deploy --only firestore:rules --project giftscraft-c7c9e 2>&1)
           status=$?
           echo "$out"
-          if [ $status -eq 0 ]; then exit 0; fi
-          # A missing IAM role is an operator's click, not a broken ruleset, so the job stays green
-          # when this push did NOT touch the rules — a warning is enough and every push being red
-          # would be noise. But when the rules DID change in this push, "not deployed" is not a
-          # warning: the bundle that just went live writes to paths the live ruleset does not know,
-          # and every one of those writes answers `permission-denied` on somebody's phone. That is
-          # exactly what happened on 2026-12-16: the counter of hidden wishes shipped, the ruleset
-          # stayed behind, and creating a surprise broke with a green tick above it.
-          if echo "$out" | grep -qiE "permission_denied|forbidden|403|firebaserules\.admin|roles/firebaserules"; then
-            if git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" | grep -qx 'firestore.rules'; then
-              echo "::error title=Firestore rules changed but were NOT deployed::Grant roles/firebaserules.admin to the service account, or deploy firestore.rules by hand: without it this very push breaks the features that need the new rules."
-              exit 1
-            fi
-            echo "::warning title=Firestore rules NOT deployed::The service account needs roles/firebaserules.admin to publish firestore.rules."
-            {
-              echo "### Reglas de Firestore NO desplegadas"
-              echo ""
-              echo "El job está en verde a propósito: a la cuenta de servicio le falta \`roles/firebaserules.admin\`."
-              echo "Este push no tocó \`firestore.rules\`, así que no hay nada roto por ello."
-              echo "Para publicarlas: concede el rol, o \`firebase deploy --only firestore:rules --project giftscraft-c7c9e\` a mano."
-            } >> "$GITHUB_STEP_SUMMARY"
+          if [ $status -eq 0 ]; then
+            echo "::notice title=Firestore rules deployed::Published by $who."
             exit 0
           fi
-          exit 1
+          # The whole error travels in the annotation, not only in the log: the log needs a
+          # signed-in reader, and a warning nobody can read is how a broken ruleset ships
+          # unnoticed (2026-12-16). The account in the secret is named for the same reason.
+          detail=$(echo "$out" | tr '\n' ' ' | tail -c 900)
+          {
+            echo "### Firestore rules NOT deployed"
+            echo ""
+            echo "Account in the secret: \`$who\`"
+            echo ""
+            echo '```'
+            echo "$out" | tail -n 40
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # Did *this* push touch the rules? If it did, "not deployed" is not a warning: the bundle
+          # that just went live writes to paths the live ruleset does not know, and every one of
+          # those writes answers `permission-denied` on somebody's phone — which is exactly what
+          # happened on 2026-12-16. If the diff cannot be evaluated (a shallow clone, which is the
+          # default and which ate the first version of this guard), it **fails closed**: silence
+          # must never mean "fine".
+          changed=yes
+          if git rev-parse --verify --quiet "${{ github.event.before }}^{commit}" >/dev/null; then
+            if git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" | grep -qx 'firestore.rules'; then
+              changed=yes
+            else
+              changed=no
+            fi
+          fi
+
+          if [ "$changed" = yes ]; then
+            echo "::error title=Firestore rules NOT deployed (and this push changed them)::account=$who · $detail"
+            exit 1
+          fi
+          echo "::warning title=Firestore rules NOT deployed (this push did not change them)::account=$who · $detail"
+          exit 0
