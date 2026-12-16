@@ -347,8 +347,8 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
   const isAdmin = role !== 'member';
   const viewerName = namesByUid.get(viewerUid) ?? user?.displayName ?? '';
   const exclusionCount = group.exclusions?.length ?? 0;
-  const tabs = visibleTabs(group.settings, exclusionCount);
-  const activeTab = resolveTab(tab, group.settings, exclusionCount);
+  const tabs = visibleTabs(group.settings, exclusionCount, { isAdmin });
+  const activeTab = resolveTab(tab, group.settings, exclusionCount, { isAdmin });
 
   /**
    * One member's page is a route, not a dialog: `#/g/<id>/m/<uid>`. It renders instead of the
@@ -403,7 +403,10 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
 
       {removed ? <RemovedNotice onForget={forget} /> : null}
 
-      {removed || settingsView ? null : (
+      {/* One section is not a navigation: when the rules leave a single screen (a blind bag with no
+          money and a roster only for admins, say), the bar would be one button pointing at the page
+          you are already on. It comes back by itself the moment a second section applies. */}
+      {removed || settingsView || tabs.length <= 1 ? null : (
         <GroupTabs groupId={groupId} tabs={tabs} activeTab={activeTab} />
       )}
 
@@ -544,11 +547,15 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
         {activeTab === 'settings' ? (
           <SettingsTab
             group={group}
+            members={members}
+            viewerUid={viewerUid}
             isAdmin={isAdmin}
             isOwner={role === 'owner'}
+            frozen={removed}
             onError={(message) => setToast({ message, tone: 'error' })}
             onSaved={() => setToast({ message: t('common.saved'), tone: 'info' })}
             onDeleted={() => navigate('/')}
+            onLeft={() => navigate('/')}
           />
         ) : null}
       </div>

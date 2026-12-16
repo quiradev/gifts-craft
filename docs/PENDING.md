@@ -4,7 +4,7 @@ Este fichero existe para que no haya que recordar nada de memoria: **lo que est�
 no está aplicado**, en orden, con los comandos listos para pegar. Se tacha al hacerlo y se borra
 cuando esté todo.
 
-Última actualización: **2026-12-14, 19:00 UTC**.
+Última actualización: **2026-12-16, 11:40 UTC**.
 
 ## Estado de un vistazo
 
@@ -22,6 +22,7 @@ cuando esté todo.
 | `NaN` en el aviso de reglas | **Arreglado y publicado**: un grupo creado antes del freno ya no pinta «NaN €»; los ajustes se completan con sus valores por defecto al leer el grupo. |
 | Subgrupos y asociaciones (T73) | **Desplegadas y verificadas**: `teams` y `associations` con lectura del grupo y escritura de dueño/admin; la pestaña aparece en topología `directed` (preset «custom») y expone el sorteo. |
 | Barra inferior del grupo | **Publicada**; el hueco de debajo era el `transform` de la animación de entrada (arreglado 2026-12-14) y en el móvil es **solo iconos** (59 px, 8 px de aire bajo el icono, etiqueta solo para el lector de pantalla, activo en naranja con el óvalo pegado al icono). **Falta verla en tu teléfono**; lo demás está medido en Chromium. |
+| Barra y gastos (T76) | **En el árbol, sin publicar**: mano tendida en vez del icono de compartir, interruptor de «Partner Exchange» (subgrupos) en los grupos donde aplica, «Ver mi lista» con etiqueta, gastos centrados en tu gasto y barra que desaparece cuando solo queda una sección. **No toca reglas**. |
 | Paseo de dos cuentas | **No hecho** por el agente (requiere tu navegador y dos sesiones). Es el único hueco que queda en la interfaz. |
 
 ## 1. Qué acaba de entrar en producción (reglas)
@@ -178,6 +179,32 @@ Qué mirar en el móvil, en dos minutos:
 3. **Foto de un deseo**: abre un deseo propio, toca «Cámara» o «Galería», guarda y vuelve a entrar:
    la miniatura de la tarjeta tiene que ser la foto. «Quitar» devuelve la imagen del enlace.
 4. Si al guardar la foto sale «faltan las reglas nuevas de Firestore», es que el paso 1 no se hizo.
+
+## 9. La barra y los gastos (T76) — bundle, sin reglas
+
+**No hay nada que desplegar en Firestore**: `enableAssociations` entra en el mapa de ajustes y
+`settingsValid()` deja pasar claves que no conoce a propósito, así que basta con el bundle
+(`npm run deploy`, o el push y el workflow, que publica los dos hosts).
+
+Qué mirar en el móvil, en dos minutos:
+
+1. **Barra**: el icono de subgrupos es una **mano tendida**, ya no la flecha de compartir.
+2. **Ajustes → subgrupos**: en un grupo con subgrupos (`custom`) aparece el interruptor «Subgrupos y
+   asociaciones (Partner Exchange)». Al apagarlo, la pestaña desaparece de la barra; al encenderlo,
+   vuelve. En un amigo invisible el interruptor no se ofrece, porque ahí no aplica.
+3. **Deseos**: arriba a la derecha hay un botón **«Ver mi lista»** con su texto, al lado de «Añadir un
+   deseo» (antes era un icono de persona suelto).
+4. **Gastos**: la pestaña abre con **«Tu gasto»** — comprado, comprometido, presupuesto y lo que queda,
+   con su barra —, después «Lo que lleva el resto» (solo si la modalidad comparte precios; en amigo
+   invisible dice que cada uno ve lo suyo) y «Tus regalos». El desglose técnico de antes sigue ahí,
+   plegado en «Desglose por regla».
+5. **Miembros**: en un amigo invisible solo lo ven el creador y los admins; **«Salir del grupo» está
+   también en Ajustes**, para que nadie se quede sin poder irse. Y si los ajustes dejan una sola
+   sección visible, la barra de abajo no se pinta.
+
+**Lo que el agente no ha podido probar:** el paseo con dos cuentas reales. `tsc`, **269 pruebas** y
+`build` están en verde y las pantallas se han mirado en Chromium a 390×844 y 1280×800, pero un grupo
+vivo con dos sesiones es cosa tuya.
 
 ## Lo que NO hay que hacer
 

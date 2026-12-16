@@ -3,7 +3,7 @@ import type { TranslationKey } from '../../i18n';
 import { useI18n } from '../../i18n';
 import type { Group, Member } from '../../data/groups';
 import type { Wish } from '../../lib/wishes';
-import { summarizeExpenses } from '../../lib/expenses';
+import { summarizeExpenses, summarizeMyExpenses } from '../../lib/expenses';
 import type { FinancialBalance, FinancialRelation } from '../../lib/finance';
 import { priceAudience } from '../../lib/audience';
 import type { AccountingScope } from '../../lib/settings';
@@ -32,6 +32,16 @@ function balanceLabel(balance: FinancialBalance, names: Map<string, string>, tit
   return unknown;
 }
 
+/**
+ * Gastos, in the order the question is actually asked: *what have I spent, what is left, and (only
+ * when the mode shares prices) what has everybody else put in*. The old screen opened with scope
+ * balances — «asignado / comprado / reservado / saldo real / proyectado» — which is the ledger's
+ * vocabulary and answered nobody's question; the recipient could not even tell whose money it was.
+ *
+ * The engine (`calculateBalances`) is unchanged and still shown, folded at the bottom as the
+ * per-rule breakdown an admin needs to correct prices. `summarizeMyExpenses` is the reading the
+ * member gets, and it never counts the money spent *on* the viewer as their spending.
+ */
 export function ExpensesTab({
   group,
   members,
@@ -61,23 +71,18 @@ export function ExpensesTab({
     wishes,
     relations,
   }), [group.id, group.settings, members, relations, wishes]);
+  const mine = useMemo(() => summarizeMyExpenses({
+    viewerUid,
+    settings: group.settings,
+    gifts: summary.gifts,
+  }), [viewerUid, group.settings, summary.gifts]);
   const titles = useMemo(() => new Map(summary.gifts.map((gift) => [gift.id, gift.title])), [summary.gifts]);
   /**
    * In a one-to-one exchange the price belongs to whoever is buying, so a plain member sees only
-   * their own line; an admin keeps the whole board because they correct prices. In a pot everybody
-   * sees everyone, which is the point of splitting it.
+   * their own line; an admin keeps the whole breakdown because they correct prices. In a pot
+   * everybody sees everyone, which is the point of splitting it.
    */
   const personalOnly = priceAudience(group.settings) === 'giver' && !isAdmin;
-
-  /**
-   * What a gift cost, as this viewer may see it: the stored price, or the sum of the shares that
-   * are readable. With the price redacted both are unknown, and unknown is not zero.
-   */
-  const giftCost = (gift: (typeof summary.gifts)[number]): number | null => {
-    if (gift.priceCents !== null) return gift.priceCents;
-    const shares = (gift.buyers ?? []).filter((buyer) => buyer.amountCents !== null);
-    return shares.length > 0 ? shares.reduce((sum, buyer) => sum + (buyer.amountCents ?? 0), 0) : null;
-  };
 
   if (loading) return <p className="text-sm text-muted">{t('expenses.loading')}</p>;
   if (error) return <p role="alert" className="rounded-xl bg-primary-soft px-4 py-3 text-sm text-danger">{error}</p>;
@@ -88,50 +93,135 @@ export function ExpensesTab({
   const capBalances = summary.balances
     .filter((balance) => balance.kind === 'giver_cap')
     .filter((balance) => !personalOnly || balance.fromUid === viewerUid);
+  const usedCents = mine.spentCents + mine.committedCents;
+  const percent = mine.budgetCents !== null && mine.budgetCents > 0
+    ? Math.min(100, Math.round((usedCents / mine.budgetCents) * 100))
+    : 0;
+  const over = mine.leftCents !== null && mine.leftCents < 0;
+
   return (
     <div className="mx-auto w-full max-w-3xl space-y-5">
       <header>
         <h2 className="font-display text-xl font-bold">{t('expenses.title')}</h2>
         <p className="mt-1 text-sm text-muted">{t('expenses.hint')}</p>
-        {personalOnly ? <p className="mt-1 text-xs text-muted">{t('expenses.ownOnly')}</p> : null}
       </header>
+
       {summary.issues.length > 0 ? (
         <p role="status" className="rounded-xl border border-warning/40 bg-surface px-4 py-3 text-sm text-warning">{t('expenses.issues')}</p>
       ) : null}
-      {scopeBalances.length === 0 && capBalances.length === 0 ? (
-        <p className="rounded-2xl border border-border bg-surface p-4 text-sm text-muted">{t('expenses.empty')}</p>
-      ) : null}
-      {[...scopeBalances, ...capBalances].map((balance) => (
-        <section key={`${balance.kind}:${balance.scopeKey}`} className="rounded-2xl border border-border bg-surface p-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="font-semibold">{balance.kind === 'giver_cap' ? t('expenses.scope.giver_cap') : t(SCOPE_LABEL[balance.scope])}</h3>
-            <p className="text-sm text-muted">{balanceLabel(balance, membersByUid, titles, t('expenses.unknown'))}</p>
+
+      <section className="rounded-2xl border border-border bg-surface p-4">
+        <h3 className="text-sm font-semibold uppercase tracking-wide text-muted">{t('expenses.mine.title')}</h3>
+        <p className="numeric mt-2 text-3xl font-bold">{money(mine.spentCents)}</p>
+        <p className="text-xs text-muted">{t('expenses.mine.spent')}</p>
+
+        <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+          <div>
+            <dt className="text-muted">{t('expenses.mine.committed')}</dt>
+            <dd className="numeric font-semibold">{money(mine.committedCents)}</dd>
           </div>
-          <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
-            <div><dt className="text-muted">{t('expenses.assigned')}</dt><dd className="numeric font-semibold">{money(balance.assignedCents)}</dd></div>
-            <div><dt className="text-muted">{t('expenses.bought')}</dt><dd className="numeric font-semibold">{money(balance.boughtCents)}</dd></div>
-            <div><dt className="text-muted">{t('expenses.reserved')}</dt><dd className="numeric font-semibold">{money(balance.reservedCents)}</dd></div>
-            <div><dt className="text-muted">{t('expenses.realAvailable')}</dt><dd className="numeric font-semibold">{money(balance.realAvailableCents)}</dd></div>
-            <div><dt className="text-muted">{t('expenses.projectedAvailable')}</dt><dd className={`numeric font-semibold ${balance.exceeds ? 'text-danger' : ''}`}>{money(balance.projectedAvailableCents)}</dd></div>
-          </dl>
-          {balance.exceeds ? <p className="mt-2 text-xs font-semibold text-danger">{t('expenses.exceeds')}</p> : null}
+          {mine.budgetCents !== null ? (
+            <div>
+              <dt className="text-muted">{t('expenses.mine.budget')}</dt>
+              <dd className="numeric font-semibold">{money(mine.budgetCents)}</dd>
+            </div>
+          ) : null}
+          {mine.leftCents !== null ? (
+            <div>
+              <dt className="text-muted">{t(over ? 'expenses.mine.over' : 'expenses.mine.left')}</dt>
+              <dd className={`numeric font-semibold ${over ? 'text-danger' : ''}`}>{money(Math.abs(mine.leftCents))}</dd>
+            </div>
+          ) : null}
+        </dl>
+
+        {mine.budgetCents !== null ? (
+          <div
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+            aria-label={t('expenses.mine.usage', { percent })}
+            className="mt-4 h-2 overflow-hidden rounded-full bg-neutral"
+          >
+            <div className={`h-full rounded-full ${over ? 'bg-danger' : 'bg-primary'}`} style={{ width: `${percent}%` }} />
+          </div>
+        ) : (
+          <p className="mt-4 text-xs text-muted">{t('expenses.mine.noBudget')}</p>
+        )}
+
+        {mine.partial ? <p className="mt-3 text-xs text-warning">{t('expenses.mine.partial')}</p> : null}
+        {mine.ownGifts.length === 0 ? <p className="mt-3 text-sm text-muted">{t('expenses.mine.empty')}</p> : null}
+      </section>
+
+      {mine.showOthers ? (
+        <section className="space-y-3">
+          <h3 className="text-sm font-semibold uppercase tracking-wide text-muted">{t('expenses.others.title')}</h3>
+          {mine.others.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-border bg-surface p-4 text-sm text-muted">{t('expenses.others.empty')}</p>
+          ) : (
+            <ul className="divide-y divide-border rounded-2xl border border-border bg-surface px-4">
+              {mine.others.map((entry) => (
+                <li key={entry.uid} className="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm">
+                  <p className="font-medium">{membersByUid.get(entry.uid) ?? entry.uid}</p>
+                  <p className="numeric text-muted">
+                    {t('expenses.others.spent', { amount: money(entry.spentCents) })}
+                    {entry.committedCents > 0
+                      ? ` · ${t('expenses.others.committed', { amount: money(entry.committedCents) })}`
+                      : ''}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
-      ))}
-      {summary.gifts.length > 0 ? (
+      ) : (
+        <p className="text-xs text-muted">{t('expenses.others.hidden')}</p>
+      )}
+
+      {mine.ownGifts.length > 0 ? (
         <section className="rounded-2xl border border-border bg-surface p-4">
-          <h3 className="font-semibold">{t('expenses.gifts')}</h3>
+          <h3 className="font-semibold">{t('expenses.mine.gifts')}</h3>
           <ul className="mt-3 divide-y divide-border">
-            {summary.gifts.map((gift) => (
-              <li key={gift.id} className="flex items-center justify-between gap-3 py-3 text-sm">
+            {mine.ownGifts.map((entry) => (
+              <li key={entry.gift.id} className="flex items-center justify-between gap-3 py-3 text-sm">
                 <div className="min-w-0">
-                  <p className="truncate font-medium">{gift.title}</p>
-                  <p className="text-xs text-muted">{t(`wishes.status.${gift.status}` as TranslationKey)}{gift.recipientUid ? ` · ${membersByUid.get(gift.recipientUid) ?? gift.recipientUid}` : ''}</p>
+                  <p className="truncate font-medium">{entry.gift.title}</p>
+                  <p className="text-xs text-muted">
+                    {t(`wishes.status.${entry.gift.status}` as TranslationKey)}
+                    {entry.gift.recipientUid ? ` · ${membersByUid.get(entry.gift.recipientUid) ?? entry.gift.recipientUid}` : ''}
+                  </p>
                 </div>
-                <p className="numeric shrink-0 font-semibold">{money(giftCost(gift))}</p>
+                <p className={`numeric shrink-0 font-semibold ${entry.shareCents === null ? 'text-muted' : ''}`}>
+                  {money(entry.shareCents)}
+                </p>
               </li>
             ))}
           </ul>
         </section>
+      ) : null}
+
+      {scopeBalances.length + capBalances.length > 0 ? (
+        <details className="rounded-2xl border border-border bg-surface p-4">
+          <summary className="cursor-pointer text-sm font-semibold">{t('expenses.details')}</summary>
+          <div className="mt-3 space-y-3">
+            {[...scopeBalances, ...capBalances].map((balance) => (
+              <section key={`${balance.kind}:${balance.scopeKey}`} className="rounded-xl border border-border p-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h4 className="text-sm font-semibold">{balance.kind === 'giver_cap' ? t('expenses.scope.giver_cap') : t(SCOPE_LABEL[balance.scope])}</h4>
+                  <p className="text-xs text-muted">{balanceLabel(balance, membersByUid, titles, t('expenses.unknown'))}</p>
+                </div>
+                <dl className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
+                  <div><dt className="text-muted">{t('expenses.assigned')}</dt><dd className="numeric font-semibold">{money(balance.assignedCents)}</dd></div>
+                  <div><dt className="text-muted">{t('expenses.bought')}</dt><dd className="numeric font-semibold">{money(balance.boughtCents)}</dd></div>
+                  <div><dt className="text-muted">{t('expenses.reserved')}</dt><dd className="numeric font-semibold">{money(balance.reservedCents)}</dd></div>
+                  <div><dt className="text-muted">{t('expenses.realAvailable')}</dt><dd className="numeric font-semibold">{money(balance.realAvailableCents)}</dd></div>
+                  <div><dt className="text-muted">{t('expenses.projectedAvailable')}</dt><dd className={`numeric font-semibold ${balance.exceeds ? 'text-danger' : ''}`}>{money(balance.projectedAvailableCents)}</dd></div>
+                </dl>
+                {balance.exceeds ? <p className="mt-2 text-xs font-semibold text-danger">{t('expenses.exceeds')}</p> : null}
+              </section>
+            ))}
+          </div>
+        </details>
       ) : null}
     </div>
   );

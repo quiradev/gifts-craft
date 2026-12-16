@@ -5,8 +5,9 @@ import { estimateBudget, normalizeSettings, validateSettings } from '../../lib/s
 import type { BudgetScope, GroupSettings, GameMode } from '../../lib/settings';
 import { formatMoney } from '../../lib/money';
 import { updateGroupName, updateGroupSettings, deleteGroupCascade } from '../../data/groupAdmin';
-import type { Group } from '../../data/groups';
+import type { Group, Member } from '../../data/groups';
 import { inputClass } from '../../components/Sheet';
+import { LeaveGroupCard } from '../../components/LeaveGroupCard';
 import { ShareInvite } from '../../components/ShareInvite';
 import { RulesSummary } from '../../components/GroupRules';
 
@@ -147,18 +148,26 @@ function BudgetPreview({ settings }: { settings: GroupSettings }) {
  */
 export function SettingsTab({
   group,
+  members,
+  viewerUid,
   isAdmin,
   isOwner,
+  frozen = false,
   onError,
   onSaved,
   onDeleted,
+  onLeft,
 }: {
   group: Group;
+  members: Member[];
+  viewerUid: string;
   isAdmin: boolean;
   isOwner: boolean;
+  frozen?: boolean;
   onError: (message: string) => void;
   onSaved: () => void;
   onDeleted: () => void;
+  onLeft: () => void;
 }) {
   const { t } = useI18n();
   const [name, setName] = useState(group.name);
@@ -236,6 +245,20 @@ export function SettingsTab({
             ))}
           </div>
         </div>
+
+        {/* Subgroups and associations only exist where the topology has edges to point at, so the
+            switch is offered only there (the preset `custom` is the directed one by default). Off
+            means the tab disappears from the bar and the group draws like any other. */}
+        {settings.topology === 'directed' ? (
+          <div className="rounded-2xl border border-border bg-surface p-4">
+            <Toggle
+              label={t('settings.associations')}
+              hint={t('settings.associationsHint')}
+              checked={settings.enableAssociations}
+              onChange={(checked) => patch({ enableAssociations: checked })}
+            />
+          </div>
+        ) : null}
 
         <div className="grid gap-3 sm:grid-cols-2">
           <Toggle
@@ -445,6 +468,18 @@ export function SettingsTab({
         ) : null}
 
       </fieldset>
+
+      {/* Leaving is a member's right in every mode, and the members tab is not always there
+          (`visibleTabs` keeps the roster for admins in a one-to-one draw): the settings screen is
+          the one screen every member can reach, so the same card lives here too. */}
+      <LeaveGroupCard
+        group={group}
+        members={members}
+        viewerUid={viewerUid}
+        frozen={frozen}
+        onLeft={onLeft}
+        onError={onError}
+      />
 
       <div className="rounded-2xl border border-border bg-surface p-4">
         <p className="text-sm font-semibold">{t('settings.invite')}</p>

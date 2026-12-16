@@ -67,26 +67,27 @@ export function WishesTab({
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <h2 className="font-display text-xl font-bold">{t('wishes.title')}</h2>
-          {/* The way into a member page, starting with your own: that is the list you edit. */}
+        <h2 className="font-display text-xl font-bold">{t('wishes.title')}</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* A labelled door to your own list: the filters, the blacklist and the ordering live on
+              the member page, and a lone person glyph beside the title said none of that — it read
+              as a second avatar, not as the way in. */}
           <a
             href={`#/g/${groupId}/m/${viewerUid}`}
-            aria-label={t('member.openMine')}
-            title={t('member.openMine')}
-            className="touch-target grid size-9 place-items-center rounded-full border border-border text-muted hover:text-secondary"
+            className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2.5 text-sm font-semibold text-secondary hover:border-secondary"
           >
             <Icon name="person" size={18} />
+            {t('wishes.openMine')}
           </a>
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 font-semibold text-surface hover:bg-primary-hover"
+          >
+            <Icon name="add" size={20} />
+            {t('wishes.add')}
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setAdding(true)}
-          className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 font-semibold text-surface hover:bg-primary-hover"
-        >
-          <Icon name="add" size={20} />
-          {t('wishes.add')}
-        </button>
       </div>
 
       <section className="space-y-3">

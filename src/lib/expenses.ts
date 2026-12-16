@@ -1,6 +1,8 @@
 import { calculateFinancialBalances } from './finance';
 import type { FinancialGift, FinancialRelation, FinancialSubgroup } from './finance';
+import { estimateBudget, normalizeSettings } from './settings';
 import type { GroupSettings } from './settings';
+import { priceAudience } from './audience';
 import type { Wish } from './wishes';
 
 export type ExpenseGift = FinancialGift & { title: string };
@@ -45,4 +47,108 @@ export function summarizeExpenses(input: {
     contributorUids: input.contributorUids,
   });
   return { ...financial, gifts };
+}
+
+/**
+ * What one person has put into the group, in the terms the tab is asked for: what I have spent,
+ * what I have committed, what is left of my budget, and — only when the mode shares prices — what
+ * everybody else has put in.
+ *
+ * Two deliberate exclusions:
+ *
+ * - **What is being spent on me.** The recipient of a wish must not read its state (`private/state`
+ *   in the rules, and `summarizeExpenses` drops it), so their own list never appears here. When an
+ *   admin can read it, it is skipped anyway: "cuánto llevan gastado en mí" is not a number this tab
+ *   is answering, and showing it next to "lo que he gastado" reads as one balance.
+ * - **Other people's money in a one-to-one draw.** There `priceAudience` is `giver`: the price is
+ *   the buyer's business, so the list of what the rest spent would be a list of dashes.
+ *
+ * Unknown is not zero: a share that cannot be read is counted as `partial`, never summed as 0.
+ */
+export type MyGiftEntry = { gift: ExpenseGift; shareCents: number | null };
+export type OtherSpending = { uid: string; spentCents: number; committedCents: number };
+
+export type PersonalExpenses = {
+  /** What I have already bought. */
+  spentCents: number;
+  /** Reserved and still to be bought. */
+  committedCents: number;
+  /** What the rules allow me to spend in total, when they say a number. */
+  budgetCents: number | null;
+  /** `budget − spent − committed`; negative on purpose, as everywhere else with this money. */
+  leftCents: number | null;
+  ownGifts: MyGiftEntry[];
+  others: OtherSpending[];
+  showOthers: boolean;
+  /** Some of my gifts carry no readable price, so the totals are a floor and not a total. */
+  partial: boolean;
+};
+
+function shareOf(gift: ExpenseGift, uid: string): number | null {
+  const buyer = gift.buyers?.find((entry) => entry.uid === uid);
+  if (buyer) return buyer.amountCents;
+  // A reservation written before buyers had rows: the reserver paid the whole price.
+  if (gift.reservedByUid === uid && gift.priceCents !== null) return gift.priceCents;
+  return null;
+}
+
+export function summarizeMyExpenses(input: {
+  viewerUid: string;
+  settings: Partial<GroupSettings>;
+  gifts: ExpenseGift[];
+}): PersonalExpenses {
+  const settings = normalizeSettings(input.settings);
+  const viewer = input.viewerUid;
+  const showOthers = priceAudience(settings) === 'group';
+
+  let spentCents = 0;
+  let committedCents = 0;
+  let partial = false;
+  const ownGifts: MyGiftEntry[] = [];
+  const others = new Map<string, OtherSpending>();
+
+  for (const gift of input.gifts) {
+    if (gift.status === 'available') continue;
+    // Not my spending: my own list, whoever buys from it.
+    if (gift.recipientUid === viewer) continue;
+
+    const mine = (gift.buyers ?? []).some((buyer) => buyer.uid === viewer) || gift.reservedByUid === viewer;
+    if (mine) {
+      const share = shareOf(gift, viewer);
+      ownGifts.push({ gift, shareCents: share });
+      if (share === null) partial = true;
+      else if (gift.status === 'bought') spentCents += share;
+      else committedCents += share;
+    }
+
+    if (!showOthers) continue;
+    for (const buyer of gift.buyers ?? []) {
+      if (buyer.uid === viewer) continue;
+      const entry = others.get(buyer.uid) ?? { uid: buyer.uid, spentCents: 0, committedCents: 0 };
+      if (buyer.amountCents !== null) {
+        if (gift.status === 'bought') entry.spentCents += buyer.amountCents;
+        else entry.committedCents += buyer.amountCents;
+      }
+      others.set(buyer.uid, entry);
+    }
+  }
+
+  const estimate = estimateBudget(settings);
+  const budgetCents = settings.enableMoneyTracking ? estimate.effectivePerGiverCents : null;
+
+  ownGifts.sort((a, b) => (b.shareCents ?? 0) - (a.shareCents ?? 0));
+  const rest = [...others.values()].sort(
+    (a, b) => b.spentCents - a.spentCents || b.committedCents - a.committedCents,
+  );
+
+  return {
+    spentCents,
+    committedCents,
+    budgetCents,
+    leftCents: budgetCents === null ? null : budgetCents - spentCents - committedCents,
+    ownGifts,
+    others: rest,
+    showOthers,
+    partial,
+  };
 }

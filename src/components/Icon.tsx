@@ -42,6 +42,7 @@ export const ICONS = [
   'redeem',
   'casino',
   'groups',
+  'handshake',
   'payments',
 ] as const;
 

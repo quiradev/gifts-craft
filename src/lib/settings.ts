@@ -59,6 +59,14 @@ export type GroupSettings = {
   enableMoneyTracking: boolean;
   allowCollaborations: boolean;
   maxCollaboratorsPerGift: number | null;
+  /**
+   * Subgroups and hand-made associations ("Partner Exchange"). They need directed edges — a team
+   * that gives to another team — so the switch only exists in the `directed` topology and is
+   * forced off everywhere else: a mode with no source/target has nothing to attach them to.
+   * Present in the presets (on for `custom`, off for the rest) so a group created before the
+   * field existed keeps the tab it already had.
+   */
+  enableAssociations: boolean;
   visibilityMode: VisibilityMode;
   wishlistMode: WishlistMode;
 };
@@ -88,6 +96,7 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     enableMoneyTracking: true,
     allowCollaborations: false,
     maxCollaboratorsPerGift: 1,
+    enableAssociations: false,
     visibilityMode: 'hidden',
     wishlistMode: 'flexible',
   },
@@ -113,6 +122,7 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     enableMoneyTracking: true,
     allowCollaborations: true,
     maxCollaboratorsPerGift: null,
+    enableAssociations: false,
     visibilityMode: 'visual',
     wishlistMode: 'flexible',
   },
@@ -138,6 +148,7 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     enableMoneyTracking: false,
     allowCollaborations: true,
     maxCollaboratorsPerGift: 2,
+    enableAssociations: true,
     visibilityMode: 'visual',
     wishlistMode: 'flexible',
   },
@@ -148,7 +159,7 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     activeParticipantCount: null, maxGifts: null, minGifts: null, maxBudgetCents: null,
     minBudgetCents: null, budgetScope: 'recipient', budgetMode: 'flexible',
     maxSpendPerGiverCents: null, enableMoneyTracking: true, allowCollaborations: true,
-    maxCollaboratorsPerGift: null, visibilityMode: 'visual', wishlistMode: 'flexible',
+    maxCollaboratorsPerGift: null, enableAssociations: false, visibilityMode: 'visual', wishlistMode: 'flexible',
   },
   blind_bag: {
     mode: 'blind_bag', topology: 'unassigned', participantUnit: 'individual',
@@ -157,7 +168,7 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     activeParticipantCount: null, maxGifts: null, minGifts: null, maxBudgetCents: null,
     minBudgetCents: null, budgetScope: 'gift', budgetMode: 'flexible',
     maxSpendPerGiverCents: null, enableMoneyTracking: false, allowCollaborations: true,
-    maxCollaboratorsPerGift: null, visibilityMode: 'visual', wishlistMode: 'free_ideas',
+    maxCollaboratorsPerGift: null, enableAssociations: false, visibilityMode: 'visual', wishlistMode: 'free_ideas',
   },
 };
 
@@ -213,6 +224,12 @@ export function normalizeSettings(input: Partial<GroupSettings>): GroupSettings 
     settings.accountingScope = legacyScope;
   }
   if (!input.topology || !TOPOLOGIES.includes(input.topology)) settings.topology = base.topology;
+  // Subgroups and associations only exist where the topology has edges to point at: a team gives
+  // to a team. Everywhere else the switch is forced off instead of being stored and ignored, so
+  // the tab cannot reappear by editing the map by hand. Inside `directed` the default is on, which
+  // is what keeps a group created before the field existed showing the tab it already had.
+  if (typeof settings.enableAssociations !== 'boolean') settings.enableAssociations = base.enableAssociations;
+  if (settings.topology !== 'directed') settings.enableAssociations = false;
   if (!input.participantUnit || !PARTICIPANT_UNITS.includes(input.participantUnit)) {
     settings.participantUnit = base.participantUnit;
   }

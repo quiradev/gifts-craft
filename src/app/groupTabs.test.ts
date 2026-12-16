@@ -48,4 +48,37 @@ describe('group tabs', () => {
     expect(resolveTab('draw', secretSanta)).toBe('draw');
     expect(resolveTab('settings', allToAll)).toBe('settings');
   });
+
+  it('offers the associations tab only when the group switches them on', () => {
+    expect(visibleTabs(custom)).toContain('associations');
+    const off = normalizeSettings({ ...custom, enableAssociations: false });
+    expect(visibleTabs(off).includes('associations')).toBe(false);
+    expect(resolveTab('associations', off)).toBe('wishes');
+  });
+
+  it('never stores associations on a topology that has no edges for them', () => {
+    const forced = normalizeSettings({ ...allToAll, enableAssociations: true });
+    expect(forced.enableAssociations).toBe(false);
+    expect(visibleTabs(forced).includes('associations')).toBe(false);
+  });
+
+  it('keeps the roster for the people who run the group', () => {
+    // A one-to-one draw gives a plain member nothing to do with a list of names; the admins keep it.
+    expect(visibleTabs(secretSanta).includes('members')).toBe(false);
+    expect(visibleTabs(secretSanta, 0, { isAdmin: true })).toContain('members');
+    // Where picking a person is the act (all-to-all, teams), everybody needs the roster.
+    expect(visibleTabs(allToAll)).toContain('members');
+    expect(visibleTabs(custom)).toContain('members');
+  });
+
+  it('can leave a single section, which the caller then renders without a bar', () => {
+    // A tuned group that ended up with no draw to run, no money and a roster only for admins.
+    const bare = normalizeSettings({
+      ...DEFAULT_PRESETS.all_to_all,
+      topology: 'one_to_one',
+      enableMoneyTracking: false,
+    });
+    expect(visibleTabs(bare)).toEqual(['wishes']);
+    expect(visibleTabs(bare, 0, { isAdmin: true })).toEqual(['wishes', 'members']);
+  });
 });

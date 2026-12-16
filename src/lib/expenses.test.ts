@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { summarizeExpenses } from './expenses';
+import { summarizeExpenses, summarizeMyExpenses } from './expenses';
+import type { ExpenseGift } from './expenses';
 import { DEFAULT_PRESETS, normalizeSettings } from './settings';
 import type { Wish } from './wishes';
 
@@ -72,5 +73,82 @@ describe('expense summary', () => {
     });
     expect(result.gifts[0]?.status).toBe('available');
     expect(result.balances.every((balance) => balance.boughtCents === 0 && balance.reservedCents === 0)).toBe(true);
+  });
+});
+
+const expenseGift = (overrides: Partial<ExpenseGift>): ExpenseGift => ({
+  id: 'gift-1',
+  title: 'Libro',
+  status: 'bought',
+  priceCents: 500,
+  recipientUid: 'marta',
+  reservedByUid: 'ana',
+  buyers: [{ uid: 'ana', amountCents: 500 }],
+  ...overrides,
+});
+
+describe('my expenses', () => {
+  const budgeted = normalizeSettings({
+    ...DEFAULT_PRESETS.secret_santa,
+    enableMoneyTracking: true,
+    accountingScope: 'per_giver',
+    budgetScope: 'person',
+    maxBudgetCents: 1500,
+  });
+
+  it('reads my bought and my committed money against my budget', () => {
+    const result = summarizeMyExpenses({
+      viewerUid: 'ana',
+      settings: budgeted,
+      gifts: [
+        expenseGift({ id: 'a', status: 'bought' }),
+        expenseGift({ id: 'b', status: 'reserved', priceCents: 300, buyers: [{ uid: 'ana', amountCents: 300 }] }),
+      ],
+    });
+    expect(result.spentCents).toBe(500);
+    expect(result.committedCents).toBe(300);
+    expect(result.budgetCents).toBe(1500);
+    expect(result.leftCents).toBe(700);
+    expect(result.ownGifts).toHaveLength(2);
+  });
+
+  it('keeps another member’s money out of a one-to-one draw', () => {
+    const result = summarizeMyExpenses({
+      viewerUid: 'ana',
+      settings: normalizeSettings({ ...DEFAULT_PRESETS.secret_santa, enableMoneyTracking: true }),
+      gifts: [expenseGift({})],
+    });
+    expect(result.showOthers).toBe(false);
+    expect(result.others).toEqual([]);
+  });
+
+  it('shows what the rest put in when the mode shares prices, never what is spent on me', () => {
+    const settings = normalizeSettings({ ...DEFAULT_PRESETS.all_to_all, enableMoneyTracking: true });
+    const result = summarizeMyExpenses({
+      viewerUid: 'ana',
+      settings,
+      gifts: [
+        // Mine, for Marta.
+        expenseGift({ id: 'a', recipientUid: 'marta', reservedByUid: 'ana', buyers: [{ uid: 'ana', amountCents: 500 }] }),
+        // Bought for me: my own list is not my spending, and it is not somebody else's line either.
+        expenseGift({ id: 'b', recipientUid: 'ana', reservedByUid: 'marta', buyers: [{ uid: 'marta', amountCents: 800 }] }),
+        // Luis, on Marta's list.
+        expenseGift({ id: 'c', recipientUid: 'marta', reservedByUid: 'luis', buyers: [{ uid: 'luis', amountCents: 300 }] }),
+      ],
+    });
+    expect(result.spentCents).toBe(500);
+    expect(result.showOthers).toBe(true);
+    expect(result.others).toEqual([{ uid: 'luis', spentCents: 300, committedCents: 0 }]);
+  });
+
+  it('says the totals are partial when a share cannot be read', () => {
+    const result = summarizeMyExpenses({
+      viewerUid: 'ana',
+      settings: normalizeSettings({ ...DEFAULT_PRESETS.secret_santa, enableMoneyTracking: true }),
+      gifts: [expenseGift({ priceCents: null, buyers: [{ uid: 'ana', amountCents: null }] })],
+    });
+    expect(result.partial).toBe(true);
+    expect(result.spentCents).toBe(0);
+    expect(result.ownGifts[0]?.shareCents).toBeNull();
   });
 });

@@ -13,12 +13,19 @@ const LABELS: Record<GroupTab, TranslationKey> = {
   settings: 'tab.settings',
 };
 
-/** One icon per tab, because on a phone the bar is an icon with a short label under it. */
-const ICONS: Record<GroupTab, 'redeem' | 'casino' | 'payments' | 'share' | 'groups' | 'settings'> = {
+/**
+ * One icon per tab, because on a phone the bar is an icon with a short label under it.
+ *
+ * `associations` is a handshake and not a share arrow: the tab is about teams and partner
+ * exchanges, and the share glyph belongs to the invite button in the header. Google's own
+ * `partner_exchange` does not exist in the bundled Material Icons font (it is a Material Symbols
+ * addition), so the closest glyph that *does* exist wins.
+ */
+const ICONS: Record<GroupTab, 'redeem' | 'casino' | 'payments' | 'handshake' | 'groups' | 'settings'> = {
   wishes: 'redeem',
   draw: 'casino',
   expenses: 'payments',
-  associations: 'share',
+  associations: 'handshake',
   members: 'groups',
   settings: 'settings',
 };

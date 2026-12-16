@@ -153,10 +153,66 @@ merging them back was a manual job).
 | T73 | Subgrupos y asociaciones manuales, sorteo y modo mixto | `fullstack-dev` | T69, T70 | `t_d982212f` | done · motor 21 tests + oráculo · pestaña cableada con sorteo · reglas `teams`/`associations` desplegadas · verify:rules 197/197 · commit `0bcbf7e` |
 | T74 | Ideas secretas con la visibilidad que elija su autor: `type`, `viewerUids` y cambio de visibilidad sin perder autor | `default` | T61 | `t_d1c3e1f3` | done · reglas desplegadas · verify:rules 169/169 · commits c630620, 8f99467, bfc597c · 179 tests |
 | T75 | El precio se ve según la modalidad, y un secreto solo se comparte con quien también regala a esa persona | `default` | T70, T74 | `t_5bd975a5` | done · `src/lib/audience.ts` + 15 pruebas · 261 tests · tsc 0 |
+| T76 | La barra y los gastos, según lo que el grupo permite: mano tendida en vez del icono de compartir, interruptor de Partner Exchange, «Ver mi lista» con etiqueta, gastos personales y barra que desaparece cuando solo queda una sección | `default` | T73, T75 | — | done · 269 tests · tsc y build verdes · medido a 390×844 y 1280×800 |
 
 `—` in the Kanban column means the task was delivered in the foreground by the orchestrator,
-so there was never a card to claim: T10, T11, T14, T18, T19 and T48 are execution records in this
-log rather than on the board. Everything else has a card, and the card is the execution record.
+so there was never a card to claim: T10, T11, T14, T18, T19, T48 and T76 are execution records in
+this log rather than on the board. Everything else has a card, and the card is the execution record.
+
+### T76 — La barra y los gastos, según lo que el grupo permite (done)
+
+Cinco peticiones del dueño, todas del mismo tipo: pantallas que ofrecen lo que la modalidad del grupo
+no usa, y datos que no contestan a la pregunta que se hace.
+
+**1. El icono de subgrupos.** La pestaña de asociaciones llevaba el glifo de compartir (`share`), que
+es el de invitar. Ahora es una **mano tendida** (`handshake`). Google tiene un `partner_exchange`
+exacto, pero **no está en la fuente que usamos**: medido con la `woff2` de `@fontsource/material-icons`
+en Chromium, `partner_exchange` se pinta como **palabra** (384 px de ancho frente a 24 de un glifo real);
+es una adición de Material Symbols. `handshake` sí existe y es lo más cercano que hay.
+
+**2. Partner Exchange, con interruptor.** `settings.enableAssociations` (nuevo, booleano): encendido en
+el preset `custom`, apagado en los demás, y **`normalizeSettings` lo fuerza a `false` fuera de la
+topología `directed`** — sin aristas no hay subgrupo al que apuntar, así que no es un ajuste
+irrelevante, es un ajuste sin sentido. El interruptor aparece solo donde aplica (modo `custom`) y
+apagarlo quita la pestaña de la barra; un enlace viejo cae en deseos. Grupos creados antes del campo:
+`custom` lo tiene encendido (conservan su pestaña), el resto no lo tuvo nunca. Sin cambio de reglas:
+`settingsValid()` deja pasar claves desconocidas a propósito para que un campo nuevo del cliente no
+necesite publicar reglas.
+
+**3. «Ver mi lista».** El acceso a la lista propia era un glifo de persona suelto junto al título, sin
+texto: se leía como un segundo avatar. Ahora es un botón con etiqueta (`wishes.openMine`) al lado de
+«Añadir un deseo», y la clave `member.openMine` muere con él.
+
+**4. Gastos, en el orden en que se pregunta.** La pestaña abría con saldos por alcance —«asignado /
+comprado / reservado / saldo real / proyectado»—, que es el vocabulario del libro mayor y no contesta
+a nadie; el destinatario no podía saber de quién era ese dinero. Ahora `summarizeMyExpenses()`
+(`src/lib/expenses.ts`, puro y con 4 casos) devuelve **lo que he comprado**, **lo que tengo
+comprometido**, **mi presupuesto** y **lo que me queda**, más **lo que lleva el resto** y **mis
+regalos**. Dos exclusiones deliberadas: **lo que se ha gastado en mí no aparece** (ni siendo admin: no
+es un número de esta pestaña, y junto a «lo que he gastado» se leería como un solo saldo), y **el
+dinero de los demás solo se enseña cuando la modalidad comparte precios** (`priceAudience === 'group'`;
+en un amigo invisible sería una lista de guiones). Una parte que no se puede leer **no suma cero**: se
+avisa de que los totales son parciales. El motor de siempre no se tira: el desglose por regla queda
+plegado en un `<details>` al final, que es lo que un admin necesita para corregir precios.
+
+**5. Miembros, y una barra que puede no existir.** La lista de miembros es una herramienta, no un
+directorio: donde el miembro corriente elige a quién regala (`all_to_all`) o lee los subgrupos
+(`directed`) la ve; en un sorteo uno-a-uno o en una bolsa ciega **se queda para los admins**, porque
+no hay nada que hacer con ella. Como salir del grupo es un derecho de cualquiera, la tarjeta de
+**«Salir del grupo» se muda a `LeaveGroupCard.tsx`** y se pinta en las dos pantallas (miembros y
+ajustes): una copia, una confirmación, el mismo relevo de admin. Y si los ajustes dejan **una sola
+sección** visible, la barra no se pinta: un botón que apunta a la pantalla en la que ya estás. El
+`viewer` entra en `visibleTabs`/`resolveTab` con `isAdmin` **por defecto `false`** (un llamante
+despistado recibe la respuesta restrictiva, nunca la permisiva).
+
+**Verificado aquí:** `tsc` limpio, **269 pruebas** (8 nuevas: 5 de pestañas, 4 de gastos —menos una
+que se convirtió en caso de las tablas—), `build` verde, y las dos superficies miradas en un banco de
+pruebas en Chromium (`preview.html` + `src/preview/*`, borrados al terminar) a **390×844** y
+**1280×800**: la barra de cinco secciones con la mano tendida (y sin la etiqueta en el móvil, como
+manda T52), la de dos secciones de un miembro, y la pestaña de gastos con su resumen y su desglose.
+**Lo que no está probado:** el paseo con datos reales y dos cuentas — el agente no tiene sesión —, así
+que el interruptor de Partner Exchange sobre un grupo vivo y el aspecto de la tarjeta de salida en
+ajustes siguen siendo cosa del dispositivo del dueño. No hay despliegue de reglas que hacer.
 
 ### T18 — Deleting a group (done)
 Owner-only, in the rules tab, behind a two-step confirmation. It is a **cascade**: subcollections
@@ -1051,3 +1107,4 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-14 | **El hueco de debajo de la barra no era la barra: era el `transform` de la animación de entrada.** El dueño insistió («sigue habiendo un hueco debajo», «mira a ver si es que hay un margen o algo que se ha quedado en la página») y tenía razón en las dos cosas: el hueco existe y lo deja un margen que no pinta el menú. Reproducido en un banco (`navgap.html` + `src/preview/navGap.tsx`, borrados al terminar): con la barra montada dentro del envoltorio que lleva `group-enter-left`, su `navBottom` es **1385 px** con una ventana de 844 — la barra se ancla al **contenido**, no a la pantalla. Medido con la animación ya terminada (`Animation.finish()`): el `transform` del envoltorio se queda en `matrix(1, 0, 0, 1, 0, 0)`, una identidad, porque `animation-fill-mode: both` la mantiene aplicada; y **cualquier `transform` distinto de `none` convierte ese elemento en el bloque contenedor de `position: fixed`** (CSS Transforms §3). O sea que `fixed inset-x-0 bottom-0` se resolvía contra la caja del contenido: en un tablero corto, la barra queda por encima del canto con la página viéndose debajo (el hueco), y en uno más largo que la pantalla se va fuera por abajo. Quitando la clase, el transform vuelve a `none` y la barra salta a 844. Arreglado en dos capas, porque una sola deja el fallo a medias: la animación pasa a **dos envoltorios que no contienen nada `fixed`** (el bloque del título y el cuerpo; la barra y los diálogos son hermanos, nunca descendientes) y además la clase **se retira por estado a los 280 ms** (`MOTION_MS`, la animación dura 220), así que ninguna transform sobrevive a la transición — eso protege también a las hojas, que **no** van por portal (`Sheet.tsx`), y la barra queda fuera de los envoltorios animados, así que ni se mueve durante los 220 ms. De paso, el activo de la barra deja de distinguirse solo por el tono: en el móvil es **el naranja de la marca** (`text-primary` sobre `bg-primary-soft`, medido `rgb(201, 63, 34)`), como pidió el dueño; en escritorio sigue la pastilla oscura que manda el token `tab-active`. `tsc` exit 0, **261 pruebas** en 25 ficheros, `build` verde; la geometría comprobada en Chromium a 390×844 (barra en el canto, corners a 7×) y la fila sticky en 1280×800. |
 | 2026-12-14 | **La barra del móvil se queda en iconos.** El dueño la vio bien de forma pero ancha y con demasiado aire: «en la versión de móvil yo creo que solo iconos, para que no quede tan ancho», y preguntó si el texto debe salir al pulsar o quedarse solo para accesibilidad. Se elige lo segundo: la etiqueta de cada pestaña pasa a `sr-only` (sigue en el árbol de accesibilidad, así que el botón conserva su nombre; `hidden` lo habría sacado también para el lector de pantalla en móvil) y vuelve a verse desde `sm`, donde la fila mantiene icono + texto como manda el token `tab-active`. El óvalo del activo deja de ocupar la pestaña entera y se pega al glifo (`size-11`, 44 px), que era justo lo que se veía como losa. La barra baja de **73,5 a 51 px** (medido en Chromium a 390×844 con `deviceScaleFactor` 2: `nav.height` 51, borde inferior en 844 = `innerHeight`, glifo activo 44 px frente a una pestaña de 95), el color sigue siendo el naranja de marca sobre `primary-soft`, y el estado se apoya en color **y** forma para no depender del color solo. Verificado en el árbol de accesibilidad (`Accessibility.getFullAXTree`): los cuatro botones siguen llamándose Wishes, Draw, Expenses y Members, y el `nav` «Group sections». En escritorio, medida de control: 46 px, `sticky`, pill activa `rgb(27, 42, 47)` con texto visible. `tsc` exit 0, **261 pruebas**, `build` verde. |
 | 2026-12-14 | **Margen bajo los iconos de la barra, medido sobre la captura del dueño.** Con la barra en solo iconos llegó la foto de su móvil (Android, WebAPK de Chrome: 1060×2376 = 390×873 CSS, factor 2,72) y el detalle que él describió —«un poco más de margen abajo opaco, porque se ve algo justo»—: muestreando el JPEG, el óvalo activo acababa en la fila 2306 y el blanco de la barra en la 2308, o sea **el icono tocaba el canto**; el `env(safe-area-inset-bottom)` de ese dispositivo vale **0** (la barra de gestos de Android queda fuera del web view, pintada con el `theme-color`), así que el `pb-[env(safe-area-inset-bottom)]` no aportaba nada y la barra quedaba en 51 px con 0 px por debajo. Ahora es `pb-[calc(env(safe-area-inset-bottom)_+_0.5rem)]`: 8 px medidos bajo el óvalo (7 px encima, 6 de padding más el borde) y **59 px** de barra, con el borde inferior en `innerHeight` y la regla presente en el CSS construido (`padding-bottom:calc(env(safe-area-inset-bottom) + .5rem)`). Sobre un iPhone el inset de 34 px se sigue sumando en vez de sustituirse. `tsc` exit 0, **261 pruebas**, `build` verde. |
+| 2026-12-16 | **T76: la barra y los gastos, atados a lo que la modalidad del grupo permite.** Cinco cosas del dueño, todas del mismo tipo: la interfaz ofrecía lo que el modo no usa y los gastos no contestaban a la pregunta. **Icono:** la pestaña de asociaciones deja el glifo de compartir (`share`, que es el de invitar) por una **mano tendida** — el `partner_exchange` que pidió el dueño no existe en la fuente que usamos: medido con la `woff2` de `@fontsource/material-icons` en Chromium, se pinta como palabra (384 px frente a 24 de un glifo), es de Material Symbols. **Interruptor:** `settings.enableAssociations`, encendido en `custom` y apagado en el resto, y `normalizeSettings` lo fuerza a `false` fuera de `directed` (sin aristas no hay subgrupo al que apuntar); apagarlo quita la pestaña y un enlace viejo cae en deseos. Sin reglas que desplegar: `settingsValid()` deja pasar claves desconocidas a propósito. **Mi lista:** el glifo de persona suelto junto al título pasa a botón con etiqueta «Ver mi lista» al lado de «Añadir un deseo» (`member.openMine` muere). **Gastos:** `summarizeMyExpenses()` (puro, 4 casos) da comprado, comprometido, presupuesto y restante, más lo que lleva el resto y mis regalos; **lo gastado en mí no aparece** (ni siendo admin) y **lo de los demás solo cuando la modalidad comparte precios**; una parte ilegible no suma cero (se avisa de que el total es parcial) y el desglose por regla queda plegado en un `<details>`. **Miembros y barra:** el roster es una herramienta — se ve donde el miembro elige a quién regala o lee los subgrupos, y en un sorteo uno-a-uno se queda para los admins —, así que «Salir del grupo» se muda a `LeaveGroupCard.tsx` y se pinta también en ajustes, y si solo queda **una sección** la barra no se dibuja. `visibleTabs`/`resolveTab` reciben el `viewer` con `isAdmin` por defecto `false`. Medido: `tsc` limpio, **269 pruebas**, `build` verde y las dos superficies vistas en Chromium a 390×844 y 1280×800 con un banco borrado al terminar; el paseo con dos cuentas sigue sin hacer. |
