@@ -191,8 +191,8 @@ export function SettingsTab({
     setBusy(true);
     try {
       const next = normalizeSettings(settings);
-      if (name.trim() && name.trim() !== group.name) await updateGroupName(group.id, name, group.inviteCode);
-      await updateGroupSettings(group.id, next);
+      if (name.trim() && name.trim() !== group.name) await updateGroupName(group.id, name, group.inviteCode, viewerUid);
+      await updateGroupSettings({ groupId: group.id, settings: next, actorUid: viewerUid, previous: group.settings });
       onSaved();
     } catch {
       onError(t('error.generic'));

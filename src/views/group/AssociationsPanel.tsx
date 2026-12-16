@@ -270,8 +270,8 @@ export function AssociationsPanel({
         <ul className="mt-4 space-y-2">
           {teams.map((team) => (
             <li key={team.id} className="rounded-xl border border-border p-3">
-              <p className="font-semibold">{team.name}</p>
-              <p className="text-sm">{team.memberUids.map((uid) => participantName(uid)).join(', ')}</p>
+              <p className="min-w-0 truncate font-semibold">{team.name}</p>
+              <p className="min-w-0 truncate text-sm">{team.memberUids.map((uid) => participantName(uid)).join(', ')}</p>
               <p className="text-sm text-muted">{team.spendMode === 'wallet' ? labels.wallet : labels.even}</p>
               <div className="mt-2 flex gap-2" hidden={!canAdminister}>
                 <button

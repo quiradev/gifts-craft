@@ -341,6 +341,47 @@ service cloud.firestore {
       allow delete: if signedIn() && governs(resource.data.groupId);
     }
 
+    // ── el Registro ────────────────────────────────────────────────────────────
+    // Append-only, one line per thing that happened: a member adds a line about something they
+    // did, every member reads them, and nobody edits or removes one. `at == request.time` pins the
+    // stamp to the server (a client cannot backdate an event), the type list keeps the reader from
+    // interpreting free text, and `keys().hasOnly(...)` keeps an event from growing into a copy of
+    // the data it talks about.
+    //
+    // Membership is the whole condition, and that is a decision: the two lines that happen before
+    // the caller is one (creating the group, joining it) are written *after* their batch commits,
+    // as a second write now that `isMember` answers yes. A `getAfter` escape hatch was the
+    // alternative and it was measured failing: a member's own line came back permission-denied
+    // because the branch is evaluated eagerly and a missing document makes it an error. A log that
+    // can refuse a real action is worse than a log that can miss a line.
+    match /groups/{gid}/events/{eventId} {
+      allow read: if isMember(gid);
+
+      allow update: if false;
+
+      // Not even the person who governs the group may remove a line: a record that can be
+      // rewritten is not a record. The price is declared and paid elsewhere — the group cascade
+      // does not touch the log, so tearing a group down leaves its events behind as documents
+      // nobody can read (the rule above needs a membership that no longer exists).
+      allow delete: if false;
+
+      allow create: if request.resource.data.actorUid == uid()
+        && request.resource.data.keys().hasOnly(['type', 'actorUid', 'subjectUid', 'detail', 'at'])
+        && request.resource.data.type in [
+             'group.created', 'group.renamed', 'settings.changed',
+             'member.joined', 'member.left', 'member.removed',
+             'admin.granted', 'admin.removed',
+             'draw.drawn', 'draw.cleared',
+           ]
+        && request.resource.data.at == request.time
+        && (request.resource.data.get('subjectUid', null) == null
+            || request.resource.data.subjectUid is string)
+        && (request.resource.data.get('detail', null) == null
+            || (request.resource.data.detail is string && request.resource.data.detail.size() <= 200))
+        && isMember(gid);
+    }
+
+
     // ── groups ─────────────────────────────────────────────────────────────────
     match /groups/{gid} {
       // `uid() in resource.data.memberUids` instead of `isMember(gid)`: the membership

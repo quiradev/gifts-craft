@@ -29,6 +29,7 @@ import {
   getDoc,
   getDocs,
   increment,
+  orderBy,
   query,
   runTransaction,
   serverTimestamp,
@@ -190,7 +191,7 @@ async function signInAs(record) {
   await auth.currentUser?.getIdToken(true);
 }
 
-async function cleanup(groupId, wishIds, code) {
+async function cleanup(groupId, wishIds, code, logGroupId = null) {
   if (EMULATOR) return 'skipped — the emulator keeps nothing once the process exits';
   const token = await adminToken();
   if (!token) {
@@ -203,6 +204,7 @@ async function cleanup(groupId, wishIds, code) {
       `groups/${groupId}/wishes/${wishId}/private/state`,
       `groups/${groupId}/wishes/${wishId}`,
     ]),
+    ...(logGroupId ? [`groups/${logGroupId}`] : []),
     `groups/${groupId}/members/${owner.uid}`,
     `groups/${groupId}/members/${member.uid}`,
     `groups/${groupId}/members/${other.uid}`,
@@ -407,6 +409,114 @@ async function main() {
   // group instead of offering to join twice.
   await check('member opening the link again can read their own membership', () =>
     getDoc(doc(db, 'groups', groupRef.id, 'members', member.uid)), { allow: true });
+
+  // ── el Registro (T78) ───────────────────────────────────────────────────────
+  // Append-only: a member adds a line, every member reads them, and nobody rewrites one. The shape
+  // is pinned (a closed type list and no free-form fields) so the reader never has to interpret a
+  // sentence written by a client.
+  //
+  // The log lives in its own group on purpose: the lines of a join and of the creation of a group
+  // are written *after* their batch commits (the rule asks for `isMember`, and a log that can
+  // refuse the action it is logging would be worse than a log missing a line), so this mirrors the
+  // two flows the app really runs — create a group, then write in its log.
+  const logRef = doc(collection(db, 'groups'));
+  const logCode = `L${suffix.slice(-5).toUpperCase()}`.padEnd(6, 'L');
+  if (process.env.RULES_DEBUG === '1') {
+    console.log(`DEBUG-ID | signed in as ${auth.currentUser?.uid} | member.uid ${member.uid}`);
+  }
+  await check('a founder creates a second group', () =>
+    setDoc(logRef, {
+      name: 'Log check',
+      inviteCode: logCode,
+      ownerUid: member.uid,
+      adminUids: [],
+      memberUids: [member.uid],
+      memberCount: 1,
+      settings: {},
+      exclusions: [],
+      assignments: {},
+    }), { allow: true });
+
+  await check('and their own membership document', () =>
+    setDoc(doc(db, 'groups', logRef.id, 'members', member.uid), {
+      uid: member.uid,
+      displayName: 'Test Member',
+      photoURL: '',
+      role: 'owner',
+      inviteCode: logCode,
+      joinedAt: serverTimestamp(),
+    }), { allow: true });
+
+  await check('and the first line of its log', () =>
+    setDoc(doc(collection(db, 'groups', logRef.id, 'events')), {
+      type: 'group.created',
+      actorUid: member.uid,
+      subjectUid: null,
+      detail: null,
+      at: serverTimestamp(),
+    }), { allow: true });
+
+  const eventRef = doc(collection(db, 'groups', logRef.id, 'events'));
+  await check('a member writes the line of a join afterwards', () =>
+    setDoc(eventRef, {
+      type: 'member.joined',
+      actorUid: member.uid,
+      subjectUid: member.uid,
+      detail: null,
+      at: serverTimestamp(),
+    }), { allow: true });
+
+  await check('a member writes a line that names the settings it changed', () =>
+    setDoc(doc(collection(db, 'groups', logRef.id, 'events')), {
+      type: 'settings.changed',
+      actorUid: member.uid,
+      subjectUid: null,
+      detail: 'enableMoneyTracking,visibilityMode',
+      at: serverTimestamp(),
+    }), { allow: true });
+
+  await check('every member reads the log', () =>
+    getDocs(query(collection(db, 'groups', logRef.id, 'events'), orderBy('at', 'desc'))), { allow: true });
+
+  await check('a written line cannot be edited', () =>
+    updateDoc(eventRef, { detail: 'nada' }), { allow: false });
+
+  await check('a written line cannot be deleted', () => deleteDoc(eventRef), { allow: false });
+
+  await check('an event type nobody knows is refused', () =>
+    setDoc(doc(collection(db, 'groups', logRef.id, 'events')), {
+      type: 'purchase',
+      actorUid: member.uid,
+      subjectUid: null,
+      detail: null,
+      at: serverTimestamp(),
+    }), { allow: false });
+
+  await check('the line cannot be backdated with the client clock', () =>
+    setDoc(doc(collection(db, 'groups', logRef.id, 'events')), {
+      type: 'group.renamed',
+      actorUid: member.uid,
+      subjectUid: null,
+      detail: null,
+      at: new Date(),
+    }), { allow: false });
+
+  await check('a stranger cannot write in the log', async () => {
+    await guestUser.ensure();
+    await signInAs(guest);
+    await setDoc(doc(collection(db, 'groups', logRef.id, 'events')), {
+      type: 'member.joined',
+      actorUid: guest.uid,
+      subjectUid: guest.uid,
+      detail: null,
+      at: serverTimestamp(),
+    });
+  }, { allow: false });
+
+  // The founder's own membership record is left behind on purpose, exactly as the main flow's
+  // creator record is: no admin can delete it while it is the owner's.
+  await signInAs(member);
+  await deleteDoc(logRef);
 
   // A third member, so the gift-state checks below have somebody who is neither the buyer nor
   // an admin. Same batch shape as the join above.
@@ -2221,7 +2331,7 @@ async function main() {
   await check('the group can still be closed with no creator inside (an admin does it)', () =>
     deleteDoc(groupRef), { allow: true });
 
-  const cleanupReport = await cleanup(groupRef.id, [wishRef.id, wish2Ref.id, legacyWishId], code);
+  const cleanupReport = await cleanup(groupRef.id, [wishRef.id, wish2Ref.id, legacyWishId], code, logRef.id);
 
   for (const record of [owner, member, other, guest]) {
     await signInAs(record);

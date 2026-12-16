@@ -79,7 +79,7 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
   const [wishesLoaded, setWishesLoaded] = useState(false);
   /** Photos picked off a phone, by wish id. Fetched once per wish, only for the ones that have one. */
   const [customImages, setCustomImages] = useState<Record<string, string>>({});
-  const fetchedImages = useRef(new Set<string>());
+  const fetchedImages = useRef(new Map<string, number>());
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showReveal, setShowReveal] = useState(false);
@@ -227,11 +227,19 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
    * `imageUrl == 'media'` is a pointer, not a URL: the picture lives in its own document under the
    * wish and is read here, once, so a list of twenty photos does not carry twenty data URLs in
    * every snapshot. A wish without one never asks.
+   *
+   * A read that comes back empty is **retried once**. It remembers the wish as fetched *before*
+   * knowing the answer, so one transient failure (a 429, a lost connection, a rules release that
+   * landed a second late) left that card showing initials for the rest of the session while the
+   * sheet — which reads the same document when it opens — showed the photo. Two attempts, then it
+   * gives up: a card is not worth a retry loop.
    */
   useEffect(() => {
     for (const wish of visibleWishes) {
-      if (wish.imageUrl !== WISH_IMAGE_REF || fetchedImages.current.has(wish.id)) continue;
-      fetchedImages.current.add(wish.id);
+      if (wish.imageUrl !== WISH_IMAGE_REF) continue;
+      const attempts = fetchedImages.current.get(wish.id) ?? 0;
+      if (attempts >= 2) continue;
+      fetchedImages.current.set(wish.id, attempts + 1);
       void readWishImage(groupId, wish).then((src) => {
         if (!src) return;
         setCustomImages((current) => ({ ...current, [wish.id]: src }));

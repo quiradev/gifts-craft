@@ -4,7 +4,7 @@ Este fichero existe para que no haya que recordar nada de memoria: **lo que est�
 no está aplicado**, en orden, con los comandos listos para pegar. Se tacha al hacerlo y se borra
 cuando esté todo.
 
-Última actualización: **2026-12-16, 11:40 UTC**.
+Última actualización: **2026-12-16, 17:30 UTC**.
 
 ## Estado de un vistazo
 
@@ -23,6 +23,8 @@ cuando esté todo.
 | Subgrupos y asociaciones (T73) | **Desplegadas y verificadas**: `teams` y `associations` con lectura del grupo y escritura de dueño/admin; la pestaña aparece en topología `directed` (preset «custom») y expone el sorteo. |
 | Barra inferior del grupo | **Publicada**; el hueco de debajo era el `transform` de la animación de entrada (arreglado 2026-12-14) y en el móvil es **solo iconos** (59 px, 8 px de aire bajo el icono, etiqueta solo para el lector de pantalla, activo en naranja con el óvalo pegado al icono). **Falta verla en tu teléfono**; lo demás está medido en Chromium. |
 | Barra y gastos (T76 + T77) | **Publicada** el 2026-12-16 (run `49832804696`, tres jobs en verde: Pages, Hosting y reglas): mano tendida en vez del icono de compartir, interruptor de «Partner Exchange» (subgrupos) donde aplica, «Ver mi lista» con etiqueta, «No regalar» en el tablero de deseos, gastos centrados en tu gasto y barra que desaparece con una sola sección. **Falta verlo en tu teléfono.** |
+| Registro del grupo (T79) | **Sin publicar, y con reglas nuevas**: el push despliega `groups/{gid}/events` (append-only, sin borrado). Verificado en el emulador local, no en producción. |
+| Enlace en píldora (T80) | **Sin publicar**: el enlace de un deseo sale como píldora con su dominio en vez de la URL cruda, y los textos largos ya no desbordan. Sin reglas. |
 | Paseo de dos cuentas | **No hecho** por el agente (requiere tu navegador y dos sesiones). Es el único hueco que queda en la interfaz. |
 
 ## 1. Qué acaba de entrar en producción (reglas)
@@ -213,6 +215,40 @@ Qué mirar en el móvil, en dos minutos:
 **Lo que el agente no ha podido probar:** el paseo con dos cuentas reales. `tsc`, **269 pruebas** y
 `build` están en verde y las pantallas se han mirado en Chromium a 390×844 y 1280×800, pero un grupo
 vivo con dos sesiones es cosa tuya.
+
+## 10. Lo que trae el despliegue siguiente (T78 + T79 + T80)
+
+Un push y nada más: el job `firestore` del workflow publica `firestore.rules`, que ahora incluye la
+colección del Registro. **Si el despliegue de reglas falla, no pasa nada**: el ruleset viejo sigue en
+pie y el bundle nuevo seguiría funcionando (la app escribe eventos y, si la regla no está, los pierde
+en silencio — por eso conviene mirar el run).
+
+Qué mirar, en dos minutos:
+
+1. **Miembros → Registro**: conmutador arriba, como en Deseos. Debe listar lo que ha pasado en el
+   grupo (quién entró, quién es admin, cuándo se sorteó, qué reglas cambiaron) de lo más reciente a
+   lo más antiguo. Un grupo viejo empieza vacío: el registro no se rellena hacia atrás, empieza a
+   contar desde el despliegue.
+2. **Un enlace largo**: pega una URL de 300 caracteres en un deseo y mira la tarjeta. Debe salir una
+   píldora con el dominio (`pccomponentes.com`) y nada desbordado; al abrir el deseo, esa píldora
+   abre la página.
+3. **Subgrupos**: el interruptor de Partner Exchange y la mano tendida, como en el despliegue
+   anterior.
+
+## 11. Aviso: datos de prueba en el proyecto de verdad (16 dic)
+
+La primera tanda de comprobaciones de reglas de T79 se corrió **contra el proyecto real** en lugar del
+emulador (faltaba `RULES_EMULATOR=1` en el comando). Consecuencia: quedaron en Firestore los
+documentos de esas pasadas — grupos llamados **`Rules check`**, **`Log check`** y **`fresh`** con sus
+miembros, deseos, invitaciones y perfiles — y en Authentication las cuentas de prueba
+`giftscraft-owner-…@example.com`, `giftscraft-member-…`, `giftscraft-guest-…` y
+`giftscraft-other-…`. El script limpia lo suyo solo cuando tiene credenciales de administrador
+(`firebase login`), y no las tenía, así que no limpió nada.
+
+Los documentos se pueden borrar desde la consola de Firebase (Firestore → grupos con esos nombres) y
+las cuentas desde Authentication → Users. Si prefieres un comando, se escribe un script de limpieza
+con la cuenta de servicio de despliegue (borra por nombre de grupo y por prefijo de email) y se corre
+una vez. No afectan a nada de la app: son datos de un grupo que nadie ve.
 
 ## Lo que NO hay que hacer
 

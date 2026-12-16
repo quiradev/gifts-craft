@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useI18n } from '../i18n';
 import type { TranslationKey } from '../i18n';
 import { Icon } from './Icon';
+import { LinkPill } from './LinkPill';
 import { formatMoney } from '../lib/money';
 import { effectiveStatus, isIdeaWish, isRecipientBlind, visibleBuyers, wishImageSrc } from '../lib/wishes';
 import type { Wish } from '../lib/wishes';
@@ -100,7 +101,6 @@ export function WishCard({
   const loaded = wish.state !== null;
   const buyers = visibleBuyers({ settings, wish, viewerUid });
   const price = wish.state?.priceCents ?? null;
-  const store = wish.storeName ?? wish.url;
   const image = imageSrc ?? wishImageSrc(wish, null);
 
   return (
@@ -149,7 +149,7 @@ export function WishCard({
             <span className="mt-1 block line-clamp-2 text-sm text-muted">{wish.description}</span>
           ) : null}
 
-          <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+          <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
             {settings.enableMoneyTracking && !isIdeaWish(wish) ? (
               <span className="numeric">
                 {price !== null
@@ -160,7 +160,14 @@ export function WishCard({
                       null}
               </span>
             ) : null}
-            {store ? <span className="truncate">{store}</span> : null}
+            {/* The link, as a pill with its domain: a pasted URL is a few hundred characters with
+                no spaces in it, so the card could not wrap it and paid for it with its layout.
+                Tapping the card opens the item, and there the pill *is* the link. */}
+            {wish.url ? (
+              <LinkPill url={wish.url} label={wish.storeName} interactive={false} />
+            ) : wish.storeName ? (
+              <span className="min-w-0 truncate">{wish.storeName}</span>
+            ) : null}
             {wish.priority !== null ? (
               <span
                 className="inline-flex items-center gap-0.5"
@@ -178,7 +185,7 @@ export function WishCard({
           </span>
 
           {!blind && loaded && buyers.length > 0 ? (
-            <span className="mt-1 block text-xs text-muted">
+            <span className="mt-1 block truncate text-xs text-muted">
               {buyers
                 .map((buyer) =>
                   buyer.isMe

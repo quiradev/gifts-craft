@@ -155,9 +155,12 @@ merging them back was a manual job).
 | T75 | El precio se ve según la modalidad, y un secreto solo se comparte con quien también regala a esa persona | `default` | T70, T74 | `t_5bd975a5` | done · `src/lib/audience.ts` + 15 pruebas · 261 tests · tsc 0 |
 | T76 | La barra y los gastos, según lo que el grupo permite: mano tendida en vez del icono de compartir, interruptor de Partner Exchange, «Ver mi lista» con etiqueta, gastos personales y barra que desaparece cuando solo queda una sección | `default` | T73, T75 | — | done · 269 tests · tsc y build verdes · medido a 390×844 y 1280×800 |
 | T77 | La lista negra en el tablero: un botón cambia entre los deseos y lo que cada persona ha pedido que no le regalen | `default` | T76 | — | done · primera versión · medido a 390×844 y 1280×800 |
+| T78 | El dinero de una reserva: reservar sin importe, por qué no se puede uno apuntar, y corregir tu parte | `default` | T77 | — | done · commit `8672c73` · 269 tests · tsc y build verdes |
+| T79 | El Registro del grupo: una colección que solo crece, con la línea de cada hecho, dentro de la pestaña de Miembros | `default` | T37 | — | done · reglas nuevas verificadas en el emulador · 279 tests · tsc y build verdes |
+| T80 | El enlace, como píldora con su dominio, y ningún texto largo rompiendo una tarjeta | `default` | T77 | — | done · `domainOf` con 4 casos · medido a 390×844 y 1280×800 (scrollWidth == viewport) |
 
 `—` in the Kanban column means the task was delivered in the foreground by the orchestrator,
-so there was never a card to claim: T10, T11, T14, T18, T19, T48, T76 and T77 are execution records in
+so there was never a card to claim: T10, T11, T14, T18, T19, T48, T76–T80 are execution records in
 this log rather than on the board. Everything else has a card, and the card is the execution record.
 
 ### T76 — La barra y los gastos, según lo que el grupo permite (done)
@@ -243,6 +246,78 @@ deseos y borrar el botón: por eso la regla de negocio no se movió a ningún si
 datos y sus permisos ya estaban probados), `build` verde, y las dos vistas miradas en Chromium a
 **390×844** y **1280×800** con el banco de pruebas borrado al terminar (cambio de vista incluido,
 pulsando el botón, no solo montado).
+
+### T79 — El Registro del grupo (done)
+
+El dueño lo pidió el 2026-12-12 (`docs/GROUP-HISTORY.md §3`) y esta es su primera mitad: **una línea
+por hecho, en una colección que solo crece**.
+
+```
+groups/{gid}/events/{eventId}   { type, actorUid, subjectUid, detail, at }
+```
+
+Lo que entra en esta versión: grupo creado, renombrado, reglas cambiadas, entradas, salidas,
+expulsiones, roles y sorteo. **Lo que no**: los hechos de un regalo (reservado, comprado). No es un
+olvido: un evento de compra en la colección del grupo lo leería el destinatario, y la ceguera del
+destinatario es la promesa de la app; esos eventos necesitan su propia ruta por deseo, y fingirlos
+ahora sería mentir en el registro. Se dice en el módulo, en los catálogos y aquí.
+
+Cuatro decisiones que costaron una vuelta cada una:
+
+1. **Referencias, no copias.** Un evento guarda uids; el nombre se resuelve al pintar desde la ficha
+   de miembro. Es lo que pidió el dueño («sin duplicar datos») y lo que hace que un cambio de nombre
+   cuente el pasado con el nombre de hoy.
+2. **Ningún evento puede hacer fallar la acción que registra.** La primera versión escribía la línea
+   del alta y la de la creación del grupo *dentro* de su batch, con una rama `getAfter` en la regla;
+   medida en el emulador, esa rama devolvía `permission-denied` (se evalúa con avaricia y un
+   documento ausente la convierte en error). Ahora esas dos líneas se escriben **después** de su
+   batch, cuando `isMember` ya contesta que sí: mejor un registro al que le falta una línea que un
+   alta que falla por culpa del registro.
+3. **Sin borrado, ni para el que gobierna.** Probado: con `allow delete: if governs(gid)` el dueño
+   podía borrar líneas sueltas, y eso es un registro reescribible. El precio, declarado: la cascada
+   de borrado del grupo **no toca el registro**, así que un grupo deshecho deja sus eventos como
+   documentos que ya nadie puede leer (la lectura exige una pertenencia que ya no existe).
+4. **La frase no vive en el motor.** `src/lib/events.ts` devuelve claves y nombres; los textos están
+   en los catálogos. El detalle de un cambio de reglas son los **nombres de los campos** que
+   cambiaron (`enableMoneyTracking,visibilityMode`), nunca sus valores: el evento no es una segunda
+   copia de los ajustes.
+
+**Dónde vive en la interfaz**: dentro de la pestaña de Miembros, con el mismo conmutador que el
+tablero de deseos («Miembros / Registro») — lo pidió así el dueño, y la barra de abajo ya va llena en
+un móvil. Se suscribe **solo al abrirse**, y pinta la fecha con `Intl` en la lengua de quien mira.
+
+**Verificado**: `scripts/verify-rules.mjs` gana 9 casos (línea del fundador, línea del alta escrita
+después, campos cambiados, lectura por un miembro, edición prohibida, borrado prohibido, tipo
+desconocido, fecha del cliente rechazada, desconocido que no escribe) y la suite corre **entera en el
+emulador local** (Firestore + Auth, con un JRE descargado en `/opt/data/tools`, sin tocar el
+proyecto): todo verde. `tsc` limpio, **279 pruebas**, `build` verde.
+
+### T80 — El enlace, como píldora (done)
+
+El dueño: «si se pone una URL muy grande o muy larga… habría que acortar o directamente poner solo el
+dominio como una píldora, con el icono de un enlace». Una URL pegada son 300 caracteres **sin
+espacios**: no puede partirse, así que o desborda la tarjeta o se corta a mitad de palabra. Ahora
+`domainOf()` (`src/lib/metadata.ts`, 4 casos) saca el dominio y `LinkPill` lo pinta con el glifo de la
+cadena.
+
+**Dos formas en el mismo componente, y es deliberado**: la tarjeta entera es **un `<button>`** (un
+toque abre el deseo), y un `<a>` dentro de un `<button>` no es HTML válido — así que ahí la píldora es
+la señal visual (y el título del elemento lleva la URL completa); en la hoja, donde el deseo está
+abierto, la píldora **es el enlace** y abre la página. Ambas truncan con puntos suspensivos.
+
+De paso, la clase entera de fallo que el dueño pedía atajar («que en ninguno de los sitios pase
+esto»): un hijo de flex sin `min-w-0` no encoge, así que `truncate` no truncaba nada. Corregido en la
+fila de metadatos de la tarjeta, en los nombres de compradores, en los equipos y en el reparto.
+
+**Y una cosa más, sobre la foto**: el tablero leía la foto de cada deseo **una sola vez por sesión** y
+marcaba el deseo como leído *antes* de saber la respuesta, así que un fallo pasajero (429, red caída,
+reglas que llegan un segundo tarde) dejaba esa tarjeta con las iniciales para el resto de la sesión
+mientras la hoja — que lee el mismo documento al abrirse — sí enseñaba la foto. Ahora se reintenta una
+vez y luego se rinde.
+
+**Verificado**: `tsc`, **279 pruebas**, `build`, y las dos superficies miradas en Chromium a
+**390×844** y **1280×800** con una URL de más de 300 caracteres: sin desbordes
+(`document.scrollWidth === innerWidth` en las dos anchuras) y con la píldora en su sitio.
 
 ### T18 — Deleting a group (done)
 Owner-only, in the rules tab, behind a two-step confirmation. It is a **cascade**: subcollections
@@ -1139,3 +1214,4 @@ limits that matter. Each claim labelled `confirmed` / `measured` / `estimated`.
 | 2026-12-14 | **Margen bajo los iconos de la barra, medido sobre la captura del dueño.** Con la barra en solo iconos llegó la foto de su móvil (Android, WebAPK de Chrome: 1060×2376 = 390×873 CSS, factor 2,72) y el detalle que él describió —«un poco más de margen abajo opaco, porque se ve algo justo»—: muestreando el JPEG, el óvalo activo acababa en la fila 2306 y el blanco de la barra en la 2308, o sea **el icono tocaba el canto**; el `env(safe-area-inset-bottom)` de ese dispositivo vale **0** (la barra de gestos de Android queda fuera del web view, pintada con el `theme-color`), así que el `pb-[env(safe-area-inset-bottom)]` no aportaba nada y la barra quedaba en 51 px con 0 px por debajo. Ahora es `pb-[calc(env(safe-area-inset-bottom)_+_0.5rem)]`: 8 px medidos bajo el óvalo (7 px encima, 6 de padding más el borde) y **59 px** de barra, con el borde inferior en `innerHeight` y la regla presente en el CSS construido (`padding-bottom:calc(env(safe-area-inset-bottom) + .5rem)`). Sobre un iPhone el inset de 34 px se sigue sumando en vez de sustituirse. `tsc` exit 0, **261 pruebas**, `build` verde. |
 | 2026-12-16 | **T76: la barra y los gastos, atados a lo que la modalidad del grupo permite.** Cinco cosas del dueño, todas del mismo tipo: la interfaz ofrecía lo que el modo no usa y los gastos no contestaban a la pregunta. **Icono:** la pestaña de asociaciones deja el glifo de compartir (`share`, que es el de invitar) por una **mano tendida** — el `partner_exchange` que pidió el dueño no existe en la fuente que usamos: medido con la `woff2` de `@fontsource/material-icons` en Chromium, se pinta como palabra (384 px frente a 24 de un glifo), es de Material Symbols. **Interruptor:** `settings.enableAssociations`, encendido en `custom` y apagado en el resto, y `normalizeSettings` lo fuerza a `false` fuera de `directed` (sin aristas no hay subgrupo al que apuntar); apagarlo quita la pestaña y un enlace viejo cae en deseos. Sin reglas que desplegar: `settingsValid()` deja pasar claves desconocidas a propósito. **Mi lista:** el glifo de persona suelto junto al título pasa a botón con etiqueta «Ver mi lista» al lado de «Añadir un deseo» (`member.openMine` muere). **Gastos:** `summarizeMyExpenses()` (puro, 4 casos) da comprado, comprometido, presupuesto y restante, más lo que lleva el resto y mis regalos; **lo gastado en mí no aparece** (ni siendo admin) y **lo de los demás solo cuando la modalidad comparte precios**; una parte ilegible no suma cero (se avisa de que el total es parcial) y el desglose por regla queda plegado en un `<details>`. **Miembros y barra:** el roster es una herramienta — se ve donde el miembro elige a quién regala o lee los subgrupos, y en un sorteo uno-a-uno se queda para los admins —, así que «Salir del grupo» se muda a `LeaveGroupCard.tsx` y se pinta también en ajustes, y si solo queda **una sección** la barra no se dibuja. `visibleTabs`/`resolveTab` reciben el `viewer` con `isAdmin` por defecto `false`. Medido: `tsc` limpio, **269 pruebas**, `build` verde y las dos superficies vistas en Chromium a 390×844 y 1280×800 con un banco borrado al terminar; el paseo con dos cuentas sigue sin hacer. |
 | 2026-12-16 | **T77: la lista negra, en el tablero.** El dueño: «en la parte de deseos se pudiera ver lo que no quieren que se les regale… ahora mismo solo puedo ver eso si me meto en la lista de alguien», y pidió un botón que cambie la vista, con la idea de iterar según cómo se vea. El dato ya era del grupo (`Member.avoid`: lo lee cualquiera, lo escribe su dueño), así que no hay reglas ni escrituras nuevas: falta era la vista. El tablero de deseos gana un conmutador **«Sus deseos / No regalar»** (dos botones con `aria-pressed`, a ancho completo en el móvil y del tamaño del texto desde `sm`), y `AvoidBoard` (`src/components/AvoidBoard.tsx`, presentacional) pinta una tarjeta por persona con sus términos como chips, «Editar la mía» en la propia y un hueco dicho en voz alta donde no hay nada. Medido: `tsc` limpio, **269 pruebas**, `build` verde y las dos vistas en Chromium a **390×844** y **1280×800** con el banco borrado al terminar (el cambio de vista pulsado, no solo montado), y de paso dos retoques que la captura de escritorio pidió: el conmutador deja de estirarse a lo ancho y las tarjetas pasan a dos columnas desde `sm`. Es una primera versión a propósito: si en el teléfono estorba, se cambia por chips bajo cada nombre y se borra el botón. |
+| 2026-12-16 | **T79 + T80: el Registro del grupo, y el enlace como píldora.** El Registro (`groups/{gid}/events`, append-only) entra con los hechos del grupo — creado, renombrado, reglas, entradas, salidas, expulsiones, roles y sorteo — dentro de la pestaña de Miembros con el mismo conmutador que el tablero de deseos; los hechos de un regalo quedan para su propia ruta, porque un evento de compra en la colección del grupo lo leería el destinatario. Tres cosas se midieron en lugar de suponerse: una rama `getAfter` en la regla devolvía `permission-denied` (se evalúa con avaricia y un documento ausente la convierte en error), así que la línea del alta y la del grupo recién creado se escriben **después** de su batch, cuando `isMember` ya contesta que sí; `allow delete: if governs(gid)` dejaba al dueño borrar líneas sueltas, así que el borrado queda prohibido del todo y la cascada del grupo **no toca** el registro (precio declarado: eventos ilegibles para siempre); y la primera verificación de reglas que corrí **fue contra el proyecto real** por no poner `RULES_EMULATOR=1` — ver nota aparte. De paso, el enlace de un deseo pasa de URL cruda a **píldora con su dominio** (`domainOf` + `LinkPill`): una URL pegada no tiene espacios, así que no se parte y se lleva por delante la tarjeta; la píldora es visual dentro de la tarjeta (que es un `<button>`, y un `<a>` dentro no es HTML válido) y **es el enlace** en la hoja. Y la clase de fallo que pedía atajar el dueño: un hijo de flex sin `min-w-0` no encoge, así que `truncate` no truncaba — corregido en la tarjeta, en los compradores, en los equipos y en el reparto. La foto del tablero se leía una sola vez por sesión y se marcaba como leída antes de saber la respuesta: ahora reintenta una vez. `tsc` limpio, **279 pruebas**, `build` verde, suite de reglas **verde en el emulador local** y las dos superficies medidas a 390×844 y 1280×800 (sin desbordes). |

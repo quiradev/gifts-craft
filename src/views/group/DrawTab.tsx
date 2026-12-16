@@ -78,7 +78,7 @@ export function DrawTab({
         );
         return;
       }
-      await saveAssignments(group.id, result.assignments, memberUids, exclusions);
+      await saveAssignments(group.id, result.assignments, memberUids, exclusions, viewerUid);
       onInfo(t('draw.done', { count: memberUids.length, attempts: result.attempts }));
     } catch {
       onError(t('error.generic'));
@@ -184,8 +184,8 @@ export function DrawTab({
           <ul className="mt-2 space-y-1 text-sm">
             {Object.entries(group.assignments).map(([giver, targets]) => (
               <li key={giver} className="flex items-center justify-between gap-2">
-                <span className="truncate">{namesByUid.get(giver) ?? giver}</span>
-                <span className="truncate text-muted">
+                <span className="min-w-0 truncate">{namesByUid.get(giver) ?? giver}</span>
+                <span className="min-w-0 truncate text-muted">
                   → {targets.map((uid) => namesByUid.get(uid) ?? uid).join(', ')}
                 </span>
               </li>

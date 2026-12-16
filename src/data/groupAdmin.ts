@@ -16,6 +16,8 @@ import { db } from '../firebase';
 import { normalizeSettings } from '../lib/settings';
 import type { GroupSettings } from '../lib/settings';
 import { validateAssignments } from '../lib/draw';
+import { settingFieldsDetail } from '../lib/events';
+import { newEvent } from './events';
 import type { Exclusion, Group } from './groups';
 import { AppError } from './groups';
 
@@ -32,12 +34,25 @@ function requireDb() {
   return db;
 }
 
-export async function updateGroupSettings(groupId: string, settings: GroupSettings): Promise<void> {
+export async function updateGroupSettings(input: {
+  groupId: string;
+  settings: GroupSettings;
+  actorUid: string;
+  /** The rules as the form opened them: lets the log name what changed without a read. */
+  previous: GroupSettings;
+}): Promise<void> {
   const firestore = requireDb();
-  await updateDoc(doc(firestore, 'groups', groupId), {
-    settings: normalizeSettings(settings),
-    updatedAt: serverTimestamp(),
-  });
+  const settings = normalizeSettings(input.settings);
+  const detail = settingFieldsDetail(input.previous, settings);
+  const batch = writeBatch(firestore);
+  batch.update(doc(firestore, 'groups', input.groupId), { settings, updatedAt: serverTimestamp() });
+  // Saving the form without touching a rule is not a change: no line. A log that repeats itself
+  // is a log nobody reads.
+  if (detail) {
+    const event = newEvent(input.groupId, { type: 'settings.changed', actorUid: input.actorUid, detail });
+    batch.set(event.ref, event.data);
+  }
+  await batch.commit();
 }
 
 /**
@@ -82,7 +97,12 @@ export function normalizeAvoid(entries: string[]): string[] {
  * So the rename is one batch: the group and its invite, or the card would keep announcing the
  * old name for ever.
  */
-export async function updateGroupName(groupId: string, name: string, inviteCode: string): Promise<void> {
+export async function updateGroupName(
+  groupId: string,
+  name: string,
+  inviteCode: string,
+  actorUid: string,
+): Promise<void> {
   const firestore = requireDb();
   const trimmed = name.trim().slice(0, 80);
   if (trimmed.length === 0) throw new AppError('unavailable');
@@ -91,6 +111,8 @@ export async function updateGroupName(groupId: string, name: string, inviteCode:
   if (inviteCode) {
     batch.update(doc(firestore, 'invites', inviteCode), { groupName: trimmed });
   }
+  const event = newEvent(groupId, { type: 'group.renamed', actorUid });
+  batch.set(event.ref, event.data);
   await batch.commit();
 }
 
@@ -119,16 +141,26 @@ export async function saveAssignments(
   assignments: Record<string, string[]>,
   memberUids: string[],
   exclusions: Exclusion[],
+  actorUid: string,
 ): Promise<void> {
   const firestore = requireDb();
   const check = validateAssignments(memberUids, assignments, exclusions);
   if (!check.ok) throw new AppError('collision');
-  await updateDoc(doc(firestore, 'groups', groupId), {
+  const batch = writeBatch(firestore);
+  batch.update(doc(firestore, 'groups', groupId), {
     assignments,
     assignmentsDrawnAt: serverTimestamp(),
     assignmentsRevealedAt: null,
     updatedAt: serverTimestamp(),
   });
+  // An empty table is the draw being invalidated (a member left, the rules changed): the log says
+  // which of the two happened instead of one vague "the draw changed".
+  const event = newEvent(groupId, {
+    type: Object.keys(assignments).length === 0 ? 'draw.cleared' : 'draw.drawn',
+    actorUid,
+  });
+  batch.set(event.ref, event.data);
+  await batch.commit();
 }
 
 /** Only the owner moves roles, and only between admin and member. */
@@ -154,6 +186,12 @@ export async function setMemberRole(
 
     tx.update(groupRef, { adminUids: next, updatedAt: serverTimestamp() });
     tx.update(doc(firestore, 'groups', groupId, 'members', memberUid), { role });
+    const event = newEvent(groupId, {
+      type: role === 'admin' ? 'admin.granted' : 'admin.removed',
+      actorUid: ownerUid,
+      subjectUid: memberUid,
+    });
+    tx.set(event.ref, event.data);
   });
 }
 
@@ -234,6 +272,8 @@ export async function leaveGroup(
     batch.update(doc(firestore, 'groups', groupId, 'members', successorUid), { role: 'admin' });
   }
   batch.set(doc(firestore, 'users', uid), { groupIds: arrayRemove(groupId) }, { merge: true });
+  const event = newEvent(groupId, { type: 'member.left', actorUid: uid, subjectUid: uid });
+  batch.set(event.ref, event.data);
   await batch.commit();
 }
 
@@ -248,7 +288,7 @@ export async function leaveGroup(
  * removal grants nothing. Nobody can remove the owner, and nobody can remove themselves: that is
  * `leaveGroup`.
  */
-export async function removeMember(groupId: string, victimUid: string): Promise<void> {
+export async function removeMember(groupId: string, victimUid: string, actorUid: string): Promise<void> {
   const firestore = requireDb();
   const batch = writeBatch(firestore);
   batch.update(doc(firestore, 'groups', groupId, 'members', victimUid), {
@@ -260,6 +300,10 @@ export async function removeMember(groupId: string, victimUid: string): Promise<
     adminUids: arrayRemove(victimUid),
     updatedAt: serverTimestamp(),
   });
+  // The victim cannot read this: by the time the batch lands they are out, and the log is only for
+  // the people still inside. Their name is the reference the record already holds.
+  const event = newEvent(groupId, { type: 'member.removed', actorUid, subjectUid: victimUid });
+  batch.set(event.ref, event.data);
   await batch.commit();
 }
 
@@ -342,6 +386,10 @@ export async function deleteGroupCascade(groupId: string, requesterUid: string):
     // locking the creator out of their own group by hand), and that guard is worth more than one
     // orphan document under a group that no longer exists.
     ...members.docs.filter((member) => member.id !== group.ownerUid).map((member) => member.ref),
+    // The log is deliberately absent: its rule forbids even the governing admin from deleting a
+    // line, so a group torn down leaves its events behind as documents nobody can read (they need
+    // a membership that no longer exists). An unreadable record is a better price than an
+    // erasable one.
   ];
 
   // The invite goes before its group: its delete rule names the group as the owner's, so it

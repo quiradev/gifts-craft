@@ -56,6 +56,27 @@ export function storeNameFromUrl(url: string): string | null {
   }
 }
 
+/**
+ * The domain of a link — what a pill shows instead of the URL.
+ *
+ * A pasted link is often 300 characters of tracking and breadcrumbs, and printing it is how a card
+ * loses its layout: the string has no spaces, so it cannot wrap, and every host either overflows or
+ * cuts mid-token. The domain is the part a person recognises ("esta es de Amazon"), it is short
+ * enough for a phone, and the full URL is still one tap away (`LinkPill` opens it).
+ *
+ * Returns `null` for anything that is not a link, and drops `www.` because nobody reads it.
+ */
+export function domainOf(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const url = new URL(raw.trim());
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    return url.host.replace(/^www\./, '') || null;
+  } catch {
+    return null;
+  }
+}
+
 /** Retailers offered as one-click search cards. Adding one is a data change, not a UI change. */
 export const STORE_SEARCH: { id: string; name: string; url: (query: string) => string }[] = [
   { id: 'amazon', name: 'Amazon.es', url: (q) => `https://www.amazon.es/s?k=${q}` },

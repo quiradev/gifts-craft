@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../i18n';
 import { Sheet, inputClass } from './Sheet';
+import { LinkPill } from './LinkPill';
 import type { Wish } from '../lib/wishes';
 import { canEditWish, canJoin, canRelease, effectiveStatus, isRecipientBlind, projectBudget } from '../lib/wishes';
 import { canUndoPurchase } from '../lib/purchaseUndo';
@@ -305,17 +306,16 @@ export function WishDetailSheet({
           <p className="whitespace-pre-line text-sm leading-relaxed">{wish.description}</p>
         ) : null}
 
+        {/* The store's name and the domain, never the raw URL: a pasted link does not wrap and
+            would push the sheet around. The pill is the real link here — this is the screen where
+            the item is open. */}
         {wish.url ? (
-          <a
-            href={wish.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="block truncate text-sm font-semibold text-secondary underline decoration-dotted underline-offset-2"
-          >
-            {wish.storeName ?? wish.url}
-          </a>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {wish.storeName ? <span className="min-w-0 truncate text-sm text-muted">{wish.storeName}</span> : null}
+            <LinkPill url={wish.url} className="text-xs" />
+          </div>
         ) : wish.storeName ? (
-          <p className="text-sm text-muted">{wish.storeName}</p>
+          <p className="min-w-0 truncate text-sm text-muted">{wish.storeName}</p>
         ) : null}
 
         {canEdit && onEdit ? (

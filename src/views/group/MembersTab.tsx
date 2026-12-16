@@ -5,6 +5,7 @@ import type { Group, Member } from '../../data/groups';
 import { Menu } from '../../components/Menu';
 import type { MenuItem } from '../../components/Menu';
 import { LeaveGroupCard } from '../../components/LeaveGroupCard';
+import { LogPanel } from './LogPanel';
 
 export function MembersTab({
   group,
@@ -29,6 +30,11 @@ export function MembersTab({
   onRemoved: (name: string) => void;
 }) {
   const { t } = useI18n();
+  /**
+   * Miembros y Registro son dos vistas de la misma sección, como los deseos y la lista negra: un
+   * botón en la cabecera en vez de otra pestaña en la barra de abajo, que en el móvil ya va llena.
+   */
+  const [view, setView] = useState<'members' | 'log'>('members');
   const [confirmingUid, setConfirmingUid] = useState<string | null>(null);
   const [removingUid, setRemovingUid] = useState<string | null>(null);
 
@@ -43,7 +49,7 @@ export function MembersTab({
   const remove = async (member: Member) => {
     setRemovingUid(member.uid);
     try {
-      await removeMember(group.id, member.uid);
+      await removeMember(group.id, member.uid, viewerUid);
       onRemoved(member.displayName);
     } catch {
       onError(t('error.generic'));
@@ -55,7 +61,32 @@ export function MembersTab({
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4">
-      <h2 className="font-display text-xl font-bold">{t('members.title')}</h2>
+      <h2 className="font-display text-xl font-bold">{t(view === 'log' ? 'log.title' : 'members.title')}</h2>
+
+      <div
+        role="group"
+        aria-label={t('log.board.label')}
+        className="flex gap-1 rounded-xl border border-border bg-surface p-1 sm:w-fit"
+      >
+        {(['members', 'log'] as const).map((id) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={view === id}
+            onClick={() => setView(id)}
+            className={`touch-target flex-1 rounded-lg px-3 py-1.5 text-sm font-semibold sm:flex-none ${
+              view === id ? 'bg-secondary text-neutral' : 'text-muted hover:text-secondary'
+            }`}
+          >
+            {t(id === 'log' ? 'log.tab' : 'members.title')}
+          </button>
+        ))}
+      </div>
+
+      {view === 'log' ? (
+        <LogPanel groupId={group.id} namesByUid={new Map(members.map((member) => [member.uid, member.displayName]))} />
+      ) : (
+        <>
       <p className="text-sm text-muted">{t('members.rolesHint')}</p>
 
       <ul className="space-y-2">
@@ -173,6 +204,8 @@ export function MembersTab({
         onLeft={onLeft}
         onError={onError}
       />
+        </>
+      )}
     </div>
   );
 }
