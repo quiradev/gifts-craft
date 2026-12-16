@@ -321,6 +321,12 @@ se comprueba en las anotaciones del run o en la consola de Firebase (Firestore �
 release). Desde este push, si `firestore.rules` cambia y no se puede publicar, el job **falla** en vez
 de avisar.
 
+**Comprobado el 2026-12-17 a las 22:08 UTC (runs `#66`, commit `f1cfde0`):** el workflow **sigue sin
+poder publicar** —«Firestore rules NOT deployed: The service account needs
+roles/firebaserules.admin»—. Si ya has concedido el rol, o no ha propagado todavía, o se ha
+concedido a otra cuenta: el email tiene que ser el `client_email` que está **dentro** del secreto
+`FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E`, no el de tu cuenta de Google.
+
 **Opción A (la buena, una vez):** concede **`roles/firebaserules.admin`** a la cuenta de servicio del
 secreto `FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E`. Su email se lee dentro del propio secreto
 (campo `client_email`, algo como `…@giftscraft-c7c9e.iam.gserviceaccount.com`); el rol se concede en
