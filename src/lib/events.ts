@@ -32,6 +32,11 @@ export const EVENT_TYPES = [
   'admin.removed',
   'draw.drawn',
   'draw.cleared',
+  // Derived, never stored: they are read from the wish itself, which is also the only way the
+  // recipient's blindness survives (a purchase event in the group's collection would be readable
+  // by the person the gift is for).
+  'wish.added',
+  'wish.bought',
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];
@@ -51,6 +56,151 @@ export type GroupEvent = {
 };
 
 export const EVENT_TYPE_SET: ReadonlySet<string> = new Set(EVENT_TYPES);
+
+/**
+ * Una línea del registro, con lo que el pintor necesita y el evento no guarda.
+ *
+ * `wishTitle` y `amountCents` no están en `GroupEvent` a propósito: no se persisten, se leen del
+ * deseo en el momento de pintar. Es la diferencia entre un registro que **apunta** y uno que
+ * **copia** — el título de un regalo cambia, y el registro no debe quedarse con la copia vieja.
+ */
+export type LogEntry = GroupEvent & {
+  source: 'stored' | 'derived';
+  wishTitle?: string | null;
+  amountCents?: number | null;
+};
+
+type Stamp = { toMillis?: () => number } | null | undefined;
+const millis = (stamp: Stamp): number | null => {
+  const value = stamp?.toMillis?.();
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+};
+
+type DerivableWish = {
+  id: string;
+  title: string;
+  recipientUid: string;
+  createdByUid: string;
+  createdAt?: Stamp;
+  state?: {
+    status?: string;
+    boughtAt?: unknown;
+    boughtByUid?: string | null;
+    priceCents?: number | null;
+  } | null;
+};
+
+/**
+ * Los hechos que **no** se guardan: se leen de los datos que ya existen.
+ *
+ * El encargo del dueño era un registro de lecturas agregadas, no una tabla paralela: «agregar un
+ * deseo, modificar algo…», ordenado por fecha. La mitad de esos hechos ya tienen su fecha en el
+ * documento que los cuenta — el alta de un miembro en `joinedAt`, la salida en `leftAt`, la
+ * creación del grupo en `createdAt`, la compra en `boughtAt` — así que guardarlos otra vez sería
+ * duplicar; y en el caso de la compra, además, sería enseñarle al destinatario el precio de su
+ * propio regalo.
+ *
+ * Lo que sí se guarda (`groups/{gid}/events`) es exactamente lo que no tiene fecha en ningún
+ * sitio: cambios de reglas, renombrados, roles y el sorteo. Ver `docs/TASKS.md` (T79).
+ *
+ * Un hecho, una fuente. Si algo se puede derivar, no se escribe: así no hay líneas repetidas y el
+ * registro no depende de que un despliegue de reglas haya llegado.
+ */
+export function deriveLog(input: {
+  group: { createdAt?: Stamp; ownerUid: string } | null;
+  members: Array<{ uid: string; joinedAt?: Stamp; leftAt?: Stamp; removedAt?: Stamp }>;
+  wishes: DerivableWish[];
+  /** Who is looking: the recipient of a wish never reads the purchase of it. */
+  viewerUid: string;
+}): LogEntry[] {
+  const entries: LogEntry[] = [];
+
+  const created = millis(input.group?.createdAt);
+  if (input.group && created !== null) {
+    entries.push({
+      id: 'group.created',
+      type: 'group.created',
+      at: created,
+      actorUid: input.group.ownerUid,
+      subjectUid: null,
+      detail: null,
+      source: 'derived',
+    });
+  }
+
+  for (const member of input.members) {
+    const joinedAt = millis(member.joinedAt);
+    if (joinedAt !== null) {
+      entries.push({
+        id: `member.joined:${member.uid}`,
+        type: 'member.joined',
+        at: joinedAt,
+        actorUid: member.uid,
+        subjectUid: member.uid,
+        detail: null,
+        source: 'derived',
+      });
+    }
+    const leftAt = millis(member.leftAt);
+    if (leftAt !== null) {
+      entries.push({
+        id: `member.left:${member.uid}`,
+        type: 'member.left',
+        at: leftAt,
+        actorUid: member.uid,
+        subjectUid: member.uid,
+        detail: null,
+        source: 'derived',
+      });
+    }
+    // A removal keeps its own stored line: the record marks it, but the *actor* lives nowhere.
+  }
+
+  for (const wish of input.wishes) {
+    const addedAt = millis(wish.createdAt);
+    if (addedAt !== null) {
+      entries.push({
+        id: `wish.added:${wish.id}`,
+        type: 'wish.added',
+        at: addedAt,
+        actorUid: wish.createdByUid,
+        subjectUid: wish.recipientUid,
+        detail: null,
+        source: 'derived',
+        wishTitle: wish.title,
+      });
+    }
+    const state = wish.state;
+    if (!state || state.status !== 'bought') continue;
+    // The recipient's own list arrives with no state at all (`private/state` is denied to them),
+    // so this line cannot leak through that door either.
+    if (wish.recipientUid === input.viewerUid) continue;
+    const boughtAt = millis(state.boughtAt as Stamp);
+    if (boughtAt === null) continue;
+    entries.push({
+      id: `wish.bought:${wish.id}`,
+      type: 'wish.bought',
+      at: boughtAt,
+      actorUid: state.boughtByUid ?? '',
+      subjectUid: wish.recipientUid,
+      detail: null,
+      source: 'derived',
+      wishTitle: wish.title,
+      amountCents: state.priceCents ?? null,
+    });
+  }
+
+  return entries;
+}
+
+/** Stored + derived, newest first. Derived entries never collide with stored ones: the kinds differ. */
+export function mergeLog(stored: GroupEvent[], derived: LogEntry[]): LogEntry[] {
+  const all: LogEntry[] = [
+    ...stored.map((event) => ({ ...event, source: 'stored' as const })),
+    ...derived,
+  ];
+  return all.sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, 200);
+}
 
 /**
  * The settings worth a line, in the order a rule matrix reads them. Two fields that mean one thing
@@ -127,9 +277,10 @@ export function settingFieldsText(
 
 /** One line per event, in the reader's language. Names come resolved, never stored. */
 export function eventLine(
-  event: GroupEvent,
+  event: LogEntry | GroupEvent,
   t: (key: TranslationKey, vars?: Record<string, string | number>) => string,
   names: Map<string, string>,
+  formatCents: (cents: number) => string = (cents) => (cents / 100).toFixed(2),
 ): string {
   const actor = names.get(event.actorUid) ?? t('log.someone');
   const subject = event.subjectUid ? (names.get(event.subjectUid) ?? t('log.someone')) : actor;
@@ -154,6 +305,23 @@ export function eventLine(
       return t('log.line.draw', { name: actor });
     case 'draw.cleared':
       return t('log.line.drawCleared', { name: actor });
+    case 'wish.added': {
+      const entry = event as LogEntry;
+      return t('log.line.wishAdded', {
+        name: actor,
+        title: entry.wishTitle || t('wishes.noTitle'),
+        for: names.get(entry.subjectUid ?? '') ?? t('log.someone'),
+      });
+    }
+    case 'wish.bought': {
+      const title = (event as LogEntry).wishTitle || t('wishes.noTitle');
+      const amountCents = (event as LogEntry).amountCents ?? null;
+      const forName = names.get(event.subjectUid ?? '') ?? t('log.someone');
+      const buyer = event.actorUid ? actor : t('log.someone');
+      return amountCents === null
+        ? t('log.line.wishBought', { name: buyer, title, for: forName })
+        : t('log.line.wishBoughtAmount', { name: buyer, title, for: forName, amount: formatCents(amountCents) });
+    }
     default:
       return t('log.line.unknown');
   }

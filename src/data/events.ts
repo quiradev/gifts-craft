@@ -1,4 +1,4 @@
-import { collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp } from 'firebase/firestore';
+import { collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
 import { db } from '../firebase';
 import { AppError } from './groups';
@@ -24,6 +24,25 @@ export type NewEvent = {
   subjectUid?: string | null;
   detail?: string | null;
 };
+
+/**
+ * Writes one line, on its own, and never fails the caller.
+ *
+ * A log that can refuse the action it is logging is worse than a log with a missing line — and the
+ * first version put these writes *inside* the batch of the action, so a ruleset without the events
+ * collection (a release that had not landed, an IAM role missing) made saving the group's rules,
+ * leaving, removing somebody or drawing fail. Now the action commits and the line follows; if it
+ * cannot be written, the action already happened.
+ */
+export async function logEvent(groupId: string, event: NewEvent): Promise<void> {
+  if (!db) return;
+  try {
+    const { ref, data } = newEvent(groupId, event);
+    await setDoc(ref, data);
+  } catch {
+    // Silent on purpose: see above.
+  }
+}
 
 export function newEvent(groupId: string, event: NewEvent): { ref: ReturnType<typeof doc>; data: Record<string, unknown> } {
   const f = firestore();

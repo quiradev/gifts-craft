@@ -464,6 +464,7 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
             viewerUid={viewerUid}
             isOwner={role === 'owner'}
             canRemove={!removed && isAdmin}
+            wishes={visibleWishes}
             frozen={removed}
             onError={(message) => setToast({ message, tone: 'error' })}
             onLeft={() => navigate('/')}

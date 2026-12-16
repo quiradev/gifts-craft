@@ -424,7 +424,7 @@ async function main() {
   if (process.env.RULES_DEBUG === '1') {
     console.log(`DEBUG-ID | signed in as ${auth.currentUser?.uid} | member.uid ${member.uid}`);
   }
-  await check('a founder creates a second group', () =>
+  await check('a founder creates a second group (the log\'s own sandbox)', () =>
     setDoc(logRef, {
       name: 'Log check',
       inviteCode: logCode,
@@ -447,7 +447,7 @@ async function main() {
       joinedAt: serverTimestamp(),
     }), { allow: true });
 
-  await check('and the first line of its log', () =>
+  await check('and a line can be written in its log', () =>
     setDoc(doc(collection(db, 'groups', logRef.id, 'events')), {
       type: 'group.created',
       actorUid: member.uid,
@@ -457,7 +457,7 @@ async function main() {
     }), { allow: true });
 
   const eventRef = doc(collection(db, 'groups', logRef.id, 'events'));
-  await check('a member writes the line of a join afterwards', () =>
+  await check('and a member can write a line after joining', () =>
     setDoc(eventRef, {
       type: 'member.joined',
       actorUid: member.uid,

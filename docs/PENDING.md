@@ -226,9 +226,10 @@ en silencio — por eso conviene mirar el run).
 Qué mirar, en dos minutos:
 
 1. **Miembros → Registro**: conmutador arriba, como en Deseos. Debe listar lo que ha pasado en el
-   grupo (quién entró, quién es admin, cuándo se sorteó, qué reglas cambiaron) de lo más reciente a
-   lo más antiguo. Un grupo viejo empieza vacío: el registro no se rellena hacia atrás, empieza a
-   contar desde el despliegue.
+   grupo (quién entró y salió, quién es admin, cuándo se sorteó, qué reglas cambiaron, qué deseo se
+   añadió y qué se compró y por cuánto) de lo más reciente a lo más antiguo. Se lee de los propios
+   datos, así que funciona aunque la colección de eventos no esté; los hechos sin fecha en ningún
+   sitio (reglas, renombrados, roles, expulsiones, sorteo) empiezan a contarse desde el despliegue.
 2. **Un enlace largo**: pega una URL de 300 caracteres en un deseo y mira la tarjeta. Debe salir una
    píldora con el dominio (`pccomponentes.com`) y nada desbordado; al abrir el deseo, esa píldora
    abre la página.

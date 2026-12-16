@@ -1,20 +1,28 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../../i18n';
 import { subscribeEvents } from '../../data/events';
-import { eventLine } from '../../lib/events';
-import type { EventType, GroupEvent } from '../../lib/events';
+import { deriveLog, eventLine, mergeLog } from '../../lib/events';
+import type { EventType, GroupEvent, LogEntry } from '../../lib/events';
+import type { Group, Member } from '../../data/groups';
+import type { Wish } from '../../lib/wishes';
+import { formatMoney } from '../../lib/money';
 import { Icon } from '../../components/Icon';
 import type { IconName } from '../../components/Icon';
 
 /**
- * El Registro, tal cual: una línea por hecho y una hora.
+ * El Registro, compuesto de dos fuentes y ordenado por fecha.
  *
- * Se suscribe al abrirse (y solo entonces): la sección de miembros se mira mucho y el registro
- * poco, así que no tiene sentido pagar una consulta por cada visita al grupo. La colección es
- * append-only, de modo que un snapshot que llega tarde no puede contradecir a uno anterior.
+ * - **Lo que ya existe se lee, no se copia**: la creación del grupo (`createdAt`), el alta de un
+ *   miembro (`joinedAt`), su salida (`leftAt`), cada deseo añadido (`createdAt`) y cada compra
+ *   (`boughtAt`). Es lo que pidió el dueño: lecturas agregadas, no una tabla paralela. Y en el caso
+ *   de la compra es además la única forma honesta: su precio vive en el espacio del comprador, y el
+ *   destinatario no puede leerlo.
+ * - **Lo que no tiene fecha en ningún sitio se guarda**: cambios de reglas, renombrados, roles,
+ *   expulsiones y sorteo, en `groups/{gid}/events` (append-only).
  *
- * El pintado vive en `LogList`, sin Firestore: es lo que permite mirar la lista en un banco de
- * pruebas a 390 px sin una sesión de verdad.
+ * Si esa colección no está disponible (una release de reglas que no llegó, un despliegue a medias),
+ * el registro **sigue funcionando** con lo derivado y lo dice en una línea discreta: nunca enseña un
+ * error por el suplemento que falta.
  */
 const ICON: Record<EventType, IconName> = {
   'group.created': 'group',
@@ -27,39 +35,41 @@ const ICON: Record<EventType, IconName> = {
   'admin.removed': 'admin_panel_settings',
   'draw.drawn': 'casino',
   'draw.cleared': 'close',
+  'wish.added': 'redeem',
+  'wish.bought': 'payments',
 };
 
 export function LogList({
-  events,
+  entries,
   namesByUid,
-  failed = false,
+  note = null,
 }: {
   /** `null` while the first snapshot has not arrived. */
-  events: GroupEvent[] | null;
+  entries: LogEntry[] | null;
   namesByUid: Map<string, string>;
-  failed?: boolean;
+  /** A discreet line under the list: what this view could not read, said without an alarm. */
+  note?: string | null;
 }) {
   const { t, locale } = useI18n();
   const when = (at: number | null) =>
     at === null ? '' : new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(at));
+  const money = (cents: number) => formatMoney(cents, locale);
 
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted">{t('log.subtitle')}</p>
 
-      {failed ? (
-        <p role="alert" className="rounded-xl bg-primary-soft px-4 py-3 text-sm text-danger">{t('log.error')}</p>
-      ) : events === null ? (
+      {entries === null ? (
         <p className="text-sm text-muted">{t('log.loading')}</p>
-      ) : events.length === 0 ? (
+      ) : entries.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-border bg-surface p-4 text-sm text-muted">{t('log.empty')}</p>
       ) : (
         <ol className="divide-y divide-border rounded-2xl border border-border bg-surface px-4">
-          {events.map((event) => (
+          {entries.map((event) => (
             <li key={event.id} className="flex gap-3 py-3">
               <Icon name={ICON[event.type] ?? 'info'} size={18} className="mt-0.5 shrink-0 text-muted" />
               <div className="min-w-0">
-                <p className="text-sm">{eventLine(event, t, namesByUid)}</p>
+                <p className="text-sm">{eventLine(event, t, namesByUid, money)}</p>
                 {event.at !== null ? (
                   <p className="text-xs text-muted">
                     <time dateTime={new Date(event.at).toISOString()}>{when(event.at)}</time>
@@ -70,24 +80,44 @@ export function LogList({
           ))}
         </ol>
       )}
+
+      {note ? <p className="text-xs text-muted">{note}</p> : null}
     </div>
   );
 }
 
 export function LogPanel({
-  groupId,
-  namesByUid,
+  group,
+  members,
+  wishes,
+  viewerUid,
 }: {
-  groupId: string;
-  namesByUid: Map<string, string>;
+  group: Group;
+  members: Member[];
+  wishes: Wish[];
+  viewerUid: string;
 }) {
-  const [events, setEvents] = useState<GroupEvent[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { t } = useI18n();
+  const [stored, setStored] = useState<GroupEvent[] | null>(null);
+  const [storedFailed, setStoredFailed] = useState(false);
 
   useEffect(() => {
-    setFailed(false);
-    return subscribeEvents(groupId, (next) => setEvents(next), () => setFailed(true));
-  }, [groupId]);
+    setStored(null);
+    setStoredFailed(false);
+    return subscribeEvents(group.id, (next) => setStored(next), () => setStoredFailed(true));
+  }, [group.id]);
 
-  return <LogList events={events} namesByUid={namesByUid} failed={failed} />;
+  const namesByUid = useMemo(
+    () => new Map(members.map((member) => [member.uid, member.displayName])),
+    [members],
+  );
+  const derived = useMemo(
+    () => deriveLog({ group, members, wishes, viewerUid }),
+    [group, members, wishes, viewerUid],
+  );
+  const entries = useMemo(() => mergeLog(stored ?? [], derived), [stored, derived]);
+
+  return (
+    <LogList entries={entries} namesByUid={namesByUid} note={storedFailed ? t('log.derivedOnly') : null} />
+  );
 }

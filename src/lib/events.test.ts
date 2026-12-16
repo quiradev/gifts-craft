@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changedSettingFields, eventLine, settingFieldsDetail, settingFieldsText } from './events';
+import { changedSettingFields, deriveLog, eventLine, mergeLog, settingFieldsDetail, settingFieldsText } from './events';
 import type { GroupEvent } from './events';
 import { DEFAULT_PRESETS, normalizeSettings } from './settings';
 import { es } from '../i18n/es';
@@ -15,6 +15,7 @@ const t = (key: TranslationKey, vars?: Record<string, string | number>) => {
 const names = new Map([
   ['ana', 'Ana'],
   ['luis', 'Luis'],
+  ['marta', 'Marta'],
 ]);
 
 const event = (overrides: Partial<GroupEvent>): GroupEvent => ({
@@ -70,6 +71,78 @@ describe('the group log', () => {
   it('has a line for a type this version does not know', () => {
     expect(eventLine(event({ type: 'wish.exploded' as GroupEvent['type'] }), t, names)).toBe(
       'Un cambio que esta versión no sabe describir.',
+    );
+  });
+});
+
+describe('the derived half of the log', () => {
+  const stamp = (ms: number) => ({ toMillis: () => ms });
+  const group = { createdAt: stamp(1_000), ownerUid: 'ana' };
+  const members = [
+    { uid: 'ana', joinedAt: stamp(1_000) },
+    { uid: 'luis', joinedAt: stamp(3_000), leftAt: stamp(9_000) },
+  ];
+  const wishes = [
+    {
+      id: 'w1',
+      title: 'Libro',
+      recipientUid: 'marta',
+      createdByUid: 'ana',
+      createdAt: stamp(2_000),
+      state: null,
+    },
+    {
+      id: 'w2',
+      title: 'Taza',
+      recipientUid: 'marta',
+      createdByUid: 'luis',
+      createdAt: stamp(2_500),
+      state: { status: 'bought', boughtAt: stamp(5_000), boughtByUid: 'luis', priceCents: 1500 },
+    },
+    {
+      // Bought for the viewer: their own gift's price is none of their business.
+      id: 'w3',
+      title: 'Mío',
+      recipientUid: 'ana',
+      createdByUid: 'luis',
+      createdAt: stamp(2_600),
+      state: { status: 'bought', boughtAt: stamp(6_000), boughtByUid: 'luis', priceCents: 900 },
+    },
+  ];
+
+  it('reads creation, joins, leaves and purchases without storing them', () => {
+    const entries = deriveLog({ group, members, wishes, viewerUid: 'ana' });
+    const kinds = entries.map((entry) => `${entry.type}:${entry.subjectUid ?? ''}`);
+    expect(kinds).toContain('group.created:');
+    expect(kinds).toContain('member.joined:luis');
+    expect(kinds).toContain('member.left:luis');
+    expect(kinds).toContain('wish.added:marta');
+    expect(kinds).toContain('wish.bought:marta');
+  });
+
+  it('never tells the viewer what was spent on them', () => {
+    const entries = deriveLog({ group, members, wishes, viewerUid: 'ana' });
+    expect(entries.some((entry) => entry.id === 'wish.bought:w3')).toBe(false);
+    expect(entries.some((entry) => entry.id === 'wish.added:w3')).toBe(true);
+  });
+
+  it('puts the newest first and mixes both sources', () => {
+    const stored = [
+      { id: 'e1', type: 'group.renamed' as const, at: 4_000, actorUid: 'ana', subjectUid: null, detail: null },
+    ];
+    const merged = mergeLog(stored, deriveLog({ group, members, wishes, viewerUid: 'ana' }));
+    expect(merged[0]?.at).toBe(9_000);
+    expect(merged.at(-1)?.at).toBe(1_000);
+    expect(merged.some((entry) => entry.source === 'stored')).toBe(true);
+    expect(merged.some((entry) => entry.source === 'derived')).toBe(true);
+  });
+
+  it('writes the purchase line with the amount', () => {
+    const entries = deriveLog({ group, members, wishes, viewerUid: 'ana' });
+    const bought = entries.find((entry) => entry.type === 'wish.bought');
+    expect(bought).toBeTruthy();
+    expect(eventLine(bought!, t, names, (cents) => `${cents / 100} €`)).toBe(
+      'Luis compró Taza para Marta por 15 €.',
     );
   });
 });

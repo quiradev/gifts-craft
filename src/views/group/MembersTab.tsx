@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useI18n } from '../../i18n';
 import { removeMember, setMemberRole } from '../../data/groupAdmin';
 import type { Group, Member } from '../../data/groups';
+import type { Wish } from '../../lib/wishes';
 import { Menu } from '../../components/Menu';
 import type { MenuItem } from '../../components/Menu';
 import { LeaveGroupCard } from '../../components/LeaveGroupCard';
@@ -13,6 +14,7 @@ export function MembersTab({
   viewerUid,
   isOwner,
   canRemove,
+  wishes,
   frozen = false,
   onError,
   onLeft,
@@ -23,6 +25,8 @@ export function MembersTab({
   viewerUid: string;
   isOwner: boolean;
   canRemove: boolean;
+  /** The board's wishes, for the log's derived half (who added what, what was bought). */
+  wishes: Wish[];
   /** Set when the viewer no longer belongs to the group: the list stays, the actions go. */
   frozen?: boolean;
   onError: (message: string) => void;
@@ -84,7 +88,7 @@ export function MembersTab({
       </div>
 
       {view === 'log' ? (
-        <LogPanel groupId={group.id} namesByUid={new Map(members.map((member) => [member.uid, member.displayName]))} />
+        <LogPanel group={group} members={members} wishes={wishes} viewerUid={viewerUid} />
       ) : (
         <>
       <p className="text-sm text-muted">{t('members.rolesHint')}</p>

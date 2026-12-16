@@ -8,13 +8,11 @@ import {
   query,
   runTransaction,
   serverTimestamp,
-  setDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
 import type { Timestamp } from 'firebase/firestore';
 import { db } from '../firebase';
-import { newEvent } from './events';
 import { DEFAULT_PRESETS, normalizeSettings } from '../lib/settings';
 import type { GroupSettings } from '../lib/settings';
 
@@ -224,11 +222,8 @@ export async function createGroup(input: {
           { merge: true },
         );
       });
-      // The group's first line, as its own write: at this point the founder *is* a member, which
-      // is the whole condition the log's rule asks for. Best effort on purpose — a log that can
-      // refuse the group it is logging is worse than a log missing its first line.
-      const created = newEvent(groupRef.id, { type: 'group.created', actorUid: input.uid });
-      await setDoc(created.ref, created.data).catch(() => undefined);
+      // The group's first line is *derived* from `createdAt` + `ownerUid` (see `deriveLog`): one
+      // fact, one source, and nothing to write.
       return groupRef.id;
     } catch (error) {
       if (error instanceof InviteCodeTaken) continue;
@@ -316,10 +311,7 @@ export async function joinGroupByCode(input: {
     throw new AppError(code_ === 'permission-denied' ? 'already_member' : 'unavailable');
   }
 
-  // «Miembro entró en el grupo», once the join has landed: the caller is a member now, which is
-  // what the rule asks for. Best effort, like the group's first line.
-  const joined = newEvent(groupId, { type: 'member.joined', actorUid: input.uid, subjectUid: input.uid });
-  await setDoc(joined.ref, joined.data).catch(() => undefined);
-
+  // The join's line is derived from the membership's own `joinedAt`: no extra write, and it still
+  // appears if the events collection was never deployed.
   return groupId;
 }

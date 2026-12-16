@@ -17,7 +17,7 @@ import { normalizeSettings } from '../lib/settings';
 import type { GroupSettings } from '../lib/settings';
 import { validateAssignments } from '../lib/draw';
 import { settingFieldsDetail } from '../lib/events';
-import { newEvent } from './events';
+import { logEvent } from './events';
 import type { Exclusion, Group } from './groups';
 import { AppError } from './groups';
 
@@ -44,15 +44,13 @@ export async function updateGroupSettings(input: {
   const firestore = requireDb();
   const settings = normalizeSettings(input.settings);
   const detail = settingFieldsDetail(input.previous, settings);
-  const batch = writeBatch(firestore);
-  batch.update(doc(firestore, 'groups', input.groupId), { settings, updatedAt: serverTimestamp() });
+  await updateDoc(doc(firestore, 'groups', input.groupId), { settings, updatedAt: serverTimestamp() });
   // Saving the form without touching a rule is not a change: no line. A log that repeats itself
-  // is a log nobody reads.
+  // is a log nobody reads. The line is written *after* the save, on its own: a log that can refuse
+  // the save is worse than a log with a missing line.
   if (detail) {
-    const event = newEvent(input.groupId, { type: 'settings.changed', actorUid: input.actorUid, detail });
-    batch.set(event.ref, event.data);
+    await logEvent(input.groupId, { type: 'settings.changed', actorUid: input.actorUid, detail });
   }
-  await batch.commit();
 }
 
 /**
@@ -111,9 +109,8 @@ export async function updateGroupName(
   if (inviteCode) {
     batch.update(doc(firestore, 'invites', inviteCode), { groupName: trimmed });
   }
-  const event = newEvent(groupId, { type: 'group.renamed', actorUid });
-  batch.set(event.ref, event.data);
   await batch.commit();
+  await logEvent(groupId, { type: 'group.renamed', actorUid });
 }
 
 export async function setExclusions(groupId: string, exclusions: Exclusion[]): Promise<void> {
@@ -146,8 +143,7 @@ export async function saveAssignments(
   const firestore = requireDb();
   const check = validateAssignments(memberUids, assignments, exclusions);
   if (!check.ok) throw new AppError('collision');
-  const batch = writeBatch(firestore);
-  batch.update(doc(firestore, 'groups', groupId), {
+  await updateDoc(doc(firestore, 'groups', groupId), {
     assignments,
     assignmentsDrawnAt: serverTimestamp(),
     assignmentsRevealedAt: null,
@@ -155,12 +151,10 @@ export async function saveAssignments(
   });
   // An empty table is the draw being invalidated (a member left, the rules changed): the log says
   // which of the two happened instead of one vague "the draw changed".
-  const event = newEvent(groupId, {
+  await logEvent(groupId, {
     type: Object.keys(assignments).length === 0 ? 'draw.cleared' : 'draw.drawn',
     actorUid,
   });
-  batch.set(event.ref, event.data);
-  await batch.commit();
 }
 
 /** Only the owner moves roles, and only between admin and member. */
@@ -186,12 +180,11 @@ export async function setMemberRole(
 
     tx.update(groupRef, { adminUids: next, updatedAt: serverTimestamp() });
     tx.update(doc(firestore, 'groups', groupId, 'members', memberUid), { role });
-    const event = newEvent(groupId, {
-      type: role === 'admin' ? 'admin.granted' : 'admin.removed',
-      actorUid: ownerUid,
-      subjectUid: memberUid,
-    });
-    tx.set(event.ref, event.data);
+  });
+  await logEvent(groupId, {
+    type: role === 'admin' ? 'admin.granted' : 'admin.removed',
+    actorUid: ownerUid,
+    subjectUid: memberUid,
   });
 }
 
@@ -272,9 +265,9 @@ export async function leaveGroup(
     batch.update(doc(firestore, 'groups', groupId, 'members', successorUid), { role: 'admin' });
   }
   batch.set(doc(firestore, 'users', uid), { groupIds: arrayRemove(groupId) }, { merge: true });
-  const event = newEvent(groupId, { type: 'member.left', actorUid: uid, subjectUid: uid });
-  batch.set(event.ref, event.data);
   await batch.commit();
+  // The leave's line is derived from the record's own `leftAt`: the leaver is out by the time any
+  // write could land, and a rule that asks for `isMember` would refuse it anyway.
 }
 
 /**
@@ -302,9 +295,8 @@ export async function removeMember(groupId: string, victimUid: string, actorUid:
   });
   // The victim cannot read this: by the time the batch lands they are out, and the log is only for
   // the people still inside. Their name is the reference the record already holds.
-  const event = newEvent(groupId, { type: 'member.removed', actorUid, subjectUid: victimUid });
-  batch.set(event.ref, event.data);
   await batch.commit();
+  await logEvent(groupId, { type: 'member.removed', actorUid, subjectUid: victimUid });
 }
 
 /**
