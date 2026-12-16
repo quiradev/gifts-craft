@@ -4,13 +4,15 @@ Este fichero existe para que no haya que recordar nada de memoria: **lo que est�
 no está aplicado**, en orden, con los comandos listos para pegar. Se tacha al hacerlo y se borra
 cuando esté todo.
 
-Última actualización: **2026-12-17**. T79–T84 **publicados** (run `49911342985`, tres jobs en verde);
-queda mirarlo en el teléfono (§12) y el aviso de datos de prueba (§11).
+Última actualización: **2026-12-17**. El **bundle** de T79–T84 está publicado (runs `49911342985` y
+`49911789369`), pero **las reglas NO**: el job sale en verde sin desplegarlas. Eso es lo que rompe
+crear una sorpresa en el móvil — empieza por §13.
 
 ## Estado de un vistazo
 
 | Qué | Estado |
 |---|---|
+| **Reglas de Firestore: NO desplegadas** | **No hay que fiarse del verde.** El job `firestore` sale en verde *sin desplegar* cuando a la cuenta de servicio le falta `roles/firebaserules.admin`: imprime un *warning* y `exit 0`. Comprobado el 2026-12-17 leyendo las anotaciones del job en GitHub (API pública): **los tres últimos pushes, T79 incluido, no publicaron el ruleset**. Hasta que se conceda el rol (o se despliegue a mano), lo que está vivo es el ruleset del 2026-12-14 y **todo lo que dependa de reglas nuevas falla en el teléfono con «faltan las reglas»**. Ver §13. |
 | Reglas de Firestore | **Publicadas** el 2026-12-14 junto al commit `0bcbf7e`: esquema v2 validado (T69), subgrupos y asociaciones (`teams`/`associations`, T73), además de lo que ya estaba (prioridad T60, lista negra T59, foto T64, ideas T74). |
 | `npm run verify:rules` | **197/197 en verde contra el ruleset desplegado** (los 12 de T73 incluidos), y 197/197 también en el emulador antes de publicar. |
 | Bundle (sitio) | **Publicado**: `main` lleva T69–T73 además de lo anterior, y las dos URLs sirven ya el mismo `index-Ds0BwCwO.js` (marcadores `drawCulprits` y `per_relation_fixed` presentes). |
@@ -257,13 +259,14 @@ una vez. No afectan a nada de la app: son datos de un grupo que nadie ve.
 
 ## 12. El despliegue de T81–T84 — **publicado el 2026-12-17** (queda mirarlo en el teléfono)
 
-Publicado con el push `64b67a6` y el run `49911342985`: los tres jobs en verde (Pages, Hosting y
-**reglas**), y las dos URLs sirviendo el mismo bundle (`index-CswXeTpq.js`, con «Quitar mi
-participación», «Deseos ocultos», «Añadido por» y «Cuánto pongo» dentro). **Falta el paseo en tu
-móvil**, que es lo único que no puede hacer el agente.
+Publicado con el push `64b67a6` y el run `49911342985`: **el bundle** (Pages y Hosting) y las dos URLs
+sirviendo lo mismo (`index-CswXeTpq.js`, con «Quitar mi participación», «Deseos ocultos», «Añadido
+por» y «Cuánto pongo» dentro). **Las reglas no salieron de ese push**: el job se pinta en verde pero
+avisa de que no pudo publicarlas (ver §13). Y falta el paseo en tu móvil, que es lo único que no
+puede hacer el agente.
 
-Este despliegue tocó las reglas: el job `firestore` publicó un ruleset con cinco ramas nuevas por
-ruta (`wishes` y `surprises`):
+Este despliegue **necesita** un ruleset con cinco ramas nuevas por ruta (`wishes` y `surprises`) — y
+ese ruleset no está publicado (§13). Las ramas son:
 quitarse una fila, devolver el regalo al salir el último, el interruptor de participación, el cierre
 de la compra con su importe y el deshacerlo; además la colección `groups/{gid}/hidden/{uid}` y un
 libro mayor que ya no exige ser admin ni un motivo para deshacer.
@@ -297,6 +300,46 @@ Qué mirar, en tres minutos, con dos cuentas (o una tuya y otra de alguien):
 
 Si algo de esto se queda «en blanco» o no responde, es que el ruleset viejo sigue en pie: no hay
 nada roto en el bundle, solo falta la mitad del servidor.
+
+## 13. Lo que hay que hacer YA: desplegar las reglas de verdad
+
+**Síntoma en el teléfono (2026-12-17):** al crear un deseo en la lista de otra persona, la app dice
+que ese despliegue todavía no acepta regalos sorpresa / que faltan las reglas nuevas de Firestore.
+
+**La causa, con la prueba:** el bundle nuevo escribe el contador de deseos ocultos
+(`groups/{gid}/hidden/{uid}`) en el mismo batch que la sorpresa, y esa ruta **no existe** en el
+ruleset que está vivo. La escritura se deniega, el batch entero cae, y la app traduce
+`permission-denied` a «faltan las reglas» — que es exactamente lo que pasa. Lo mismo vale para
+quitarse de un regalo compartido, el interruptor «solo yo ↔ con más gente», marcar comprado con el
+importe real y deshacerlo.
+
+**Por qué el job estaba en verde:** `.github/workflows/deploy.yml` sale con `exit 0` a propósito
+cuando el deploy falla por permisos, para que cada push no quede en rojo mientras falte el rol. Su
+anotación —*Firestore rules NOT deployed: The service account needs roles/firebaserules.admin*— está
+en los tres últimos runs. La lección: **el verde del job no prueba que las reglas estén publicadas**;
+se comprueba en las anotaciones del run o en la consola de Firebase (Firestore → Reglas → fecha del
+release). Desde este push, si `firestore.rules` cambia y no se puede publicar, el job **falla** en vez
+de avisar.
+
+**Opción A (la buena, una vez):** concede **`roles/firebaserules.admin`** a la cuenta de servicio del
+secreto `FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E`. Su email se lee dentro del propio secreto
+(campo `client_email`, algo como `…@giftscraft-c7c9e.iam.gserviceaccount.com`); el rol se concede en
+Google Cloud → IAM y administración → IAM. A partir de ahí, cada push publica el ruleset solo.
+
+**Opción B (ahora mismo, desde ULTRON):**
+
+```bash
+git pull
+firebase deploy --only firestore:rules --project giftscraft-c7c9e
+```
+
+Y se comprueba que el release es el fichero del commit: Firebase → Firestore → Reglas (fecha del
+release), o `releases` → `rulesetName` → sha256 contra `git show <sha>:firestore.rules`.
+
+**Después, en el móvil:** toca «Actualizar» si sale el aviso y repite lo que fallaba: crear un deseo
+en otra lista, quitarse de un regalo compartido, el interruptor, marcar comprado con el importe real.
+Si algo sigue fallando **después** de desplegar, entonces sí es otra cosa y toca mirar la consola del
+navegador.
 
 ## Lo que NO hay que hacer
 

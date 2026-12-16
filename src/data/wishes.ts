@@ -327,9 +327,11 @@ export async function createWish(groupId: string, draft: WishDraft): Promise<str
 
   // What the recipient *cannot* see, counted where they can read it. A surprise and an idea are
   // both denied to the person they are for — that is the whole point — so the only thing that
-  // crosses that wall is a number: their own member document says how many are hidden, and their
+  // crosses that wall is a number: `groups/{gid}/hidden/{uid}` says how many are hidden, and their
   // list draws one card with it (owner, 2026-12-17). It rides this same batch, so a half-written
-  // surprise cannot leave the count lying.
+  // surprise cannot leave the count lying. (It is its own document and not a field on the member
+  // record because the members block of the rules is already at Firestore's expression ceiling;
+  // see `TASKS.md` T83.)
   if (surprise || idea) {
     batch.set(hiddenRef(groupId, draft.recipientUid), hiddenDelta(1), { merge: true });
   }

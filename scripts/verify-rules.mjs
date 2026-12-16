@@ -1815,6 +1815,27 @@ async function main() {
   await check('but CANNOT write it', () =>
     updateDoc(counterDoc, { count: 0, updatedAt: serverTimestamp() }), { allow: false });
 
+  // Exactly what the client sends when somebody adds a surprise: `increment(1)` with `merge`, on a
+  // document that may not exist yet. The cases above write a literal number, and a literal number
+  // is not what the app writes — if the rules engine sees the increment as anything other than the
+  // resolved integer, the whole batch of a surprise is denied and the form says "the rules are not
+  // deployed". This is that case, and it is why it is here.
+  await signInAs(owner);
+  await check('the counter as the CLIENT writes it (increment + merge) CAN be born', () =>
+    setDoc(doc(db, 'groups', groupRef.id, 'hidden', other.uid), {
+      count: increment(1), updatedAt: serverTimestamp(),
+    }, { merge: true }), { allow: true });
+
+  await check('and CAN be incremented again the same way', () =>
+    setDoc(doc(db, 'groups', groupRef.id, 'hidden', other.uid), {
+      count: increment(1), updatedAt: serverTimestamp(),
+    }, { merge: true }), { allow: true });
+
+  await check('and CAN be decremented the same way when a surprise is deleted', () =>
+    setDoc(doc(db, 'groups', groupRef.id, 'hidden', other.uid), {
+      count: increment(-1), updatedAt: serverTimestamp(),
+    }, { merge: true }), { allow: true });
+
   // ── B4 (round 3): the row-edit branch pins who reserved ───────────────────────────────
   // It pinned the row count and the mirror but left `reservedByUid` free, so a buyer who
   // joined (not the reserver) could name themselves reserver in one write and then release

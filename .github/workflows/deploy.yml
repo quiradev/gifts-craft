@@ -165,10 +165,26 @@ jobs:
           status=$?
           echo "$out"
           if [ $status -eq 0 ]; then exit 0; fi
-          # A missing IAM role is an operator's click, not a broken ruleset: say which role and keep
-          # the workflow green. Anything else (a compile error, a bad path) is red on purpose.
+          # A missing IAM role is an operator's click, not a broken ruleset, so the job stays green
+          # when this push did NOT touch the rules — a warning is enough and every push being red
+          # would be noise. But when the rules DID change in this push, "not deployed" is not a
+          # warning: the bundle that just went live writes to paths the live ruleset does not know,
+          # and every one of those writes answers `permission-denied` on somebody's phone. That is
+          # exactly what happened on 2026-12-16: the counter of hidden wishes shipped, the ruleset
+          # stayed behind, and creating a surprise broke with a green tick above it.
           if echo "$out" | grep -qiE "permission_denied|forbidden|403|firebaserules\.admin|roles/firebaserules"; then
+            if git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" | grep -qx 'firestore.rules'; then
+              echo "::error title=Firestore rules changed but were NOT deployed::Grant roles/firebaserules.admin to the service account, or deploy firestore.rules by hand: without it this very push breaks the features that need the new rules."
+              exit 1
+            fi
             echo "::warning title=Firestore rules NOT deployed::The service account needs roles/firebaserules.admin to publish firestore.rules."
+            {
+              echo "### Reglas de Firestore NO desplegadas"
+              echo ""
+              echo "El job está en verde a propósito: a la cuenta de servicio le falta \`roles/firebaserules.admin\`."
+              echo "Este push no tocó \`firestore.rules\`, así que no hay nada roto por ello."
+              echo "Para publicarlas: concede el rol, o \`firebase deploy --only firestore:rules --project giftscraft-c7c9e\` a mano."
+            } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           exit 1
