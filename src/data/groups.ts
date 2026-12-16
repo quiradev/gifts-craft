@@ -62,7 +62,16 @@ function randomCode(length = 6): string {
   return out;
 }
 
-export type AppErrorCode = 'unavailable' | 'collision' | 'invalid_code' | 'already_member' | 'not_member';
+export type AppErrorCode =
+  | 'unavailable'
+  | 'collision'
+  | 'invalid_code'
+  | 'already_member'
+  | 'not_member'
+  /** The reservation is not open to more people: its owner did not leave a slot. */
+  | 'closed'
+  /** The group's cap on buyers per gift is reached. */
+  | 'full';
 
 export class AppError extends Error {
   code: AppErrorCode;

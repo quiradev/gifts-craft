@@ -2,11 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../i18n';
 import { Sheet, inputClass } from './Sheet';
 import type { Wish } from '../lib/wishes';
-import { canEditWish, canRelease, effectiveStatus, isRecipientBlind, projectBudget } from '../lib/wishes';
+import { canEditWish, canJoin, canRelease, effectiveStatus, isRecipientBlind, projectBudget } from '../lib/wishes';
 import { canUndoPurchase } from '../lib/purchaseUndo';
 import { formatMoney, splitEvenly } from '../lib/money';
 import { SCOPE_KEY } from '../lib/rulesSummary';
-import { confirmBought, joinWish, releaseWish, reopenPurchase, reserveWish, setBuyerPaid } from '../data/wishes';
+import { confirmBought, joinWish, releaseWish, reopenPurchase, reserveWish, setBuyerAmount, setBuyerPaid } from '../data/wishes';
 import type { GroupSettings } from '../lib/settings';
 
 /**
@@ -52,8 +52,8 @@ export function WishDetailSheet({
 }) {
   const { t, locale } = useI18n();
   const [withOthers, setWithOthers] = useState(false);
-  const [keepOpen, setKeepOpen] = useState(false);
   const [amount, setAmount] = useState<string>('');
+  const [shareDraft, setShareDraft] = useState<string>('');
   const [busy, setBusy] = useState(false);
 
   const state = wish?.state ?? null;
@@ -75,7 +75,6 @@ export function WishDetailSheet({
   useEffect(() => {
     if (!open) return;
     setWithOthers(false);
-    setKeepOpen(false);
     if (price === null || !money) {
       setAmount('');
       return;
@@ -86,6 +85,17 @@ export function WishDetailSheet({
     const share = splitEvenly(price, headcount)[0] ?? price;
     setAmount((share / 100).toFixed(2));
   }, [open, price, money, wish?.id, buyers.length, mineUid]);
+
+  /**
+   * The row the viewer already owns, in euros. A share is a plan until somebody buys: the third
+   * person to join splits what is left, and the real cost usually differs from the guess — so it
+   * is editable while the gift is reserved *and* after it is bought, which is the reversible
+   * correction the rules already allow (a buyer keeps their own row in step).
+   */
+  useEffect(() => {
+    if (!open) return;
+    setShareDraft(mine?.amountCents == null ? '' : (mine.amountCents / 100).toFixed(2));
+  }, [open, wish?.id, mineUid, mine?.amountCents]);
 
   const proposed = useMemo(() => {
     if (!money || price === null) return [];
@@ -102,13 +112,49 @@ export function WishDetailSheet({
       onClose();
     } catch (error) {
       const code = (error as { code?: string }).code;
-      onError(code === 'collision' ? t('reserve.alreadyTaken') : t('error.generic'));
+      const messages: Record<string, string> = {
+        collision: t('reserve.alreadyTaken'),
+        closed: t('wishes.joinClosed'),
+        full: buyersMax !== null
+          ? t('wishes.joinFull', { count: buyers.length, max: buyersMax })
+          : t('wishes.joinClosed'),
+      };
+      onError(messages[code ?? ''] ?? t('error.generic'));
     } finally {
       setBusy(false);
     }
   };
 
   const amountCents = amount.trim() === '' ? null : Math.round(Number(amount.replace(',', '.')) * 100);
+
+  /**
+   * Why the join button may be missing. `canJoin` is the predicate the transaction re-checks, and
+   * the sheet now asks it *before* offering the button: a closed reservation or a full one came
+   * back as "somebody got there first", which was both wrong and impossible to act on.
+   */
+  const joinDecision = status === 'reserved' && !mine
+    ? canJoin({ settings, wish, viewerUid, wishes })
+    : null;
+  const joinRefusal = joinDecision && !joinDecision.ok ? joinDecision.code : null;
+  const buyersMax = state?.maxCollaborators ?? settings.maxCollaboratorsPerGift;
+
+  /** The share the viewer already owns: empty means "still unknown", never zero. */
+  const shareCents = shareDraft.trim() === '' ? null : Math.round(Number(shareDraft.replace(',', '.')) * 100);
+  const shareValid = shareDraft.trim() === '' || Number.isFinite(Number(shareDraft.replace(',', '.')));
+  const shareChanged = (mine?.amountCents ?? null) !== shareCents;
+
+  /** Saves without closing the sheet: correcting a share is something you may repeat. */
+  const saveShare = async () => {
+    if (!money || !shareValid || !shareChanged) return;
+    setBusy(true);
+    try {
+      await setBuyerAmount({ groupId, wish, uid: viewerUid, amountCents: shareCents });
+    } catch {
+      onError(t('error.generic'));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   /**
    * Budget only matters when the viewer is taking a share: reserving or joining. Once you are
@@ -147,7 +193,7 @@ export function WishDetailSheet({
                     uid: viewerUid,
                     alias: `#${buyers.length + 1}`,
                     amountCents,
-                    openForMoreCollaborators: withOthers && keepOpen,
+                    openForMoreCollaborators: withOthers,
                   }),
                 )
               }
@@ -157,7 +203,7 @@ export function WishDetailSheet({
             </button>
           ) : null}
 
-          {status === 'reserved' && !mine && settings.allowCollaborations ? (
+          {status === 'reserved' && !mine && settings.allowCollaborations && joinDecision?.ok ? (
             <button
               type="button"
               disabled={busy || budgetBlocked}
@@ -312,12 +358,12 @@ export function WishDetailSheet({
               />
               {t('reserve.withOthers')}
             </label>
-            {withOthers ? (
-              <label className="flex items-center gap-2 pl-6 text-sm text-muted">
-                <input type="checkbox" checked={keepOpen} onChange={(event) => setKeepOpen(event.target.checked)} />
-                {t('reserve.keepOpen')}
-              </label>
-            ) : null}
+            {/* Choosing to share it is what leaves the reservation open. Before, "con más gente"
+                still needed a second tick nobody explained, and a reservation that looked shared
+                was closed to everybody else. */}
+            <p className="pl-6 text-xs text-muted">
+              {t(withOthers ? 'reserve.withOthersHint' : 'reserve.soloHint')}
+            </p>
           </fieldset>
         ) : null}
 
@@ -336,6 +382,11 @@ export function WishDetailSheet({
               <p className="numeric text-xs text-muted">
                 {t('reserve.splitEven')}: {proposed.map((cents) => formatMoney(cents, locale)).join(' · ')}
               </p>
+            ) : null}
+            {/* An empty amount is a valid reservation: the split is settled when the price is
+                known. Saying it out loud is cheaper than a validator nobody understands. */}
+            {amount.trim() === '' ? (
+              <p className="text-xs text-muted">{t('reserve.amountOptional')}</p>
             ) : null}
             {price !== null && amountCents !== null && amountCents < price && status === 'available' ? (
               <p className="numeric text-xs text-warning">
@@ -393,6 +444,46 @@ export function WishDetailSheet({
                 ) : null}
               </div>
             ) : null}
+          </div>
+        ) : null}
+
+        {/* Why there is no join button. Without this, a closed reservation or a full one answered
+            "somebody got there first" and looked like a race that never happened. */}
+        {joinRefusal ? (
+          <p role="status" className="rounded-xl bg-neutral px-3 py-2 text-xs text-muted">
+            {joinRefusal === 'full'
+              ? t('wishes.joinFull', { count: buyers.length, max: buyersMax ?? buyers.length })
+              : joinRefusal === 'gift_limit_reached'
+                ? t('wishes.giftLimit', { max: settings.maxGifts ?? 0 })
+                : t('wishes.joinClosed')}
+          </p>
+        ) : null}
+
+        {/* A share is a plan, and the real cost is known later: the row is yours to correct,
+            before and after the purchase. Empty is "not decided yet", not zero. */}
+        {money && mine && !blind ? (
+          <div className="space-y-2 rounded-xl border border-border p-3">
+            <label className="block text-sm font-semibold">
+              {t('reserve.shareMine')}
+              <input
+                value={shareDraft}
+                onChange={(event) => setShareDraft(event.target.value)}
+                inputMode="decimal"
+                className={`numeric mt-1 ${inputClass}`}
+              />
+            </label>
+            <p className="text-xs text-muted">
+              {status === 'bought' ? t('reserve.shareHintBought') : t('reserve.shareHint')}
+            </p>
+            {!shareValid ? <p className="text-xs text-danger">{t('reserve.amountInvalid')}</p> : null}
+            <button
+              type="button"
+              disabled={busy || !shareValid || !shareChanged}
+              onClick={() => void saveShare()}
+              className="touch-target rounded-xl bg-secondary px-4 text-sm font-semibold text-neutral disabled:opacity-50"
+            >
+              {busy ? t('common.saving') : t('reserve.shareSave')}
+            </button>
           </div>
         ) : null}
 

@@ -433,9 +433,12 @@ export async function joinWish(input: {
     if (state.recipientUid === input.uid) throw new AppError('unavailable');
     if (state.status !== 'reserved') throw new AppError('collision');
     if (state.buyers.some((buyer) => buyer.uid === input.uid)) return;
-    if (!state.openForMoreCollaborators) throw new AppError('collision');
+    // Three different refusals, three different sentences. Collapsing them into one error was
+    // what told a third person "somebody got there first" when the truth was that the group's
+    // limit is two, and nobody could tell what to do about it.
+    if (!state.openForMoreCollaborators) throw new AppError('closed');
     const max = input.maxCollaborators ?? state.maxCollaborators;
-    if (max !== null && state.buyers.length >= max) throw new AppError('collision');
+    if (max !== null && state.buyers.length >= max) throw new AppError('full');
 
     const buyer: Buyer = {
       uid: input.uid,
