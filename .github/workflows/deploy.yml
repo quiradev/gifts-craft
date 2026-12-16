@@ -180,6 +180,17 @@ jobs:
           # signed-in reader, and a warning nobody can read is how a broken ruleset ships
           # unnoticed (2026-12-16). The account in the secret is named for the same reason.
           detail=$(echo "$out" | tr '\n' ' ' | tail -c 900)
+          # The message used to name `roles/firebaserules.admin` because that is what one usually
+          # means. It is not the only way this fails, and on 2026-12-16 it was not the reason at
+          # all: `firebase deploy --only firestore:rules` asks Service Usage whether the Firestore
+          # API is enabled *before* touching the ruleset, so an account without
+          # `roles/serviceusage.serviceUsageConsumer` is refused with a 403 that has nothing to do
+          # with the rules — and the old hint sent the owner to grant the wrong role. Say which one
+          # the error points at.
+          hint="roles/firebaserules.admin on the service account"
+          if echo "$out" | grep -qi 'serviceusage'; then
+            hint="roles/serviceusage.serviceUsageConsumer on the service account (the deploy asks Service Usage whether the Firestore API is enabled before it touches the ruleset)"
+          fi
           {
             echo "### Firestore rules NOT deployed"
             echo ""
@@ -206,8 +217,8 @@ jobs:
           fi
 
           if [ "$changed" = yes ]; then
-            echo "::error title=Firestore rules NOT deployed (and this push changed them)::account=$who · $detail"
+            echo "::error title=Firestore rules NOT deployed (and this push changed them)::account=$who · needs $hint · $detail"
             exit 1
           fi
-          echo "::warning title=Firestore rules NOT deployed (this push did not change them)::account=$who · $detail"
+          echo "::warning title=Firestore rules NOT deployed (this push did not change them)::account=$who · needs $hint · $detail"
           exit 0

@@ -321,16 +321,30 @@ se comprueba en las anotaciones del run o en la consola de Firebase (Firestore �
 release). Desde este push, si `firestore.rules` cambia y no se puede publicar, el job **falla** en vez
 de avisar.
 
-**Comprobado el 2026-12-17 a las 22:08 UTC (runs `#66`, commit `f1cfde0`):** el workflow **sigue sin
-poder publicar** —«Firestore rules NOT deployed: The service account needs
-roles/firebaserules.admin»—. Si ya has concedido el rol, o no ha propagado todavía, o se ha
-concedido a otra cuenta: el email tiene que ser el `client_email` que está **dentro** del secreto
-`FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E`, no el de tu cuenta de Google.
+**El error de verdad (2026-12-17, 22:26 UTC, run del commit `18746bb`):** el mensaje que el workflow
+daba —«needs `roles/firebaserules.admin`»— era una suposición suya, y era **falsa**. El error real,
+que ahora viaja en la propia anotación del run, es este:
 
-**Opción A (la buena, una vez):** concede **`roles/firebaserules.admin`** a la cuenta de servicio del
-secreto `FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E`. Su email se lee dentro del propio secreto
-(campo `client_email`, algo como `…@giftscraft-c7c9e.iam.gserviceaccount.com`); el rol se concede en
-Google Cloud → IAM y administración → IAM. A partir de ahí, cada push publica el ruleset solo.
+```
+Error: Request to https://serviceusage.googleapis.com/v1/projects/<proyecto>/services/firestore.googleapis.com
+had HTTP Error: 403, Permission denied to get service [firestore.googleapis.com]
+```
+
+`firebase deploy --only firestore:rules` **pregunta antes si la API de Firestore está habilitada**, y
+esa llamada necesita otro permiso distinto del de reglas. La cuenta del secreto ya está confirmada
+por la anotación: `github-hosting-deploy@giftscraft-c7c9e.iam.gserviceaccount.com` (la misma que
+despliega el hosting, que sí funciona porque no pregunta por las APIs).
+
+**Opción A (la buena, una vez):** concede **dos** roles a
+`github-hosting-deploy@giftscraft-c7c9e.iam.gserviceaccount.com`:
+
+| Rol | Para qué |
+|---|---|
+| **Administrador de reglas de Firebase** (`roles/firebaserules.admin`) | publicar el ruleset — **ya concedido**, según tu captura del IAM |
+| **Consumidor de Service Usage** (`roles/serviceusage.serviceUsageConsumer`) | **falta este**: preguntar si la API de Firestore está habilitada, que es el primer paso del deploy y el que devuelve el 403 |
+
+Se conceden en Google Cloud → IAM y administración → IAM → la cuenta → Editar (lápiz) → Añadir otro
+rol. Desde ahí, cada push publica el ruleset solo.
 
 **Opción B (ahora mismo, desde ULTRON):**
 
