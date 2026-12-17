@@ -14,10 +14,12 @@ import {
   canReserve,
   committedCentsFor,
   effectiveStatus,
+  isForeignReservation,
   needsEveryWishState,
   normalizePriority,
   projectBudget,
   redactFor,
+  reservationBadgeKey,
   suggestedShareCents,
   visibleBuyers,
   WISH_IMAGE_REF,
@@ -98,6 +100,36 @@ describe('recipient blindness', () => {
     });
     const seen = visibleBuyers({ settings: hidden, wish: reserved, viewerUid: 'luis' });
     expect(seen.map((b) => b.label)).toEqual(['#1', 'luis']);
+  });
+});
+
+describe('reservation badge', () => {
+  it('marks your sole reservation as Guardado', () => {
+    expect(isForeignReservation('reserved', [{ isMe: true }])).toBe(false);
+    expect(reservationBadgeKey('reserved', [{ isMe: true }])).toBe('wishes.saved');
+  });
+
+  it('marks another person’s sole reservation as Ocupado and foreign', () => {
+    expect(isForeignReservation('reserved', [{ isMe: false }])).toBe(true);
+    expect(reservationBadgeKey('reserved', [{ isMe: false }])).toBe('wishes.occupied');
+  });
+
+  it('marks a shared reservation that includes me as Compartido and not foreign', () => {
+    expect(isForeignReservation('reserved', [{ isMe: true }, { isMe: false }])).toBe(false);
+    expect(reservationBadgeKey('reserved', [{ isMe: true }, { isMe: false }]))
+      .toBe('wishes.shared');
+  });
+
+  it('marks a reservation only others made as Compartido and foreign', () => {
+    expect(isForeignReservation('reserved', [{ isMe: false }, { isMe: false }])).toBe(true);
+    expect(reservationBadgeKey('reserved', [{ isMe: false }, { isMe: false }]))
+      .toBe('wishes.shared');
+  });
+
+  it('does not rename a bought, available or unknown wish', () => {
+    expect(reservationBadgeKey('bought', [{ isMe: true }])).toBeNull();
+    expect(reservationBadgeKey('available', [])).toBeNull();
+    expect(reservationBadgeKey('unknown', [{ isMe: true }])).toBeNull();
   });
 });
 

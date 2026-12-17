@@ -12,6 +12,8 @@ import { splitEvenlyByUid } from './finance';
  * cope with `state === null`, which is exactly what the recipient sees.
  */
 
+import type { TranslationKey } from '../i18n';
+
 export type WishStatus = 'available' | 'reserved' | 'bought';
 export type WishAction = 'reserve' | 'join' | 'confirm' | 'release' | 'reopen';
 /** What the group document says the viewer is, resolved once in the view. */
@@ -145,6 +147,12 @@ export type WishPrivate = {
   boughtByUid?: string | null;
   /** Quién puso el dinero en la tienda: es el acreedor de las deudas del regalo. */
   paidByUid?: string | null;
+  /**
+   * Quién escribió el importe real. Distingue un precio enviado del plan heredado: sin este
+   * campo un importe igual al plan no demuestra que lo hayan tecleado, y con dinero activado
+   * una compra sin importe tendría cómo colarse heredando el plan.
+   */
+  priceConfirmedByUid?: string | null;
   openForMoreCollaborators: boolean;
   maxCollaborators: number | null;
 };
@@ -156,6 +164,28 @@ export type Decision = { ok: true } | { ok: false; code: string };
 const ALLOW: Decision = { ok: true };
 function deny(code: string): Decision {
   return { ok: false, code };
+}
+
+/**
+ * The badge on a reserved card describes the reservation, not just that it exists: I am the
+ * only buyer → "Guardado"; another person is the only buyer → "Ocupado"; several buyers share
+ * it → "Compartido". Same colour as any other reserved badge; only the words change. A dashed
+ * border marks a reserved card I am not part of (foreign to me); the card stays tappable.
+ */
+export function isForeignReservation(
+  status: WishStatus | 'unknown',
+  buyers: { isMe: boolean }[],
+): boolean {
+  return status === 'reserved' && !buyers.some((buyer) => buyer.isMe);
+}
+
+export function reservationBadgeKey(
+  status: WishStatus | 'unknown',
+  buyers: { isMe: boolean }[],
+): TranslationKey | null {
+  if (status !== 'reserved') return null;
+  if (buyers.length > 1) return 'wishes.shared';
+  return buyers[0]?.isMe ? 'wishes.saved' : 'wishes.occupied';
 }
 
 export function isRecipientBlind(wish: Wish, viewerUid: string): boolean {

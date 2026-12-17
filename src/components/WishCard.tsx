@@ -5,7 +5,7 @@ import { Icon } from './Icon';
 import { LinkPill } from './LinkPill';
 import { WishThumb } from './WishThumb';
 import { formatMoney } from '../lib/money';
-import { effectiveStatus, isIdeaWish, isRecipientBlind, visibleBuyers } from '../lib/wishes';
+import { effectiveStatus, isForeignReservation, isIdeaWish, isRecipientBlind, reservationBadgeKey, visibleBuyers } from '../lib/wishes';
 import type { Wish } from '../lib/wishes';
 import type { GroupSettings } from '../lib/settings';
 
@@ -102,11 +102,16 @@ export function WishCard({
   const loaded = wish.state !== null;
   const buyers = visibleBuyers({ settings, wish, viewerUid });
   const price = wish.state?.priceCents ?? null;
+  const status = effectiveStatus(wish);
+  const foreignReservation = isForeignReservation(status, buyers);
+  const badgeKey = status === 'reserved'
+    ? reservationBadgeKey(status, buyers) ?? 'wishes.status.reserved'
+    : STATUS_LABEL[status] ?? 'wishes.status.available';
 
   return (
     <article
       ref={cardRef}
-      className={`rounded-2xl border ${
+      className={`rounded-2xl border ${foreignReservation ? 'border-dashed' : ''} ${
         byOther ? 'border-tertiary/60 bg-tertiary/10' : 'border-border bg-surface'
       }`}
     >
@@ -137,7 +142,7 @@ export function WishCard({
                   STATUS_STYLE[effectiveStatus(wish)] ?? STATUS_STYLE.available
                 }`}
               >
-                {t(STATUS_LABEL[effectiveStatus(wish)] ?? 'wishes.status.available')}
+                {t(badgeKey)}
               </span>
             ) : null}
           </span>

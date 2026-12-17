@@ -347,11 +347,15 @@ para eso están las insignias.
 - Mostrar siempre el destinatario con avatar + nombre: es el ancla de la pantalla.
 - Usar `numeric` para cualquier cifra con € o con unidades, incluidos contadores.
 - Representar la ausencia de información con ausencia de elemento. En modo oculto
-  la tarjeta dice "Reservado", y nada más: ni avatar, ni inicial, ni "alguien".
+  la tarjeta dice "Guardado" si soy el único comprador, "Ocupado" si otra persona
+  es la única compradora o "Compartido" si hay varios; el borde dashed va en las
+  reservas ajenas (donde no estoy como comprador), solo visual. Nada más: ni avatar,
+  ni inicial, ni "alguien".
 - Anunciar el resultado del sorteo con una transición de 400ms y el dorado una sola
   vez, y luego volver a `secondary`.
 - Escribir los estados en español y en minúscula de frase: "Disponible", "Guardado",
-  "Comprado". "Reservado" es aceptable en UI si el copy del grupo lo usa.
+  "Ocupado", "Compartido", "Comprado". En inglés: "Available", "Claimed", "Reserved",
+  "Shared", "Purchased"; "Claimed" para Guardado y "Reserved" para Ocupado.
 
 **Don't**
 
