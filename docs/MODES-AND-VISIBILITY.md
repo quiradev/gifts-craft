@@ -515,3 +515,56 @@ pestaña de gastos, en uno a uno cada miembro ve solo su propia línea y el admi
 Esto es lo que **pinta la interfaz**. A nivel de reglas el estado sigue siendo legible por el grupo
 (`private/state`), así que repartirlo por topología es una tarjeta aparte: Firestore autoriza documentos,
 no campos, y separar el importe exigiría una ruta propia (como `media/photo`).
+
+## 12. Notas: un sorteo por configuración y presets como ejes (para más adelante)
+
+Reflexiones para no repetir el error de tener un "sorteo de Amigo invisible" y otro "de
+asociaciones". Complementan a §1 y §5.3, no los sustituyen.
+
+### 12.1 `mode` es una etiqueta, no un motor
+
+- `mode` (`secret_santa`, `all_to_all`, `custom`, `birthday_pot`, `blind_bag`) es un preset:
+  rellena parámetros, pero la dinámica la deciden esos parámetros. Hoy H1 lo muestra: el modo
+  solo afecta a `maxGifts = 1` y a la validación de tamaño; ninguna pantalla cambia de
+  comportamiento según el modo.
+- Ejes que mandan sobre el reparto:
+  - `topology` (`one_to_one`, `all_to_all`, `many_to_one`, `directed`, `unassigned`) y los
+    conteos (`maxGifts`/`minGifts`): determinan si hay sorteo y entre quién.
+  - `participantUnit` (`individual`/`subgroup`) y `enableAssociations` (solo `directed`):
+    determinan si el sorteo es entre personas o entre unidades.
+  - `allowCollaborations`/`maxCollaboratorsPerGift`: formato de compra, no de reparto; ortogonal.
+  - `exclusions`: siempre.
+- `all_to_all` y `unassigned` no tienen sorteo; un `custom` sin conteos ni exclusiones tampoco
+  puede nombrar pares. La pantalla de ajustes debe decir "no hay sorteo" y por qué, no mostrar
+  un botón que solo explicará por qué está vacío.
+
+### 12.2 Un sorteo, un sitio
+
+- La acción de sorteo es una sola y vive en la superficie de configuración/draw del grupo
+  (pestaña de draw y asociaciones). Con unidades/asociaciones activas, el mismo sorteo se
+  calcula entre unidades; sin ellas, entre miembros. No hay un sorteo "de AI" y otro "de
+  asociaciones": la etiqueta del preset no crea una segunda lógica.
+- La tarjeta "Tu sorteo" de Miembros es una vista del resultado y un atajo a esa acción. Si se
+  duplica el botón, debe llamar al mismo handler, con la misma validación y el mismo motor; un
+  duplicado visual no es una segunda implementación.
+- `draw` y `associations` no pueden ser dos flujos: o el draw vive en una superficie única que
+  incluye las configuraciones de unidades, o la de asociaciones es parte de ese flujo. Lo que no
+  vale es dos sorteos distintos sobre el mismo grupo sin que el segundo reemplace/elimine el
+  primero de forma explícita.
+- `drawVersion` por ámbito (grupo o unidad), no global.
+
+### 12.3 La pantalla de ajustes
+
+- Mostrar el preset como punto de partida y debajo los ejes (reparto, compra, alcance, identidad,
+  unidades/asociaciones, exclusiones), cada uno con su efecto en una frase.
+- Un resumen vivo: ¿hay sorteo?, ¿entre quién?, ¿cuántos regalos por persona?, ¿cuántos
+  compradores por regalo?, ¿unidades?, ¿exclusiones?; con el caso límite "con esto no hay sorteo".
+- No mostrar campos irrelevantes, pero explicar por qué qué están bloqueando.
+- Esto es lo que hoy falta (H1): el preset no cambia la pantalla y el usuario no ve por qué.
+
+### 12.4 Pendiente
+
+- Decidir si `associations` se convierte en parte de `draw` o si el draw pasa a vivir en
+  `associations`: es una decisión de estructura de pestañas, no de lógica. La lógica debe ser una.
+- Definir si el botón de Miembros se queda como atajo o se elimina; si se queda, debe deep-link
+  a la superficie única.

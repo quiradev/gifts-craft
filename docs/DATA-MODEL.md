@@ -951,3 +951,19 @@ pestaña**; 100 aperturas al día agotan los 50 000 de Spark. m1 (suscripción p
 montada) es lo que lo arregla. El sorteo, en cambio, aguanta: 51 escrituras por sorteo son 392
 sorteos diarios de cuota. Y el tope de 1 MiB por documento no se acerca: el grupo más grande
 posible (~100 uids de 28 caracteres) son ~3 KB.
+
+## 8. Configuración y un solo sorteo por ámbito (notas)
+
+- `GroupSettings` es la fuente de la dinámica: `mode` es un preset; `topology`, `maxGifts/
+  minGifts`, `participantUnit`, `enableAssociations`, `allowCollaborations/
+  maxCollaboratorsPerGift` y `exclusions` determinan si hay sorteo, entre quién y en qué formato.
+- Un solo sorteo por configuración: la acción vive en la superficie de configuración/draw del
+  grupo; con unidades/asociaciones se escribe el reparto entre unidades, sin ellas entre
+  miembros. No deben existir dos documentos/estados de sorteo para el mismo grupo.
+- `drawVersion` por ámbito (grupo o unidad), no global; `drawSeen/{uid}` por ámbito; las
+  filas de `assignments` llevan el ámbito que les corresponde. El re-sorteo de una unidad no
+  debe invalidar la versión del grupo ni de otra unidad.
+- La tarjeta "Tu sorteo" de Miembros es una lectura del resultado y un atajo a la acción; no
+  escribe una segunda copia del reparto.
+- Pendiente: decidir si la pestaña `associations` se integra en `draw` o el draw pasa a vivir en
+  `associations`; y si el botón de Miembros se queda como atajo o se elimina.

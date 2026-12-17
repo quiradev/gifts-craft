@@ -222,6 +222,12 @@ picture.
    `settings.deleteGroupHint`, `settings.deleteGroup` → `settings.deleteGroupConfirm` →
    `settings.deleteGroup` (`settings.deleting` while it runs) / `settings.deleteNo`.
 
+**Notas de producto/arquitectura:** esta pantalla es donde el usuario debe entender que el preset
+solo es un punto de partida y que la dinámica la deciden los ejes (reparto, compra, unidades,
+exclusiones). Debería mostrar los parámetros efectivos y un resumen vivo, incluido el caso "no
+hay sorteo". La acción de sorteo tiene una sola superficie (configuración/draw); la tarjeta
+"Tu sorteo" de Miembros es una vista/atajo, no una segunda lógica.
+
 ### 2.8 The wish in full (`WishDetailSheet.tsx` over `Sheet.tsx`)
 
 The card's only destination, and the whole gift lifecycle in one place — reading and acting are the

@@ -380,3 +380,19 @@ exija presupuesto.
 - Historial de precios por producto.
 - Sugerencias automáticas de regalo (requiere backend).
 - Wishlist pública compartible fuera del grupo.
+
+## 11. Notas: presets como ejes y un solo sorteo (para más adelante)
+
+- `mode` es un preset, no un motor: rellena parámetros. La dinámica la deciden `topology`,
+  `maxGifts`/`minGifts`, `participantUnit`, `enableAssociations`, `allowCollaborations`/
+  `maxCollaboratorsPerGift` y `exclusions`.
+- ¿Hay sorteo? `all_to_all` y `unassigned` no lo tienen; un `custom` sin conteos ni exclusiones
+  tampoco puede nombrar pares. La pantalla de ajustes debe mostrar ese caso y explicarlo.
+- Formato de regalos: regalos por persona (`maxGifts`/`minGifts`), compradores por regalo
+  (`allowCollaborations`/`maxCollaboratorsPerGift`) y unidad (`participantUnit`).
+- Un solo sorteo: la acción vive en la configuración/draw del grupo; con unidades/asociaciones
+  se calcula entre unidades, sin ellas entre miembros. La tarjeta "Tu sorteo" de Miembros es
+  vista/atajo; duplicar el botón es aceptable solo si llaman al mismo handler y validación.
+- La pantalla de ajustes debe mostrar parámetros efectivos y un resumen vivo, no solo el nombre
+  del preset; y explicar qué parámetros hereda cada preset sin borrar lo ajustado.
+- Pendiente: decidir si `draw` y `associations` son una superficie única o una incluye a la otra.
