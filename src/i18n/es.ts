@@ -691,6 +691,7 @@ export const es: Record<keyof typeof en, string> = {
   'settings.secretAliasesHint':
     'Los miembros pueden elegir un único alias anónimo por grupo para las salas secretas. Si se desactiva, se usarán los alias automáticos (Comprador #1, Comprador #2, etc.).',
   'wishes.secretRoom': 'Sala secreta',
+  'wishes.secretRoomMessages': '{count} mensajes',
   'member.secretRoom': 'Ir a sala secreta',
   'member.secretRoomHint': 'Coordinar regalos sin que {name} lo vea',
   'room.title': 'Sala secreta · {name}',

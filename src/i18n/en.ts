@@ -689,6 +689,7 @@ export const en = {
   'settings.secretAliasesHint':
     'Members can choose one anonymous alias per group for the secret rooms. If disabled, automatic aliases are used (Buyer #1, Buyer #2, etc.).',
   'wishes.secretRoom': 'Secret room',
+  'wishes.secretRoomMessages': '{count} messages',
   'member.secretRoom': 'Go to secret room',
   'member.secretRoomHint': 'Coordinate gifts without {name} seeing it',
   'room.title': 'Secret room · {name}',

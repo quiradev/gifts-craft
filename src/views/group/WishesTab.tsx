@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useI18n } from '../../i18n';
+import { useRoomCounts } from '../../lib/useRoomCount';
 import { Icon } from '../../components/Icon';
 import { AvoidBoard } from '../../components/AvoidBoard';
 import { WishCard } from '../../components/WishCard';
@@ -83,6 +84,8 @@ export function WishesTab({
   /** What survives the filter. `null` is "all", which is also where an uncategorised wish lives. */
   const inView = (wish: Wish) => inCategory(wish, category);
   const others = members.filter((member) => member.uid !== viewerUid);
+  const coordination = coordinationAvailable(settings);
+  const roomCounts = useRoomCounts(groupId, others.map((member) => member.uid), coordination);
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
@@ -226,13 +229,26 @@ export function WishesTab({
                     ) : null}
                     <span className="min-w-0 truncate">{t('wishes.forName', { name: member.displayName })}</span>
                   </a>
-                  {coordinationAvailable(settings) ? (
+                  {coordination ? (
                     <a
                       href={`#/g/${groupId}/m/${member.uid}/secret`}
+                      aria-label={
+                        roomCounts[member.uid]
+                          ? t('wishes.secretRoomMessages', { count: roomCounts[member.uid]! })
+                          : t('member.secretRoom')
+                      }
                       className="touch-target inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-secondary hover:border-secondary"
                     >
                       <Icon name="forum" size={16} />
-                      {t('wishes.secretRoom')}
+                      <span>{t('wishes.secretRoom')}</span>
+                      {roomCounts[member.uid] && roomCounts[member.uid]! > 0 ? (
+                        <span
+                          className="grid min-w-5 shrink-0 place-items-center rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold leading-none text-surface"
+                          aria-hidden="true"
+                        >
+                          {roomCounts[member.uid]}
+                        </span>
+                      ) : null}
                     </a>
                   ) : null}
                 </div>

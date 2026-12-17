@@ -164,6 +164,7 @@ merging them back was a manual job).
 | T84 | La tarjeta dice quién la escribió, y cuántos deseos hay ocultos para ti | `default` | T81 | — | done · `groups/{gid}/hidden/{uid}` · 301 tests · medido a 390×844 y 1280×800 |
 | T85 | Modalidad estricta de reversión: solo el dueño y los admins deshacen una compra o vacían una reserva | `architect` | T83 | — | backlog · declarada el 2026-12-17 a petición del dueño («eso no lo quiero ahora») |
 | T86 | Marcar comprado solo compradores o admin, el pago se confirma después por cada comprador con su cantidad, y las deudas se cobran al que pagó | `default` | T83 | — | done · `paidByUid` + `src/lib/debts.ts` + sección Deudas en Gastos · `verify:rules` 255/255 en el emulador · 317 tests · tsc y build verdes · **reglas sin publicar** |
+| T87 | El botón de sala secreta muestra cuántos mensajes hay, sin saber quién los ha leído | `default` | T86 | — | done · `fetchRoomCount` (agregación) + `useRoomCounts` · badge en la ficha del miembro y en el tablero · 317 tests · tsc y build verdes · **reglas sin cambios** |
 
 `—` in the Kanban column means the task was delivered in the foreground by the orchestrator,
 so there was never a card to claim: T10, T11, T14, T18, T19, T48, T76–T84 are execution records in

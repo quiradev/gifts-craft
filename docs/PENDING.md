@@ -417,6 +417,23 @@ firebase deploy --only firestore:rules --project giftscraft-c7c9e
 nuevas de importes sugeridos, pago propio y deudas), `build` verde y **`verify:rules` 255/255 en el
 emulador**. Falta la prueba en el móvil con dos cuentas.
 
+## 16. T87 — Contador de mensajes en la sala secreta (sin leer estado de lectura)
+
+**Qué entra:** la ficha de cada miembro y la pestaña de deseos muestran un badge con el número de
+mensajes de la sala secreta de esa persona. Es una agregación `getCountFromServer` (una lectura por
+sala y por carga, sin descargar mensajes) y no hay reglas nuevas ni escrituras: se refresca al
+abrir la tabla y al volver a la pestaña (Firestore 13 no tiene escucha en tiempo real para
+agregaciones). Al entrar en la sala, los mensajes ya se escuchan en vivo.
+
+**Por qué no hay estado de lectura por usuario:** escribir cada vez que alguien abre la sala
+implicaría una escritura por abrió y, si fuera por evento, reglas nuevas; el contador sin lecturas
+individuales es la versión barata y no tiene sentido mostrar «nuevo» sin saber si yo ya lo vi.
+**Limitación asumida:** el número puede quedar un instante desactualizado si entra una sala que no
+se está viendo; se corrige al volver a la tabla. La sala en uso sí refleja mensajes nuevos al instante.
+
+**Verificado aquí:** `tsc` limpio, `build` verde, 317 pruebas. Falta una captura de las dos
+pantallas con una sala con mensajes.
+
 ## Lo que NO hay que hacer
 
 - No editar `firestore.rules` en la consola y dejarlo solo ahí: el repo es la fuente, y el job lo

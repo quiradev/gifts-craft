@@ -6,6 +6,7 @@ import { WishSheet } from '../../components/WishSheet';
 import { WishDetailSheet } from '../../components/WishDetailSheet';
 import { ImageLightbox } from '../../components/ImageLightbox';
 import { coordinationAvailable } from '../../lib/coordination';
+import { useRoomCount } from '../../lib/useRoomCount';
 import type { ViewerRole, Wish } from '../../lib/wishes';
 import type { GroupSettings } from '../../lib/settings';
 import type { Member } from '../../data/groups';
@@ -77,6 +78,8 @@ export function MemberPage({
   const isMine = member.uid === viewerUid;
   /** The recipient cannot read the buyer space, so the state filter is not offered to them. */
   const stateVisible = !isMine;
+  // La sala secreta no se ve para el destinatario; el contador es el indicador de que alguien ha hablado.
+  const roomCount = useRoomCount(groupId, isMine ? null : member.uid, !isMine && coordinationAvailable(settings));
 
   const list = useMemo(() => wishesFor(wishes, member.uid), [wishes, member.uid]);
   const categories = useMemo(() => categoriesOf(list), [list]);
@@ -234,6 +237,15 @@ export function MemberPage({
               {t('member.secretRoomHint', { name: member.displayName })}
             </span>
           </span>
+          {roomCount !== null && roomCount > 0 ? (
+            <span
+              className="grid min-w-6 shrink-0 place-items-center rounded-full bg-primary px-1.5 py-1 text-[11px] font-bold leading-none text-surface"
+              aria-label={t('wishes.secretRoomMessages', { count: roomCount })}
+              title={t('wishes.secretRoomMessages', { count: roomCount })}
+            >
+              {roomCount}
+            </span>
+          ) : null}
           <Icon name="chevron_right" size={20} className="shrink-0 text-muted" />
         </a>
       ) : null}

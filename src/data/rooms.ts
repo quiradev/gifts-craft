@@ -1,6 +1,7 @@
 import {
   addDoc,
   collection,
+  getCountFromServer,
   deleteDoc,
   doc,
   onSnapshot,
@@ -92,6 +93,16 @@ function subscribeMessages<T extends { id: string }>(
       onError?.((error as { code?: string }).code ?? 'unknown');
     },
   );
+}
+
+export async function fetchRoomCount(
+  groupId: string,
+  recipientUid: string,
+): Promise<number> {
+  if (!db) return 0;
+  // Agregación en el servidor: lee la cifra sin descargar los mensajes.
+  const snapshot = await getCountFromServer(query(roomCollection(db, groupId, recipientUid)));
+  return snapshot.data().count;
 }
 
 export function subscribeRoomMessages(
