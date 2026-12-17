@@ -22,6 +22,7 @@ export function GroupHeader({
   inviteCode,
   tab,
   onShowRules,
+  role = 'member',
   variant = 'board',
 }: {
   groupId: string;
@@ -30,6 +31,8 @@ export function GroupHeader({
   /** The route's tab, so the gear can say it is the one you are on. */
   tab: GroupTab | null;
   onShowRules: () => void;
+  /** Who is looking: the badge explains why they see admin actions, if they do. */
+  role?: 'owner' | 'admin' | 'member';
   /**
    * `settings` is a screen of its own, not a tab: no tabs underneath, no gear to open the page you
    * are already on, and the way back goes *into* the group instead of out of it. Everything else
@@ -64,7 +67,14 @@ export function GroupHeader({
       </div>
 
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-        <h1 className="font-display min-w-0 max-w-full text-2xl font-bold wrap-break-word">{name}</h1>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h1 className="font-display min-w-0 max-w-full text-2xl font-bold wrap-break-word">{name}</h1>
+          <span
+            className="rounded-full bg-neutral px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted"
+          >
+            {role === 'owner' ? t('group.role.owner') : role === 'admin' ? t('group.role.admin') : t('group.role.member')}
+          </span>
+        </div>
         {variant === 'settings' ? null : (
         <p className="flex items-center gap-2 text-xs text-muted">
           <span>{t('settings.invite')}</span>

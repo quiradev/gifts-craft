@@ -413,22 +413,23 @@ export function canJoin(input: {
 }
 
 /**
- * Closing the purchase is **organisational**, not a privilege (owner, 2026-12-17): whoever is
- * holding the phone when the present is paid for marks it, buyer or not, because the alternative is
- * a group waiting for the one person who tapped "reservar" to be online. The recipient is still out
- * of it — they never receive this document, so `state` is `null` for them and nothing is offered.
+ * Closing the purchase is **the payer's act**, not a group privilege (owner, 2026-12-18): the
+ * person who writes the real total is the person who put the money down, so they are the only
+ * one who can declare it. An admin or owner may correct a purchase afterwards (`canUndoPurchase`)
+ * but may not close one they are not a buyer of: doing so would force them to type a price they
+ * are not allowed to see. The recipient is still out of it — they never receive this document, so
+ * `state` is `null` for them and nothing is offered.
  *
- * Going back is the same rule (`canUndoPurchase`): undoing is a correction, and the transition is
- * written to the ledger with its actor either way.
+ * Going back is the same rule as before (`canUndoPurchase`): undoing is a correction, and the
+ * transition is written to the ledger with its actor either way.
  */
 export function canMarkBought(
   wish: Wish,
-  input: { viewerUid: string; isAdmin: boolean },
+  input: { viewerUid: string },
 ): Decision {
   const state = wish.state;
   if (!state) return deny('not_a_buyer_view');
   if (state.status !== 'reserved') return deny('not_reserved');
-  if (input.isAdmin) return ALLOW;
   if (state.buyers.some((buyer) => buyer.uid === input.viewerUid)) return ALLOW;
   // A legacy reservation has no uid mirror: its reserver is read from `reservedByUid`.
   if ((state.buyerUids ?? []).length === 0 && state.reservedByUid === input.viewerUid) return ALLOW;

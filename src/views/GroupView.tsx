@@ -461,6 +461,7 @@ export function GroupView({
           inviteCode={group.inviteCode}
           tab={tab}
           onShowRules={() => setRulesOpen(true)}
+          role={role}
           variant={settingsView ? 'settings' : 'board'}
         />
       </div>

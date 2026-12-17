@@ -444,11 +444,13 @@ pidió al usarlo, y las cuatro están ya en las reglas y en el cliente:
   tampoco echa a nadie.
 - **`openForMoreCollaborators` se cambia después**, en las dos direcciones, y solo por quien hizo la
   reserva. Cerrarlo no echa a nadie: eso es `leaveGift`, y son dos intenciones distintas.
-- **`confirm` lo firma cualquier miembro**, no solo un comprador, y **pregunta el importe real**:
-  `rescaleShares` reparte el total de la factura entre las filas, en proporción a lo que cada una
-  había previsto, con el céntimo del resto repartido de forma determinista. Es lo que hace que un
-  regalo más barato de lo previsto devuelva cuota.
-- **`reopen` lo puede hacer cualquier miembro y sin motivo escrito.** El actor queda en el evento.
+- **`confirm` lo firma el pagador, que es un comprador** (no cualquier miembro), y **pregunta el
+  importe real**: `rescaleShares` reparte el total de la factura entre las filas, en proporción a
+  lo que cada una había previsto, con el céntimo del resto repartido de forma determinista. Es lo
+  que hace que un regalo más barato de lo previsto devuelva cuota. Un admin puede deshacer la
+  compra, pero no cerrarla si no es comprador: no podría escribir un precio que no ve.
+- **`reopen` lo puede hacer cualquier comprador o admin y sin motivo escrito.** El actor queda en
+  el evento.
 
 Las cinco ramas nuevas de las reglas van **antes** de la cadena larga de la máquina de estados, y no
 es estilo: el presupuesto de 1.000 expresiones es por documento y cuenta todas las reglas juntas, y

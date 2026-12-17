@@ -78,14 +78,16 @@ export function ExpensesTab({
     viewerUid,
     settings: group.settings,
     gifts: summary.gifts,
-  }), [viewerUid, group.settings, summary.gifts]);
+    includeOthers: !isAdmin,
+  }), [viewerUid, group.settings, summary.gifts, isAdmin]);
   const titles = useMemo(() => new Map(summary.gifts.map((gift) => [gift.id, gift.title])), [summary.gifts]);
   /**
    * In a one-to-one exchange the price belongs to whoever is buying, so a plain member sees only
-   * their own line; an admin keeps the whole breakdown because they correct prices. In a pot
-   * everybody sees everyone, which is the point of splitting it.
+   * their own line. An admin/owner is not a shared audience either: they see their own scopes in a
+   * pot, never the whole board. In a pot everybody sees everyone, which is the point of splitting
+   * it — for the members the mode addresses.
    */
-  const personalOnly = priceAudience(group.settings) === 'giver' && !isAdmin;
+  const personalOnly = priceAudience(group.settings) === 'giver' || isAdmin;
   const debts = useMemo(
     () => viewerDebts(debtsFromWishes(wishes), viewerUid),
     [wishes, viewerUid],
@@ -178,6 +180,7 @@ export function ExpensesTab({
       {mine.showOthers ? (
         <section className="space-y-3">
           <h3 className="text-sm font-semibold uppercase tracking-wide text-muted">{t('expenses.others.title')}</h3>
+          <p className="text-xs text-muted">{t('expenses.others.scopeNote')}</p>
           {mine.others.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-border bg-surface p-4 text-sm text-muted">{t('expenses.others.empty')}</p>
           ) : (

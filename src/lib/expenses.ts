@@ -96,10 +96,16 @@ export function summarizeMyExpenses(input: {
   viewerUid: string;
   settings: Partial<GroupSettings>;
   gifts: ExpenseGift[];
+  /**
+   * Override the mode's default. The Expenses tab passes `false` for an admin/owner: they are not
+   * a shared audience, so they see only their own joint purchases even in a pot. Regular members
+   * keep the mode's behaviour.
+   */
+  includeOthers?: boolean;
 }): PersonalExpenses {
   const settings = normalizeSettings(input.settings);
   const viewer = input.viewerUid;
-  const showOthers = priceAudience(settings) === 'group';
+  const showOthers = input.includeOthers ?? (priceAudience(settings) === 'group');
 
   let spentCents = 0;
   let committedCents = 0;

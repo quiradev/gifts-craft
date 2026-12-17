@@ -29,7 +29,7 @@ crear una sorpresa en el móvil — empieza por §13.
 | Registro del grupo (T79) | **Publicado** el 2026-12-17 (run `49911342985`): `groups/{gid}/events` (append-only, sin borrado) ya está en el ruleset desplegado. |
 | Enlace en píldora (T80) | **Publicado** con el mismo push. Sin reglas. |
 | Emoji, iconos y categorías (T81 + T82) | **Publicado** con el mismo push (commits `64b67a6`): emoji o icono como imagen de un deseo sin foto, la misma miniatura en todas las listas, el «+» de la lista negra en el móvil y las categorías sugeridas y filtrables. |
-| Salidas de una reserva (T83) | **Publicado, reglas incluidas**, con el mismo push: quitarse uno mismo sin vaciar el regalo, abrir/cerrar la participación después, marcar comprado con el importe real (cualquier miembro) y deshacerlo. Verificado en el emulador (232/232) y desplegado por el job `firestore`. |
+| Salidas de una reserva (T83) | **En `main`**: quitarse uno mismo sin vaciar el regalo, abrir/cerrar la participación después, marcar comprado con el importe real (solo el pagador/comprador, T86) y deshacerlo. Verificado en el emulador (256/256). El deploy de reglas sigue pendiente del rol `firebaserules.admin`. |
 | Tarjetas y deseos ocultos (T84) | **Publicado**: la tarjeta dorada de lo que añadió otra persona y la tarjeta «deseos ocultos: N» en la lista del destinatario, con su colección `groups/{gid}/hidden/{uid}` en el ruleset. |
 | Paseo de dos cuentas | **No hecho** por el agente (requiere tu navegador y dos sesiones). Es el único hueco que queda en la interfaz. |
 
@@ -403,26 +403,29 @@ reales** y publicar las reglas.
 
 ## 15. T86 — quién marca comprado y quién ha pagado (pendiente publicar reglas)
 
-**Qué entra:** marcar comprado y deshacerlo ya no lo puede hacer cualquier miembro: solo los
-compradores del regalo o un admin. Al marcar comprado hay que decir **quién ha pagado** (`paidByUid`,
-uno de los compradores); `boughtByUid` queda como quién lo marcó y el Registro dice «marcó como
-comprado», no «compró». El «Pendiente/Pagado» de los compradores solo existe con el regalo ya
-comprado: cada comprador confirma lo que ha puesto (la app sugiere lo que queda por repartir) y
-puede desmarcarlo o corregir la cantidad cuando quiera. En **Gastos** hay una sección **Deudas**: lo
-que debes a quien pagó, con botón «Resolver», y lo que te deben.
+**Qué entra:** marcar comprado y deshacerlo ya no lo puede hacer cualquier miembro: solo el
+pagador, que es un comprador del regalo. Al marcar comprado hay que decir **quién ha pagado**
+(`paidByUid`, uno de los compradores y el mismo que marca); `boughtByUid` queda como quién lo
+marcó y el Registro dice «marcó como comprado», no «compró». Un admin puede deshacer la compra,
+pero no cerrarla si no es comprador: no podría escribir un precio que no ve. El «Pendiente/Pagado»
+de los compradores solo existe con el regalo ya comprado: cada comprador confirma lo que ha puesto
+(la app sugiere lo que queda por repartir) y puede desmarcarlo o corregir la cantidad cuando quiera.
+En **Gastos** hay una sección **Deudas**: lo que debes a quien pagó, con botón «Resolver», y lo que
+te deben.
 
 **Reglas nuevas que hay que publicar** (misma consola de §13/§14): la rama de compra exige que el
-que marca sea comprador o admin y que `paidByUid` esté en `buyerUids`; la de deshacer exige lo mismo
-y limpia `paidByUid`. Si no se publican, marcar comprado con el cliente nuevo falla en el móvil.
+que marca sea comprador y que `boughtByUid == paidByUid`, con `paidByUid` en `buyerUids`; la de
+deshacer exige comprador o admin y limpia `paidByUid`. Si no se publican, marcar comprado con el
+cliente nuevo falla en el móvil.
 
 ```bash
 firebase deploy --only firestore:rules --project giftscraft-c7c9e
 # o pegar firestore.rules en la consola de Firebase → Firestore → Reglas
 ```
 
-**Verificado aquí:** `tsc` limpio, **317 pruebas** (canMarkBought/canUndoPurchase reescritos, 8
-nuevas de importes sugeridos, pago propio y deudas), `build` verde y **`verify:rules` 255/255 en el
-emulador**. Falta la prueba en el móvil con dos cuentas.
+**Verificado aquí:** `tsc` limpio, **321 pruebas** (canMarkBought/canUndoPurchase reescritos, 8
+nuevas de importes sugeridos, pago propio y deudas, más las de pagador ajeno y no comprador), `build`
+verde y **`verify:rules` 256/256 en el emulador**. Falta la prueba en el móvil con dos cuentas.
 
 ## 16. T87 — Contador de mensajes en la sala secreta (sin leer estado de lectura)
 

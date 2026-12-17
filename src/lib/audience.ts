@@ -36,13 +36,24 @@ export function canSeeGiftPrice(input: {
   if (wish.recipientUid === viewerUid) return false;
   const state = wish.state;
   if (!state) return false;
-  if (isAdmin) return true;
-  if (priceAudience(settings) === 'group') return true;
-  return (
-    state.buyers.some((buyer) => buyer.uid === viewerUid) ||
+
+  /**
+   * Being in the purchase is the only thing that makes a price yours: you are a buyer, you are
+   * the one who marked it bought, or the draw put you on it as giver. Admins and owners get no
+   * blanket visibility on top of that: correcting a price is a rule-level action, not a reason to
+   * read everybody's board. A plain member in a shared-purchases topology still sees the price
+   * because the mode says the cost is shared; an admin is not a member of the shared audience.
+   */
+  const buyers = state.buyers.map((buyer) => buyer.uid);
+  const directlyInvolved =
+    buyers.includes(viewerUid) ||
     state.boughtByUid === viewerUid ||
-    assignedGivers.includes(viewerUid)
-  );
+    assignedGivers.includes(viewerUid) ||
+    // A legacy reservation has no uid mirror: its reserver is read from `reservedByUid`.
+    ((state.buyerUids ?? []).length === 0 && state.reservedByUid === viewerUid);
+  if (directlyInvolved) return true;
+  if (isAdmin) return false;
+  return priceAudience(settings) === 'group';
 }
 
 /**

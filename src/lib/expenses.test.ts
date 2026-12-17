@@ -141,6 +141,28 @@ describe('my expenses', () => {
     expect(result.others).toEqual([{ uid: 'luis', spentCents: 300, committedCents: 0 }]);
   });
 
+  it('can hide the shared board for an admin/owner in a pot', () => {
+    const settings = normalizeSettings({ ...DEFAULT_PRESETS.all_to_all, enableMoneyTracking: true });
+    const gifts = [
+      // Mine, for Marta.
+      expenseGift({ id: 'a', recipientUid: 'marta', reservedByUid: 'ana', buyers: [{ uid: 'ana', amountCents: 500 }] }),
+      // Bought for me: my own list is not my spending, and it is not somebody else's line either.
+      expenseGift({ id: 'b', recipientUid: 'ana', reservedByUid: 'marta', buyers: [{ uid: 'marta', amountCents: 800 }] }),
+      // Luis, on Marta's list.
+      expenseGift({ id: 'c', recipientUid: 'marta', reservedByUid: 'luis', buyers: [{ uid: 'luis', amountCents: 300 }] }),
+    ];
+    const result = summarizeMyExpenses({
+      viewerUid: 'ana',
+      settings,
+      gifts,
+      includeOthers: false,
+    });
+    expect(result.showOthers).toBe(false);
+    expect(result.others).toEqual([]);
+    expect(result.ownGifts).toHaveLength(1);
+    expect(result.ownGifts[0]?.gift.id).toBe('a');
+  });
+
   it('says the totals are partial when a share cannot be read', () => {
     const result = summarizeMyExpenses({
       viewerUid: 'ana',

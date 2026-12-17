@@ -338,10 +338,36 @@ describe('financial state transitions', () => {
       buyerUids: ['ana', 'luis'],
     });
 
-    await confirmBought({ groupId: 'g1', wish, uid: 'eva', priceCents: 1500 });
+    // The payer is one of the buyers, and the ticket said 15 €, not 30: 10/5, not 20/10.
+    await confirmBought({ groupId: 'g1', wish, uid: 'ana', priceCents: 1500 });
     const state = harness.documents.get(FIRST) as { buyers: { uid: string; amountCents: number }[] };
     expect(state.buyers.map((buyer) => buyer.uid)).toEqual(['ana', 'luis']);
     expect(state.buyers.map((buyer) => buyer.amountCents)).toEqual([1000, 500]);
+  });
+
+  it('refuses to close a purchase naming another buyer as payer', async () => {
+    harness.documents.set(FIRST, {
+      ...reservedState(),
+      buyers: [
+        { uid: 'ana', alias: '#1', amountCents: 1000, paid: false },
+        { uid: 'luis', alias: '#2', amountCents: 1000, paid: false },
+      ],
+      buyerUids: ['ana', 'luis'],
+    });
+
+    await expect(
+      confirmBought({ groupId: 'g1', wish, uid: 'luis', payerUid: 'ana', priceCents: 1500 }),
+    ).rejects.toThrow('collision');
+    expect(harness.documents.get(FIRST)).toMatchObject({ status: 'reserved', revision: 1 });
+  });
+
+  it('refuses a non-buyer even with a payer', async () => {
+    harness.documents.set(FIRST, reservedState());
+
+    await expect(
+      confirmBought({ groupId: 'g1', wish, uid: 'luis', payerUid: 'ana', priceCents: 1000 }),
+    ).rejects.toThrow('collision');
+    expect(harness.documents.get(FIRST)).toMatchObject({ status: 'reserved', revision: 1 });
   });
 
   it('leaving a shared gift takes your row, not everybody else’s', async () => {

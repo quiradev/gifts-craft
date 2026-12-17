@@ -88,14 +88,22 @@ describe('who sees what a gift costs', () => {
     expect(canSeeGiftPrice({ settings: DIRECTED, wish: wish(), viewerUid: 'carla', isAdmin: false })).toBe(true);
   });
 
+  it('does not give an admin the whole pot, but does give a buyer in it', () => {
+    expect(canSeeGiftPrice({ settings: MANY_TO_ONE, wish: wish(), viewerUid: 'carla', isAdmin: true })).toBe(false);
+    expect(canSeeGiftPrice({ settings: MANY_TO_ONE, wish: wish(), viewerUid: 'ana', isAdmin: true })).toBe(true);
+  });
+
   it('never shows it to the person the gift is for, not even to an admin', () => {
     for (const settings of [ONE_TO_ONE, MANY_TO_ONE, ALL_TO_ALL]) {
       expect(canSeeGiftPrice({ settings, wish: wish(), viewerUid: 'dani', isAdmin: true })).toBe(false);
     }
   });
 
-  it('lets an admin correct a price in a one-to-one group', () => {
-    expect(canSeeGiftPrice({ settings: ONE_TO_ONE, wish: wish(), viewerUid: 'carla', isAdmin: true })).toBe(true);
+  it('does not give an admin the whole board in a one-to-one group', () => {
+    // An admin can still correct a price in the rules; the interface must not hand them the
+    // number of a purchase they are not part of. A buyer admin is still a buyer.
+    expect(canSeeGiftPrice({ settings: ONE_TO_ONE, wish: wish(), viewerUid: 'carla', isAdmin: true })).toBe(false);
+    expect(canSeeGiftPrice({ settings: ONE_TO_ONE, wish: wish(), viewerUid: 'ana', isAdmin: true })).toBe(true);
   });
 
   it('has nothing to show before the buyer space is read', () => {

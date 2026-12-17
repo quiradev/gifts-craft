@@ -541,9 +541,11 @@ export async function setBuyerPaid(input: {
  * nobody spent; `rescaleShares` spreads the real total over the same people, in proportion to what
  * each had planned, and the quota that comes back is what `committedCentsFor` sees afterwards.
  *
- * Who may do it: **any member of the group** (owner, 2026-12-17) — it is organisational, not a
- * privilege — which in practice means whoever can read the buyer space, i.e. everybody but the
- * recipient. The rows stay the same people: a purchase never adds or removes a buyer.
+ * Who may do it: **the payer, who must be one of the buyers** (owner, 2026-12-18). The person
+ * who writes the real total is the person who put the money down, so they are the only one who
+ * can declare it; an admin can undo a purchase afterwards but cannot close one they are not a
+ * buyer of, because that would force them to type a price they are not allowed to see. The rows
+ * stay the same people: a purchase never adds or removes a buyer.
  */
 export async function confirmBought(input: {
   groupId: string;
@@ -564,9 +566,11 @@ export async function confirmBought(input: {
     if (state.status === 'bought') return;
     if (state.status !== 'reserved') throw new AppError('collision');
     const buyerUids = state.buyers.map((buyer) => buyer.uid);
-    const fallbackPayer = buyerUids.includes(input.uid) ? input.uid : buyerUids[0] ?? null;
-    const payer = input.payerUid ?? fallbackPayer;
-    if (!payer || !buyerUids.includes(payer)) throw new AppError('collision');
+    // The actor is the payer: the total they write is the money they put down. There is no
+    // "someone else paid" path, so a buyer cannot close a purchase on a third party's behalf.
+    if (!buyerUids.includes(input.uid)) throw new AppError('collision');
+    const payer = input.payerUid ?? input.uid;
+    if (payer !== input.uid || !buyerUids.includes(payer)) throw new AppError('collision');
     const total = input.priceCents ?? state.priceCents;
     // A purchase never invents a price: without a total the rows keep whatever plan they had.
     const known = Number.isSafeInteger(total) && (total ?? -1) >= 0;
@@ -608,8 +612,8 @@ export async function confirmBought(input: {
  * The state document keeps every field the reservation had; only the purchase stamp goes away,
  * so the item shows up again as reserved and can be marked bought once more.
  *
- * **Any member** may do it (owner, 2026-12-17), the same way any member may mark it: a gift is
- * organisational, and a group does not wait for one person to be online to fix its own board. The
+ * **Any buyer or admin** may undo it (owner, 2026-12-17): undoing is a correction, not a price
+ * declaration, so the group does not wait for one person to be online to fix its own board. The
  * ledger records who undid it, which is what a written reason used to be for; restricting this to
  * owner and admins is the `strict` variant, declared as **T85** in `docs/TASKS.md`.
  */

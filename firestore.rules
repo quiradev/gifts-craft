@@ -826,19 +826,19 @@ service cloud.firestore {
           && changedKeys().hasOnly(['openForMoreCollaborators', 'updatedAt', 'revision'])
           && request.resource.data.get('revision', 0) >= resource.data.get('revision', 0);
 
-        // The purchase, with what it really cost, by a **buyer or an admin** (owner, 2026-12-17):
-        // closing a gift is organisational, but it is not the whole group's switch. The admin may
-        // mark it without being in it; whoever actually put the money down is `paidByUid`, one of
-        // the buyers, because marking a purchase is not the same as having paid for it. Who is in
-        // it cannot change — same number of rows and the same uid mirror — but what each row owes
-        // may, because the ticket is the truth and the plan was a guess (`rescaleShares`). The
-        // totals are not checkable here: rules v2 cannot sum a list of maps.
+        // The purchase, by the payer, who must be one of the buyers (owner, 2026-12-18):
+        // closing a gift is not a group switch, and the person writing the real total is the
+        // person who put the money down. An admin can undo a purchase afterwards, but cannot
+        // close one they are not a buyer of: that would force them to type a price they are not
+        // allowed to see. Who is in it cannot change — same number of rows and the same uid
+        // mirror — but what each row owes may, because the ticket is the truth and the plan was
+        // a guess (`rescaleShares`). The totals are not checkable here: rules v2 cannot sum a
+        // list of maps.
         allow update: if isMember(gid)
           && uid() != wishRecipient(gid, wishId)
           && resource.data.status == 'reserved'
           && request.resource.data.status == 'bought'
-          && (isAdmin(gid)
-              || uid() in resource.data.get('buyerUids', [])
+          && (uid() in resource.data.get('buyerUids', [])
               || (resource.data.get('buyerUids', []).size() == 0
                   && uid() == resource.data.get('reservedByUid', null)))
           && request.resource.data.buyers.size() == resource.data.buyers.size()
@@ -847,6 +847,8 @@ service cloud.firestore {
                   && request.resource.data.buyerUids.size() == request.resource.data.buyers.size()))
           && request.resource.data.get('paidByUid', null) in request.resource.data.buyerUids
           && request.resource.data.get('boughtByUid', null) == uid()
+          && request.resource.data.get('boughtByUid', null)
+            == request.resource.data.get('paidByUid', null)
           && request.resource.data.get('boughtAt', null) != null
           && (request.resource.data.get('priceCents', null) == null
               || (request.resource.data.priceCents is int
@@ -924,7 +926,10 @@ service cloud.firestore {
                    || (resource.data.get('buyerUids', []).size() == 0
                      && request.resource.data.buyerUids.size()
                         == request.resource.data.buyers.size()))
-                 && request.resource.data.get('boughtByUid', null) == uid())
+                 && request.resource.data.get('paidByUid', null) in request.resource.data.buyerUids
+                 && request.resource.data.get('boughtByUid', null) == uid()
+                 && request.resource.data.get('boughtByUid', null)
+                   == request.resource.data.get('paidByUid', null))
             || (resource.data.status == 'reserved'
                  && request.resource.data.status == 'available'
                  && (uid() == resource.data.get('reservedByUid', null) || isAdmin(gid))
@@ -1300,7 +1305,10 @@ service cloud.firestore {
                    || (resource.data.get('buyerUids', []).size() == 0
                      && request.resource.data.buyerUids.size()
                         == request.resource.data.buyers.size()))
-                 && request.resource.data.get('boughtByUid', null) == uid())
+                 && request.resource.data.get('paidByUid', null) in request.resource.data.buyerUids
+                 && request.resource.data.get('boughtByUid', null) == uid()
+                 && request.resource.data.get('boughtByUid', null)
+                   == request.resource.data.get('paidByUid', null))
             || (resource.data.status == 'reserved'
                  && request.resource.data.status == 'available'
                  && (uid() == resource.data.get('reservedByUid', null) || isAdmin(gid))

@@ -94,7 +94,7 @@ export function WishDetailSheet({
    */
   const [confirming, setConfirming] = useState(false);
   const [realTotal, setRealTotal] = useState<string>('');
-  /** Quién puso el dinero: se elige entre los compradores al cerrar la compra. */
+  /** Quién puso el dinero: el que marca la compra es el pagador; no se elige entre compradores. */
   const [payerUid, setPayerUid] = useState<string>('');
   /** Paso para que cada comprador confirme lo que ha puesto y que ya ha pagado. */
   const [paying, setPaying] = useState(false);
@@ -236,19 +236,13 @@ export function WishDetailSheet({
   const joinDecision = status === 'reserved' && !mine
     ? canJoin({ settings, wish, viewerUid, wishes })
     : null;
-  /** Any member may close the purchase; leaving is your own row, and only if you are in it. */
+  /** Any buyer may close the purchase they paid for; leaving is your own row. */
   const isAdmin = role !== 'member';
-  const markDecision = canMarkBought(wish, { viewerUid, isAdmin });
+  const markDecision = canMarkBought(wish, { viewerUid });
   const leaveDecision = canLeaveGift(wish, viewerUid);
   const shareDecision = canChangeSharing(wish, viewerUid);
   const undoDecision = canUndoPurchase(wish, { viewerUid, isAdmin });
   const canPay = canMarkPaid(wish, viewerUid).ok;
-  const nameFor = (uid: string, alias: string): string =>
-    uid === viewerUid
-      ? viewerName
-      : settings.visibilityMode === 'visual'
-        ? (namesByUid.get(uid) ?? alias)
-        : alias;
   const payerValid = buyers.some((buyer) => buyer.uid === payerUid);
   const payCents = payDraft.trim() === '' ? null : Math.round(Number(payDraft.replace(',', '.')) * 100);
   const payValid =
@@ -493,15 +487,15 @@ export function WishDetailSheet({
             </button>
           ) : null}
 
-          {/* Closing the purchase is organisational (owner, 2026-12-17): any member may, buyer or
-              not, and the sheet asks what it really cost before writing it — the total is what
-              re-spreads everybody's row and gives back the quota nobody spent. */}
+          {/* Closing the purchase is the payer's act: only a buyer of it can mark it, and the
+              total they write is the real one. An admin can undo a mistake, not close someone
+              else's — that would force them to type a price they are not allowed to see. */}
           {markDecision.ok ? (
             <button
               type="button"
               disabled={busy}
               onClick={() => {
-                setPayerUid(mine?.uid ?? buyers[0]?.uid ?? '');
+                setPayerUid(mine?.uid ?? '');
                 setRealTotal(plannedTotal === null ? '' : (plannedTotal / 100).toFixed(2));
                 setConfirming(true);
               }}
@@ -524,6 +518,10 @@ export function WishDetailSheet({
             </button>
           ) : null}
 
+          {status === 'reserved' && !markDecision.ok ? (
+            <p className="text-xs text-muted">{t('wishes.markBoughtOnlyPayer')}</p>
+          ) : null}
+
           {/* Your row, and only yours: this used to be "Liberar", which emptied the reservation
               including everybody else's part. */}
           {leaveDecision.ok ? (
@@ -542,7 +540,7 @@ export function WishDetailSheet({
     >
       <div className="space-y-4">
         {/* The purchase, step by step: the total first, because it is what re-spreads the rows.
-            Any member may close it — the group is organising itself, not asking permission. */}
+            The payer is whoever is closing it — the form no longer lets someone else be named. */}
         {!commentsView && confirming ? (
           <div className="space-y-2 rounded-xl border border-success/40 bg-neutral p-3">
             <p className="text-sm font-semibold">{t('reserve.boughtTitle')}</p>
@@ -562,21 +560,6 @@ export function WishDetailSheet({
             ) : !realTotalValid ? (
               <p className="text-xs text-danger">{t('reserve.amountInvalid')}</p>
             ) : null}
-            <fieldset className="space-y-1">
-              <legend className="text-sm font-semibold">{t('reserve.boughtPayer')}</legend>
-              {buyers.map((buyer) => (
-                <label key={buyer.uid} className="flex items-center gap-2 text-sm">
-                  <input
-                    type="radio"
-                    name="payer"
-                    checked={payerUid === buyer.uid}
-                    onChange={() => setPayerUid(buyer.uid)}
-                  />
-                  {nameFor(buyer.uid, buyer.alias)}
-                </label>
-              ))}
-              <p className="text-xs text-muted">{t('reserve.boughtPayerHint')}</p>
-            </fieldset>
           </div>
         ) : null}
 

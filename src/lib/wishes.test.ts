@@ -356,16 +356,16 @@ describe('permissions', () => {
       ],
       buyerUids: ['ana', 'luis'],
     });
-    expect(canMarkBought(reserved, { viewerUid: 'ana', isAdmin: false })).toEqual({ ok: true });
-    expect(canMarkBought(reserved, { viewerUid: 'luis', isAdmin: false })).toEqual({ ok: true });
-    // A member who is not in the gift and is not an admin gets nothing.
-    expect(canMarkBought(reserved, { viewerUid: 'eva', isAdmin: false }))
+    expect(canMarkBought(reserved, { viewerUid: 'ana' })).toEqual({ ok: true });
+    expect(canMarkBought(reserved, { viewerUid: 'luis' })).toEqual({ ok: true });
+    // A member who is not in the gift gets nothing. There is no admin bypass any more: closing
+    // is the payer's act, and an admin would have to type a price they are not allowed to see.
+    expect(canMarkBought(reserved, { viewerUid: 'eva' }))
       .toEqual({ ok: false, code: 'not_a_buyer' });
-    expect(canMarkBought(reserved, { viewerUid: 'eva', isAdmin: true })).toEqual({ ok: true });
     // The recipient never receives the buyer space: `state` is null for them.
-    expect(canMarkBought({ ...reserved, state: null }, { viewerUid: 'ana', isAdmin: true }))
+    expect(canMarkBought({ ...reserved, state: null }, { viewerUid: 'ana' }))
       .toEqual({ ok: false, code: 'not_a_buyer_view' });
-    expect(canMarkBought(wish({}, { status: 'bought' }), { viewerUid: 'ana', isAdmin: true }))
+    expect(canMarkBought(wish({}, { status: 'bought' }), { viewerUid: 'ana' }))
       .toEqual({ ok: false, code: 'not_reserved' });
     // A legacy reservation has no uid mirror: its reserver is read from reservedByUid.
     const legacy = wish({}, {
@@ -374,7 +374,7 @@ describe('permissions', () => {
       buyerUids: [],
       buyers: [{ uid: 'ana', alias: '#1', amountCents: null, paid: false }],
     });
-    expect(canMarkBought(legacy, { viewerUid: 'ana', isAdmin: false })).toEqual({ ok: true });
+    expect(canMarkBought(legacy, { viewerUid: 'ana' })).toEqual({ ok: true });
   });
 
   it('suggests the remaining amount when a buyer confirms what they paid', () => {

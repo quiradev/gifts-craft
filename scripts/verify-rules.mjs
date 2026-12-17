@@ -1300,6 +1300,7 @@ async function main() {
       status: 'bought',
       boughtAt: serverTimestamp(),
       boughtByUid: member.uid,
+      paidByUid: member.uid,
       buyerUids: [member.uid],
       openForMoreCollaborators: false,
       updatedAt: serverTimestamp(),
@@ -1507,6 +1508,7 @@ async function main() {
       status: 'bought',
       boughtAt: serverTimestamp(),
       boughtByUid: other.uid,
+      paidByUid: other.uid,
       buyerUids: [other.uid],
       openForMoreCollaborators: false,
       updatedAt: serverTimestamp(),
@@ -1539,6 +1541,7 @@ async function main() {
       status: 'bought',
       boughtAt: serverTimestamp(),
       boughtByUid: other.uid,
+      paidByUid: other.uid,
       updatedAt: serverTimestamp(),
     }), { allow: true });
 
@@ -1611,6 +1614,17 @@ async function main() {
       updatedAt: serverTimestamp(),
     }), { allow: true });
 
+  await check('a buyer CANNOT close the purchase naming the other buyer as payer', () =>
+    updateDoc(state2Ref, {
+      status: 'bought',
+      boughtAt: serverTimestamp(),
+      boughtByUid: other.uid,
+      paidByUid: owner.uid,
+      priceCents: 2400,
+      openForMoreCollaborators: false,
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+
   // Closing the purchase is not a back door to rewrite the mirror: a buyer who drops their
   // co-buyer here would lock that person out of their own row on the next write.
   await check('a buyer CANNOT close the purchase while dropping a co-buyer from the mirror', () =>
@@ -1641,8 +1655,8 @@ async function main() {
 
   // ── what a reservation could not do (owner, 2026-12-17) ────────────────────────────────
   // Four moves the state machine was missing: walking out with your own row, flipping "solo yo"
-  // and "con más gente" after the fact, closing the purchase (any member, with the real total) and
-  // undoing it (any member). Each is a branch of its own, so each gets its own checks here.
+  // and "con más gente" after the fact, closing the purchase (the payer, with the real total) and
+  // undoing it (any buyer or admin). Each is a branch of its own, so each gets its own checks here.
   const wish3Ref = doc(collection(db, 'groups', groupRef.id, 'wishes'));
   const state3Ref = doc(db, 'groups', groupRef.id, 'wishes', wish3Ref.id, 'private', 'state');
 
@@ -1681,8 +1695,9 @@ async function main() {
     updateDoc(state3Ref, { openForMoreCollaborators: false, revision: 3, updatedAt: serverTimestamp() }),
     { allow: false });
 
-  // The purchase, now only by a buyer or an admin (owner, 2026-12-17): a plain member who is not
-  // in the gift cannot close it. The caller is `other`; `owner` is the admin and the buyer.
+  // The purchase, now only by the payer, who is a buyer (owner, 2026-12-18): a plain member who
+  // is not in the gift cannot close it, and neither can a buyer closing on someone else's behalf.
+  // The caller is `other`; `owner` is the admin and the buyer.
   await check('a plain member CANNOT close the purchase of a gift they are not in', () =>
     updateDoc(state3Ref, {
       status: 'bought', boughtAt: serverTimestamp(), boughtByUid: other.uid,
