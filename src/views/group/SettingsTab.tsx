@@ -352,7 +352,7 @@ export function SettingsTab({
               <p className="self-end text-xs text-muted">{t('settings.giftsPerGiverHint')}</p>
             </div>
             <NumberField
-              label={t('settings.min')}
+              label={t('settings.minGifts')}
               value={settings.minGifts}
               onChange={(value) => patch({
                 minGifts: value,

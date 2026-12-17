@@ -78,7 +78,7 @@ export function MembersTab({
             type="button"
             aria-pressed={view === id}
             onClick={() => setView(id)}
-            className={`touch-target flex-1 rounded-lg px-3 py-1.5 text-sm font-semibold sm:flex-none ${
+            className={`touch-target flex-1 rounded-xl px-3 py-1.5 text-sm font-semibold sm:flex-none ${
               view === id ? 'bg-secondary text-neutral' : 'text-muted hover:text-secondary'
             }`}
           >

@@ -4,7 +4,7 @@ import { WishCard } from '../../components/WishCard';
 import { Icon } from '../../components/Icon';
 import { WishSheet } from '../../components/WishSheet';
 import { WishDetailSheet } from '../../components/WishDetailSheet';
-import { canEditWish } from '../../lib/wishes';
+import { ImageLightbox } from '../../components/ImageLightbox';
 import type { ViewerRole, Wish } from '../../lib/wishes';
 import type { GroupSettings } from '../../lib/settings';
 import type { Member } from '../../data/groups';
@@ -71,6 +71,7 @@ export function MemberPage({
   const [draft, setDraft] = useState('');
   const [avoid, setAvoid] = useState<string[]>(member.avoid ?? []);
   const [savingAvoid, setSavingAvoid] = useState(false);
+  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
 
   const isMine = member.uid === viewerUid;
   /** The recipient cannot read the buyer space, so the state filter is not offered to them. */
@@ -85,7 +86,6 @@ export function MemberPage({
 
   const live = opened ? (wishes.find((wish) => wish.id === opened.id) ?? opened) : null;
   const edited = editing ? (wishes.find((wish) => wish.id === editing.id) ?? editing) : null;
-  const canEdit = (wish: Wish) => canEditWish(wish, viewerUid).ok;
 
   const toggle = <T,>(values: T[], value: T): T[] =>
     values.includes(value) ? values.filter((entry) => entry !== value) : [...values, value];
@@ -349,11 +349,10 @@ export function MemberPage({
                 settings={settings}
                 viewerUid={viewerUid}
                 namesByUid={namesByUid}
-                canEdit={canEdit(wish)}
                 imageSrc={customImages[wish.id] ?? null}
                 onWatch={onWatchWish}
                 onOpen={setOpened}
-                onEdit={setEditing}
+                onImageClick={setLightboxSrc}
               />
             ))}
           </div>
@@ -406,6 +405,8 @@ export function MemberPage({
           setEditing(next);
         }}
       />
+
+      <ImageLightbox open={!!lightboxSrc} onClose={() => setLightboxSrc(null)} src={lightboxSrc!} alt="" />
     </div>
   );
 }

@@ -43,24 +43,16 @@ export function WishCard({
   settings,
   viewerUid,
   namesByUid,
-  canEdit = false,
   imageSrc,
   onWatch,
   onOpen,
-  onEdit,
+  onImageClick,
 }: {
   wish: Wish;
   settings: GroupSettings;
   viewerUid: string;
   namesByUid: Map<string, string>;
-  /**
-   * The viewer may rewrite this item — the recipient of the list, or whoever wrote it
-   * (`canEditWish`). Note that it is independent of `blind`: the recipient of a wish is blind to
-   * its buyer space and still owns the list item.
-   */
-  canEdit?: boolean;
-  /**
-   * The picture to paint, already resolved by the list: a photo the person picked off their phone
+  /** The picture to paint, already resolved by the list: a photo the person picked off their phone
    * arrives as a data URL fetched per wish, and the link's `og:image` is a plain URL. Absent means
    * "resolve it yourself", which is right for a wish without a stored photo.
    */
@@ -68,7 +60,8 @@ export function WishCard({
   /** Called once, when the card first approaches the viewport. */
   onWatch?: (wishId: string) => void;
   onOpen: (wish: Wish) => void;
-  onEdit?: (wish: Wish) => void;
+  /** Called when the wish image is clicked — opens the lightbox. */
+  onImageClick?: (imageSrc: string) => void;
 }) {
   const { t, locale } = useI18n();
   const cardRef = useRef<HTMLElement | null>(null);
@@ -123,7 +116,7 @@ export function WishCard({
         aria-label={t('wishes.openLabel', { title: wish.title || t('wishes.noTitle') })}
         className="flex w-full gap-3 rounded-2xl p-3 text-left"
       >
-        <WishThumb wish={wish} src={imageSrc ?? null} />
+        <WishThumb wish={wish} src={imageSrc ?? null} onImageClick={onImageClick} />
 
         <span className="min-w-0 flex-1">
           <span className="flex items-start justify-between gap-2">
@@ -204,7 +197,7 @@ export function WishCard({
                   buyer.isMe
                     ? t('wishes.you')
                     : buyer.label.startsWith('#')
-                      ? `${t('wishes.buyers', { count: '' }).trim()}${buyer.label.replace('#', '')}`
+                      ? t('wishes.buyerAlias', { alias: buyer.label })
                       : (namesByUid.get(buyer.uid) ?? buyer.label),
                 )
                 .join(' · ')}
@@ -212,20 +205,6 @@ export function WishCard({
           ) : null}
         </span>
       </button>
-
-      {canEdit && onEdit ? (
-        <div className="flex justify-end px-2 pb-2">
-          <button
-            type="button"
-            onClick={() => onEdit(wish)}
-            aria-label={t('wishes.editLabel', { title: wish.title || t('wishes.noTitle') })}
-            title={t('common.edit')}
-            className="touch-target grid size-9 place-items-center rounded-full text-muted hover:text-secondary"
-          >
-            <Icon name="edit" size={18} />
-          </button>
-        </div>
-      ) : null}
     </article>
   );
 }

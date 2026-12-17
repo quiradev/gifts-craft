@@ -3,6 +3,7 @@ import { useI18n } from '../i18n';
 import { Sheet, inputClass } from './Sheet';
 import { LinkPill } from './LinkPill';
 import { WishThumb } from './WishThumb';
+import { ImageLightbox } from './ImageLightbox';
 import type { Wish } from '../lib/wishes';
 import {
   canChangeSharing,
@@ -98,6 +99,7 @@ export function WishDetailSheet({
    */
   const blind = wish ? isRecipientBlind(wish, viewerUid) : false;
   const canEdit = wish ? canEditWish(wish, viewerUid).ok : false;
+  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -178,12 +180,16 @@ export function WishDetailSheet({
   const leaveDecision = canLeaveGift(wish, viewerUid);
   const shareDecision = canChangeSharing(wish, viewerUid);
   const undoDecision = canUndoPurchase(wish);
-  /** The purchase step's total, in cents; empty means "the price the wish already has". */
+  /** The purchase step's total, in cents; empty means "not filled in yet", never zero. */
   const realTotalCents = realTotal.trim() === ''
     ? null
     : Math.round(Number(realTotal.replace(',', '.')) * 100);
-  const realTotalValid = realTotal.trim() === ''
-    || (Number.isFinite(Number(realTotal.replace(',', '.'))) && realTotalCents !== null && realTotalCents >= 0);
+  const realTotalEmpty = realTotal.trim() === '';
+  const realTotalValid =
+    !realTotalEmpty &&
+    Number.isFinite(Number(realTotal.replace(',', '.'))) &&
+    realTotalCents !== null &&
+    realTotalCents >= 0;
   const joinRefusal = joinDecision && !joinDecision.ok ? joinDecision.code : null;
   const buyersMax = state?.maxCollaborators ?? settings.maxCollaboratorsPerGift;
 
@@ -375,14 +381,23 @@ export function WishDetailSheet({
               />
             </label>
             <p className="text-xs text-muted">{t('reserve.boughtHint')}</p>
-            {!realTotalValid ? <p className="text-xs text-danger">{t('reserve.amountInvalid')}</p> : null}
+            {realTotalEmpty ? (
+              <p className="text-xs text-danger">{t('reserve.boughtAmountRequired')}</p>
+            ) : !realTotalValid ? (
+              <p className="text-xs text-danger">{t('reserve.amountInvalid')}</p>
+            ) : null}
           </div>
         ) : null}
 
         {/* What the person actually wrote. The card clamps the notes to two lines and has no room
             for the category, so this is the only place the whole item can be read. */}
         <div className="flex gap-3">
-          <WishThumb wish={wish} src={imageSrc} />
+          <WishThumb
+            wish={wish}
+            src={imageSrc}
+            className="size-24"
+            onImageClick={setLightboxSrc}
+          />
           <div className="min-w-0 flex-1">
             <h3 className="text-base font-semibold leading-snug">{wish.title || t('wishes.noTitle')}</h3>
             <p className="text-xs text-muted">
@@ -566,7 +581,7 @@ export function WishDetailSheet({
         {money && mine && !blind && !confirming ? (
           <div className="space-y-2 rounded-xl border border-border p-3">
             <label className="block text-sm font-semibold">
-              {t('reserve.shareMine')}
+              {buyers.length === 1 ? t('reserve.costMine') : t('reserve.shareMine')}
               <input
                 value={shareDraft}
                 onChange={(event) => setShareDraft(event.target.value)}
@@ -575,7 +590,11 @@ export function WishDetailSheet({
               />
             </label>
             <p className="text-xs text-muted">
-              {status === 'bought' ? t('reserve.shareHintBought') : t('reserve.shareHint')}
+              {buyers.length === 1
+                ? t('reserve.costHint')
+                : status === 'bought'
+                  ? t('reserve.shareHintBought')
+                  : t('reserve.shareHint')}
             </p>
             {!shareValid ? <p className="text-xs text-danger">{t('reserve.amountInvalid')}</p> : null}
             <button
@@ -584,7 +603,11 @@ export function WishDetailSheet({
               onClick={() => void saveShare()}
               className="touch-target rounded-xl bg-secondary px-4 text-sm font-semibold text-neutral disabled:opacity-50"
             >
-              {busy ? t('common.saving') : t('reserve.shareSave')}
+              {busy
+                ? t('common.saving')
+                : buyers.length === 1
+                  ? t('reserve.costSave')
+                  : t('reserve.shareSave')}
             </button>
           </div>
         ) : null}
@@ -668,6 +691,8 @@ export function WishDetailSheet({
           <p className="text-xs text-muted">{t('reserve.hiddenNotice')}</p>
         ) : null}
       </div>
+
+      <ImageLightbox open={!!lightboxSrc} onClose={() => setLightboxSrc(null)} src={lightboxSrc!} alt={wish.title || ''} />
     </Sheet>
   );
 }

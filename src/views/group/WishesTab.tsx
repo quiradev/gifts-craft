@@ -5,7 +5,8 @@ import { AvoidBoard } from '../../components/AvoidBoard';
 import { WishCard } from '../../components/WishCard';
 import { WishSheet } from '../../components/WishSheet';
 import { WishDetailSheet } from '../../components/WishDetailSheet';
-import { canEditWish, wishImageSrc } from '../../lib/wishes';
+import { ImageLightbox } from '../../components/ImageLightbox';
+import { wishImageSrc } from '../../lib/wishes';
 import { inCategory } from '../../lib/categories';
 import { categoriesOf } from '../../lib/memberPage';
 import type { ViewerRole, Wish } from '../../lib/wishes';
@@ -56,6 +57,7 @@ export function WishesTab({
   const [adding, setAdding] = useState(false);
   const [opened, setOpened] = useState<Wish | null>(null);
   const [editing, setEditing] = useState<Wish | null>(null);
+  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
   /**
    * Dos vistas del mismo tablero: los deseos y lo que cada persona pide que **no** le regalen. En
    * un móvil no caben las dos a la vez sin convertir cada sección en un muro, así que se cambia con
@@ -80,15 +82,6 @@ export function WishesTab({
   /** What survives the filter. `null` is "all", which is also where an uncategorised wish lives. */
   const inView = (wish: Wish) => inCategory(wish, category);
   const others = members.filter((member) => member.uid !== viewerUid);
-
-  /**
-   * One predicate for both lists: the pencil appears exactly where the rules would accept the
-   * write — the viewer's own list, or an item they wrote into somebody else's — and it appears
-   * for the viewer's own cards too, which arrive blind (`state === null`): the blindness hides
-   * the purchase, not the item they wrote. No role is consulted: an admin does not rewrite a
-   * list that is not theirs (T49).
-   */
-  const canEdit = (wish: Wish) => canEditWish(wish, viewerUid).ok;
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
@@ -129,7 +122,7 @@ export function WishesTab({
             type="button"
             aria-pressed={board === id}
             onClick={() => setBoard(id)}
-            className={`touch-target flex-1 rounded-lg px-3 py-1.5 text-sm font-semibold sm:flex-none ${
+            className={`touch-target flex-1 rounded-xl px-3 py-1.5 text-sm font-semibold sm:flex-none ${
               board === id ? 'bg-secondary text-neutral' : 'text-muted hover:text-secondary'
             }`}
           >
@@ -202,11 +195,10 @@ export function WishesTab({
                     settings={settings}
                     viewerUid={viewerUid}
                     namesByUid={namesByUid}
-                    canEdit={canEdit(wish)}
                     imageSrc={customImages[wish.id] ?? null}
                     onWatch={onWatchWish}
                     onOpen={setOpened}
-                    onEdit={setEditing}
+                    onImageClick={setLightboxSrc}
                   />
                 ))}
               </div>
@@ -245,11 +237,10 @@ export function WishesTab({
                         settings={settings}
                         viewerUid={viewerUid}
                         namesByUid={namesByUid}
-                        canEdit={canEdit(wish)}
                         imageSrc={customImages[wish.id] ?? null}
                         onWatch={onWatchWish}
                         onOpen={setOpened}
-                        onEdit={setEditing}
+                        onImageClick={setLightboxSrc}
                       />
                     ))}
                   </div>
@@ -308,6 +299,8 @@ export function WishesTab({
           setEditing(next);
         }}
       />
+
+      <ImageLightbox open={!!lightboxSrc} onClose={() => setLightboxSrc(null)} src={lightboxSrc!} alt="" />
     </div>
   );
 }

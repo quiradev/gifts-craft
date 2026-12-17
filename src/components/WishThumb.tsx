@@ -34,6 +34,7 @@ export function WishThumb({
   src = null,
   className = 'size-20',
   glyphSize = 80,
+  onImageClick,
 }: {
   /** Only the fields the square reads: a card passes its wish, the form passes its draft. */
   wish: { title: string; storeName?: string | null; imageUrl?: string | null };
@@ -43,18 +44,31 @@ export function WishThumb({
   className?: string;
   /** The nominal size the glyph is drawn at; the square's real size comes from `className`. */
   glyphSize?: number;
+  /** Called when the image (photo or link image) is clicked — opens the lightbox. */
+  onImageClick?: (imageSrc: string) => void;
 }) {
   const { t } = useI18n();
   const image = wishImageSrc({ imageUrl: wish.imageUrl ?? null }, src);
   const symbol = parseWishSymbol(wish.imageUrl);
   const initials = (wish.storeName || wish.title || t('wishes.noTitle')).slice(0, 2).toUpperCase();
 
+  const hasRealImage = image && !symbol;
+
   return (
     <span
       className={`grid shrink-0 place-items-center overflow-hidden rounded-xl bg-primary-soft ${className}`}
     >
       {image ? (
-        <img src={image} alt="" className="size-full object-cover" loading="lazy" />
+        <img
+          src={image}
+          alt=""
+          className={`size-full object-cover ${hasRealImage && onImageClick ? 'cursor-zoom-in' : ''}`}
+          loading="lazy"
+          onClick={(e) => {
+            e.stopPropagation();
+            hasRealImage && onImageClick?.(image);
+          }}
+        />
       ) : symbol ? (
         <SymbolMark symbol={symbol} size={glyphSize} />
       ) : (
