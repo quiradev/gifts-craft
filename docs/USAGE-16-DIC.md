@@ -87,4 +87,4 @@ Para decidir entre A y B hace falta el desglose por colección/operación y, si 
 3. Si el patrón se confirma: caché persistente de Firestore para lecturas de reapertura, listeners limitados a la topología del grupo (en un-a-un no suscribir a todos los destinatarios) y tope de estados eager/listeners. Medir antes/después; no cambiar el libro mayor a ciegas.
 4. Revisar los grupos de prueba y subdocumentos huérfanos del 16 dic; no afectan a la app pero ensucian el consumo y los datos.
 
-Estado: estimación para tener en mente; no hay cambios de código ni de reglas en este documento.
+Estado: estimación para tener en mente; no hay cambios de código ni de reglas en este documento. El plan para tomar la base limpia y luego medir la caché está en [`MEASUREMENT-PLAN.md`](MEASUREMENT-PLAN.md).
