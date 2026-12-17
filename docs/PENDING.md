@@ -254,8 +254,15 @@ miembros, deseos, invitaciones y perfiles — y en Authentication las cuentas de
 
 Los documentos se pueden borrar desde la consola de Firebase (Firestore → grupos con esos nombres) y
 las cuentas desde Authentication → Users. Si prefieres un comando, se escribe un script de limpieza
-con la cuenta de servicio de despliegue (borra por nombre de grupo y por prefijo de email) y se corre
-una vez. No afectan a nada de la app: son datos de un grupo que nadie ve.
+con la cuenta de servicio de despliegue (borra por nombre de grupo y por prefijo de email) y se
+corre una vez. No afectan a nada de la app: son datos de un grupo que nadie ve.
+
+Si los ~415 borrados de 16 dic son de esa limpieza o de un borrado manual, encajan: cada borrado
+de un deseo puede arrastrar sus comentarios, su estado, su foto y su cara, y cada grupo de prueba
+arrastra miembros, invitaciones y perfiles. `scripts/verify-rules.mjs` sólo borra documentos de
+primer nivel, así que una limpieza por script puede dejar subdocumentos huérfanos (no se leen, pero
+conviene comprobarlos). Lo que no hay que confundir: publicar reglas no escribe ni lee datos de
+la app; las escrituras/lecturas de ese día vienen de las pasadas de prueba y del uso real.
 
 ## 12. El despliegue de T81–T84 — **publicado el 2026-12-17** (queda mirarlo en el teléfono)
 

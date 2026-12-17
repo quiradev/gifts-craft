@@ -165,6 +165,7 @@ merging them back was a manual job).
 | T85 | Modalidad estricta de reversión: solo el dueño y los admins deshacen una compra o vacían una reserva | `architect` | T83 | — | backlog · declarada el 2026-12-17 a petición del dueño («eso no lo quiero ahora») |
 | T86 | Marcar comprado solo compradores o admin, el pago se confirma después por cada comprador con su cantidad, y las deudas se cobran al que pagó | `default` | T83 | — | done · `paidByUid` + `src/lib/debts.ts` + sección Deudas en Gastos · `verify:rules` 255/255 en el emulador · 317 tests · tsc y build verdes · **reglas sin publicar** |
 | T87 | El botón de sala secreta muestra cuántos mensajes hay, sin saber quién los ha leído | `default` | T86 | — | done · `fetchRoomCount` (agregación) + `useRoomCounts` · badge en la ficha del miembro y en el tablero · 317 tests · tsc y build verdes · **reglas sin cambios** |
+| T88 | Análisis de lecturas/escrituras de 16 dic y optimización medidas (caché de Firestore, listeners por topología, límite de watchers) | `default` | T87 | — | backlog · primero falta la exportación de uso y la comprobación de los grupos de prueba; sin ese dato no se puede atribuir el pico |
 
 `—` in the Kanban column means the task was delivered in the foreground by the orchestrator,
 so there was never a card to claim: T10, T11, T14, T18, T19, T48, T76–T84 are execution records in
