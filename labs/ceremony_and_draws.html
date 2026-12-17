@@ -1,0 +1,1381 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GiftsCraft — Preview Interactiva</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            gcBg: '#F9F6F0',
+            gcCard: '#FFFFFF',
+            gcBorder: '#E8E2D8',
+            gcPrimary: '#C13A1F',
+            gcPrimarySoft: '#FCEEEB',
+            gcDark: '#111B21',
+            gcSuccess: '#1E7F5C',
+            gcSuccessSoft: '#EAF5F0',
+            gcText: '#111B21',
+            gcMuted: '#6B655D',
+            gcTag: '#F3EFEA',
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    .phone-scroll::-webkit-scrollbar { width: 4px; }
+    .phone-scroll::-webkit-scrollbar-track { background: transparent; }
+    .phone-scroll::-webkit-scrollbar-thumb { background: #DED8CE; border-radius: 999px; }
+
+    .gc-card {
+      background: #FFFFFF;
+      border: 1px solid #E8E2D8;
+      border-radius: 16px;
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.25); }
+    }
+    .animate-live-dot {
+      animation: pulseDot 1.4s ease-in-out infinite;
+    }
+
+    @keyframes drawBounce {
+      0%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
+      20% { transform: translateY(-6px) rotate(-6deg) scale(1.04); }
+      40% { transform: translateY(-2px) rotate(6deg) scale(1.06); }
+      60% { transform: translateY(-5px) rotate(-4deg) scale(1.04); }
+      80% { transform: translateY(0) rotate(3deg) scale(1.02); }
+    }
+    .animate-draw-box {
+      animation: drawBounce 1.4s ease-in-out infinite;
+    }
+
+    @keyframes giftWiggle {
+      0%, 100% { transform: rotate(0deg) scale(1); }
+      15% { transform: rotate(-6deg) scale(1.03); }
+      30% { transform: rotate(5deg) scale(1.03); }
+      45% { transform: rotate(-4deg) scale(1.02); }
+      60% { transform: rotate(3deg) scale(1.01); }
+      75% { transform: rotate(-1deg) scale(1); }
+    }
+    .animate-gift-wiggle {
+      animation: giftWiggle 2.2s ease-in-out infinite;
+    }
+
+    @keyframes popIn {
+      0% { transform: scale(0.86); opacity: 0; }
+      65% { transform: scale(1.02); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop-in {
+      animation: popIn 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes sparkSpin {
+      0% { transform: rotate(0deg) scale(0.95); opacity: 0.7; }
+      50% { transform: rotate(180deg) scale(1.1); opacity: 1; }
+      100% { transform: rotate(360deg) scale(0.95); opacity: 0.7; }
+    }
+    .animate-spark {
+      animation: sparkSpin 4s linear infinite;
+    }
+
+    /* Overlay de sorteo corregido */
+    .draw-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(17, 27, 33, 0.72);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 100;
+    }
+    .draw-card {
+      position: relative;
+      width: 100%;
+      max-width: 300px;
+      background: #FFFFFF;
+      border-radius: 24px;
+      padding: 28px 22px;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+      overflow: visible;
+    }
+    .draw-gift-btn {
+      width: 112px;
+      height: 112px;
+      margin: 0 auto 18px;
+      border: none;
+      border-radius: 26px;
+      background: #C13A1F;
+      color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 12px 24px rgba(193, 58, 31, 0.32);
+      animation: giftWiggle 2.2s ease-in-out infinite;
+      transition: transform 0.2s ease;
+    }
+    .draw-gift-btn:active {
+      transform: scale(0.94);
+    }
+    .confetti-piece {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      pointer-events: none;
+      opacity: 0;
+      z-index: 30;
+      animation: confetti-burst 900ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes confetti-burst {
+      0% {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(0.6) rotate(0deg);
+      }
+      80% {
+        opacity: 1;
+      }
+      100% {
+        opacity: 0;
+        transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty)))
+                   scale(1)
+                   rotate(var(--rot));
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-[#EFEAE2] text-gcText font-sans antialiased flex items-center justify-center p-4 lg:p-8">
+
+  <!-- LAYOUT DOS COLUMNAS EN ESCRITORIO -->
+  <div class="w-full max-w-[980px] flex flex-col lg:flex-row items-center lg:items-start justify-center gap-8">
+
+    <!-- ==========================================
+         COLUMNA IZQUIERDA: PANEL DE CONTROL
+         ========================================== -->
+    <aside class="w-full max-w-[400px] lg:w-[390px] bg-white border border-gcBorder rounded-2xl p-5 shadow-sm shrink-0 space-y-5">
+      <div class="flex items-center justify-between border-b border-gcBorder pb-3.5">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-full bg-gcPrimary text-white flex items-center justify-center font-extrabold text-sm">G</div>
+          <div>
+            <h2 class="text-sm font-bold text-gcText leading-tight">Panel de Simulación</h2>
+            <p class="text-[11px] text-gcMuted">Prueba cómo lo ve cada usuario en tiempo real</p>
+          </div>
+        </div>
+        <span id="sim-reads-pill" class="text-[10px] font-mono bg-gcTag text-gcMuted px-2.5 py-1 rounded-full">
+          0 listeners
+        </span>
+      </div>
+
+      <!-- 1. Modo del grupo -->
+      <div>
+        <label class="block text-[11px] font-bold uppercase tracking-wider text-gcMuted mb-2">1. Modo del grupo</label>
+        <div class="bg-gcBg border border-gcBorder rounded-xl p-1 grid grid-cols-2 gap-1">
+          <button id="sim-mode-reyes" onclick="setMode('reyes')" class="py-2 px-2 rounded-lg text-[11px] font-semibold transition">
+            Regalo de Reyes
+          </button>
+          <button id="sim-mode-ai" onclick="setMode('amigo_invisible')" class="py-2 px-2 rounded-lg text-[11px] font-semibold transition">
+            Amigo Invisible
+          </button>
+        </div>
+      </div>
+
+      <!-- 2. Usuario activo -->
+      <div>
+        <label class="block text-[11px] font-bold uppercase tracking-wider text-gcMuted mb-2">2. Usuario activo (cambia todo el móvil)</label>
+        <div id="sim-users-list" class="space-y-1.5">
+          <!-- Renderizado por JS -->
+        </div>
+      </div>
+
+      <!-- 3. Controles de Sorteo (solo Amigo Invisible) -->
+      <div id="sim-draw-controls" class="pt-4 border-t border-gcBorder space-y-2">
+        <div class="flex items-center justify-between">
+          <label class="text-[11px] font-bold uppercase tracking-wider text-gcMuted">3. Sorteo (Amigo Invisible)</label>
+          <span class="text-[10px] font-mono text-gcMuted">v<span id="sim-draw-ver">1</span></span>
+        </div>
+        <button onclick="adminRunDraw()" class="w-full py-2.5 px-3 rounded-xl bg-gcDark text-white text-xs font-semibold hover:opacity-90 transition flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/></svg>
+          Realizar / Repetir sorteo
+        </button>
+        <button onclick="resetCurrentUserSeenDraw()" class="w-full py-2 px-3 rounded-xl bg-gcBg border border-gcBorder text-gcText text-xs font-semibold hover:bg-gcTag transition">
+          Resetear hasSeenDraw del usuario actual
+        </button>
+      </div>
+
+      <!-- 4. Controles de Entrega en Curso -->
+      <div class="pt-4 border-t border-gcBorder space-y-3">
+        <div class="flex items-center justify-between">
+          <label class="text-[11px] font-bold uppercase tracking-wider text-gcMuted">4. Entrega en curso</label>
+          <span id="sim-live-status" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gcTag text-gcMuted">Inactiva</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <span class="block text-[10px] font-medium text-gcMuted mb-1">Quién abre ahora</span>
+            <select id="sim-opener-select" onchange="setCeremonyParticipants()" class="w-full text-xs font-medium bg-gcBg border border-gcBorder rounded-xl px-2.5 py-2 focus:outline-none focus:border-gcPrimary"></select>
+          </div>
+          <div>
+            <span class="block text-[10px] font-medium text-gcMuted mb-1">Quién gestiona</span>
+            <select id="sim-manager-select" onchange="setCeremonyParticipants()" class="w-full text-xs font-medium bg-gcBg border border-gcBorder rounded-xl px-2.5 py-2 focus:outline-none focus:border-gcPrimary"></select>
+          </div>
+        </div>
+
+        <div class="flex gap-2">
+          <button onclick="startOrUpdateDelivery()" class="flex-1 py-2.5 px-3 rounded-xl bg-gcSuccess text-white text-xs font-bold hover:opacity-95 transition">
+            Iniciar / Cambiar entrega
+          </button>
+          <button onclick="finishDelivery()" class="py-2.5 px-3 rounded-xl border border-gcBorder bg-white text-gcText text-xs font-semibold hover:bg-gcTag transition">
+            Finalizar
+          </button>
+        </div>
+
+        <p class="text-[11px] text-gcMuted leading-relaxed bg-gcBg border border-gcBorder rounded-xl p-3">
+          Cuando hay una entrega activa, aparece la <strong>4ª pestaña "Entrega"</strong> con una <strong>bolita verde</strong> en el icono para todos los miembros. El contenido se adapta automáticamente según seas Gestor, Quien abre o Espectador.
+        </p>
+      </div>
+    </aside>
+
+    <!-- ==========================================
+         COLUMNA DERECHA: MARCO DEL MÓVIL (390px)
+         ========================================== -->
+    <main class="relative w-full max-w-[390px] h-[810px] max-h-[90vh] bg-gcBg rounded-[42px] border-[10px] border-[#1C1C1E] shadow-2xl overflow-hidden flex flex-col shrink-0">
+
+      <!-- Status Bar -->
+      <div class="h-7 bg-white flex items-center justify-between px-6 pt-1 text-[11px] font-semibold text-gcText shrink-0 select-none">
+        <span>15:01</span>
+        <div class="w-24 h-4 bg-[#1C1C1E] rounded-full absolute left-1/2 -translate-x-1/2 top-1.5"></div>
+        <div class="flex items-center gap-1.5">
+          <span class="text-[10px]">5G</span>
+          <div class="w-5 h-2.5 border border-gcText rounded-[3px] p-[1px] flex items-center">
+            <div class="w-full h-full bg-gcText rounded-[1px]"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Header superior (Fiel a GiftsCraft) -->
+      <header class="bg-white border-b border-gcBorder px-4 py-2.5 flex items-center justify-between shrink-0 z-10">
+        <div class="flex items-center gap-2">
+          <div class="w-7 h-7 rounded-full bg-gcPrimary text-white flex items-center justify-center font-extrabold text-sm">
+            G
+          </div>
+          <span class="font-bold text-[15px] tracking-tight text-gcText">GiftsCraft</span>
+        </div>
+        <div class="flex items-center gap-2 bg-white border border-gcBorder rounded-full pl-1 pr-3 py-1">
+          <div id="header-avatar" class="w-6 h-6 rounded-full bg-[#2F4858] text-white text-[10px] font-bold flex items-center justify-center">
+            AG
+          </div>
+          <span id="header-username" class="text-xs font-medium text-gcText">Álex García</span>
+        </div>
+      </header>
+
+      <!-- Contenido scrollable -->
+      <div id="app-content" class="flex-1 overflow-y-auto phone-scroll px-4 pt-4 pb-6">
+        <!-- Renderizado por JS -->
+      </div>
+
+      <!-- Barra de navegación inferior fija -->
+      <nav id="bottom-nav" class="bg-white border-t border-gcBorder px-2 py-2 flex items-center justify-around shrink-0 z-10">
+        <!-- Renderizado por JS -->
+      </nav>
+
+      <!-- ==========================================
+           OVERLAY ANIMACIÓN DE SORTEO (Amigo Invisible)
+           ========================================== -->
+      <div id="draw-modal" class="hidden draw-overlay">
+        <div id="draw-card" class="draw-card animate-pop-in">
+          <!-- Paso 1: Caja de regalo / Sorteo -->
+          <div id="draw-step-wrapped" class="flex flex-col items-center">
+            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FCEEEB] text-[#C13A1F] text-[10px] font-bold uppercase tracking-wider mb-3">
+              SORTEO REALIZADO · V<span id="modal-draw-version">1</span>
+            </span>
+
+            <h3 class="text-[#111B21] text-[20px] font-bold tracking-tight mb-1.5">¡Ya tienes pareja!</h3>
+            <p class="text-[#5C6B73] text-[13px] mb-5 leading-snug">
+              Te toca regalar en <strong class="text-[#111B21]">Navidad 2026 Grupo Ejemplo</strong>.
+            </p>
+
+            <button onclick="revealDrawMatch()" class="draw-gift-btn focus:outline-none" aria-label="Tocar para abrir">
+              <svg class="w-12 h-12 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="8" width="18" height="4" rx="1"/>
+                <path d="M12 8v13"/>
+                <path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/>
+                <path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/>
+              </svg>
+            </button>
+
+            <button onclick="revealDrawMatch()" class="w-full inline-flex items-center justify-center gap-2 bg-[#C13A1F] text-white font-bold text-xs px-5 py-3 rounded-xl shadow-sm hover:opacity-95 transition">
+              <span>Tocar para abrir</span>
+              <svg class="w-3.5 h-3.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+            </button>
+          </div>
+
+          <!-- Paso 2: Resultado revelado -->
+          <div id="draw-step-revealed" class="hidden w-full flex flex-col items-center animate-pop-in">
+            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FCEEEB] text-[#C13A1F] text-[10px] font-bold uppercase tracking-wider mb-4">
+              Tu Amigo Invisible es
+            </span>
+            <div id="modal-match-avatar" class="w-16 h-16 rounded-full bg-[#3D5A6C] text-white font-bold text-xl flex items-center justify-center mx-auto mb-3 ring-4 ring-[#FCEEEB]">
+              SM
+            </div>
+            <h3 id="modal-match-name" class="text-[22px] font-extrabold text-[#111B21] mb-2">
+              Sofía Martín
+            </h3>
+            <p class="text-[13px] text-[#5C6B73] leading-relaxed mb-5">
+              Ya puedes ver su lista de deseos y coordinar tu regalo. ¡No se lo cuentes a nadie!
+            </p>
+            <button onclick="acknowledgeDraw()" class="w-full py-3 rounded-xl bg-[#111B21] text-white font-bold text-xs hover:opacity-95 transition shadow-sm">
+              Entendido
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal: Añadir regalo sorpresa no listado (Solo Gestor) -->
+      <div id="surprise-modal" class="hidden absolute inset-0 z-40 bg-black/40 flex items-end">
+        <div class="w-full bg-white rounded-t-3xl p-5 border-t border-gcBorder animate-pop-in">
+          <div class="flex items-center justify-between mb-3">
+            <h4 class="font-bold text-base text-gcText">Añadir regalo sorpresa</h4>
+            <button onclick="closeSurpriseModal()" class="w-7 h-7 rounded-full bg-gcBg text-gcMuted flex items-center justify-center text-sm">×</button>
+          </div>
+          <p class="text-xs text-gcMuted mb-3 leading-relaxed">
+            Para regalos entregados en físico que no estaban apuntados en la lista de deseos.
+          </p>
+          <input id="surprise-title-input" type="text" placeholder="Ej: Taza de cerámica artesanal" class="w-full border border-gcBorder rounded-xl px-3.5 py-2.5 text-sm mb-3 focus:outline-none focus:border-gcPrimary" />
+          <select id="surprise-giver-select" class="w-full border border-gcBorder rounded-xl px-3.5 py-2.5 text-sm mb-4 bg-white focus:outline-none focus:border-gcPrimary"></select>
+          <button onclick="addSurpriseGift()" class="w-full py-3 rounded-xl bg-gcPrimary text-white font-bold text-sm hover:opacity-95 transition">
+            Añadir y marcar como abierto
+          </button>
+        </div>
+      </div>
+
+      <!-- Modal: Iniciar entrega / Elegir quién abre primero -->
+      <div id="start-delivery-modal" class="hidden absolute inset-0 z-40 bg-black/45 backdrop-blur-[2px] flex items-end">
+        <div class="w-full bg-white rounded-t-3xl p-5 border-t border-gcBorder animate-pop-in">
+          <div class="flex items-center justify-between mb-2">
+            <h4 class="font-bold text-base text-gcText">Iniciar entrega de regalos</h4>
+            <button onclick="closeStartDeliveryModal()" class="w-7 h-7 rounded-full bg-gcBg text-gcMuted flex items-center justify-center text-sm">×</button>
+          </div>
+          <p class="text-xs text-gcMuted mb-4 leading-relaxed">
+            Elige libremente quién abre regalos primero y quién gestionará la apertura en físico.
+          </p>
+
+          <div class="space-y-3 mb-4">
+            <div>
+              <label class="block text-[11px] font-semibold text-gcText mb-1">¿Quién abre regalos primero?</label>
+              <select id="modal-opener-select" class="w-full border border-gcBorder rounded-xl px-3.5 py-2.5 text-sm bg-gcBg focus:outline-none focus:border-gcSuccess"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-gcText mb-1">¿Quién gestiona el turno?</label>
+              <select id="modal-manager-select" class="w-full border border-gcBorder rounded-xl px-3.5 py-2.5 text-sm bg-gcBg focus:outline-none focus:border-gcSuccess"></select>
+            </div>
+          </div>
+
+          <button onclick="confirmStartDeliveryFromModal()" class="w-full py-3 rounded-xl bg-gcSuccess text-white font-bold text-sm hover:opacity-95 transition">
+            Comenzar entrega en vivo
+          </button>
+        </div>
+      </div>
+
+      <!-- Toast de feedback -->
+      <div id="toast" class="hidden absolute bottom-20 left-1/2 -translate-x-1/2 z-40 bg-gcDark text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg whitespace-nowrap">
+        Mensaje
+      </div>
+    </main>
+  </div>
+
+  <script>
+    // ==========================================
+    // DATOS 100% FICTICIOS
+    // ==========================================
+    const MEMBERS = [
+      { id: 'alex', name: 'Álex García', initials: 'AG', role: 'CREADOR', color: '#2F4858' },
+      { id: 'sofia', name: 'Sofía Martín', initials: 'SM', role: 'MIEMBRO', color: '#6A4C6B' },
+      { id: 'carlos', name: 'Carlos Ruiz', initials: 'CR', role: 'MIEMBRO', color: '#455A64' },
+      { id: 'elena', name: 'Elena Navarro', initials: 'EN', role: 'MIEMBRO', color: '#5D4037' },
+      { id: 'mateo', name: 'Mateo Torres', initials: 'MT', role: 'MIEMBRO', color: '#1E7F5C' },
+    ];
+
+    const WISHES = [
+      { id: 'w1', code: 'AI', title: 'Auriculares inalámbricos', price: '45,00 €', status: 'GUARDADO', owner: 'Álex García' },
+      { id: 'w2', code: 'LR', title: 'Libro de recetas', price: '22,00 €', status: 'GUARDADO', owner: 'Sofía Martín' },
+      { id: 'w3', code: 'TT', title: 'Taza térmica', price: '18,00 €', status: 'DISPONIBLE', owner: 'Carlos Ruiz' },
+      { id: 'w4', code: 'JM', title: 'Juego de mesa', price: '38,00 €', status: 'DISPONIBLE', owner: 'Sofía Martín' },
+      { id: 'w5', code: 'VA', title: 'Vela aromática', price: '15,00 €', status: 'GUARDADO', owner: 'Elena Navarro' },
+      { id: 'w6', code: 'CD', title: 'Calcetines divertidos', price: '12,00 €', status: 'DISPONIBLE', owner: 'Mateo Torres' },
+    ];
+
+    const state = {
+      mode: 'reyes',                 // 'reyes' | 'amigo_invisible'
+      activeUserId: 'alex',          // Usuario que está viendo el móvil ahora
+      activeTab: 'members',          // 'wishes' | 'expenses' | 'members' | 'delivery'
+      membersSubTab: 'members',      // 'members' | 'log'
+
+      // Sorteo (Amigo Invisible)
+      drawVersion: 1,
+      drawDone: true,
+      hasSeenDrawByUser: {
+        alex: true,
+        sofia: false,
+        carlos: true,
+        elena: false,
+        mateo: true,
+      },
+      drawMatches: {
+        alex: 'sofia',
+        sofia: 'carlos',
+        carlos: 'elena',
+        elena: 'mateo',
+        mateo: 'alex',
+      },
+
+      // Entrega en curso (1 solo documento ceremony en Firestore)
+      ceremonyActive: false,
+      openerId: 'sofia',
+      managerId: 'alex',
+      giftsForOpener: [
+        { id: 'g1', title: 'Auriculares inalámbricos', fromId: 'alex', opened: true, guessedById: null },
+        { id: 'g2', title: 'Libro de recetas', fromId: 'carlos', opened: false, guessedById: null },
+        { id: 'g3', title: 'Vela aromática', fromId: 'elena', opened: false, guessedById: null },
+        { id: 'g4', title: 'Calcetines divertidos', fromId: 'mateo', opened: false, guessedById: null },
+      ],
+      aiFinalGuessId: null,
+      aiFinalRevealed: false,
+
+      activityLog: [
+        { time: 'Hace 1h', text: 'Álex García activó el modo oculto en el grupo.' },
+        { time: 'Ayer', text: 'Sofía Martín añadió «Libro de recetas» a sus deseos.' },
+        { time: 'Hace 2d', text: 'Carlos Ruiz reservó «Juego de mesa».' },
+      ],
+    };
+
+    // ==========================================
+    // ICONOS SVG MINIMALISTAS (stroke-width="1.8")
+    // ==========================================
+    const ICONS = {
+      gift: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg>`,
+      cash: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg>`,
+      users: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+      sparkles: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/></svg>`,
+      gear: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+      info: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>`,
+      share: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/></svg>`,
+      dice: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/></svg>`,
+      check: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
+    };
+
+    // ==========================================
+    // HELPERS
+    // ==========================================
+    function getMember(id) {
+      return MEMBERS.find((m) => m.id === id) || MEMBERS[0];
+    }
+
+    function getActiveUser() {
+      return getMember(state.activeUserId);
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+    }
+
+    function isAdmin(user) {
+      return user.role === 'CREADOR';
+    }
+
+    // ==========================================
+    // CONTROLES DEL PANEL IZQUIERDO
+    // ==========================================
+    function setMode(mode) {
+      if (state.mode === mode) return;
+      state.mode = mode;
+
+      // Reinicio limpio para evitar mezclar pantallas de Reyes y Amigo Invisible
+      state.ceremonyActive = false;
+      state.aiFinalGuessId = null;
+      state.aiFinalRevealed = false;
+      state.giftsForOpener = [
+        { id: 'g1', title: 'Auriculares inalámbricos', fromId: 'alex', opened: false, guessedById: null },
+        { id: 'g2', title: 'Libro de recetas', fromId: 'carlos', opened: false, guessedById: null },
+        { id: 'g3', title: 'Vela aromática', fromId: 'elena', opened: false, guessedById: null },
+        { id: 'g4', title: 'Calcetines divertidos', fromId: 'mateo', opened: false, guessedById: null },
+      ];
+      if (state.activeTab === 'delivery') {
+        state.activeTab = 'members';
+      }
+
+      render();
+      checkAutoDrawOverlay();
+      showToast(mode === 'amigo_invisible' ? 'Modo: Amigo Invisible (estado reiniciado)' : 'Modo: Regalo de Reyes (estado reiniciado)');
+    }
+
+    function setActiveUser(userId) {
+      state.activeUserId = userId;
+      render();
+      checkAutoDrawOverlay();
+    }
+
+    function adminRunDraw() {
+      state.mode = 'amigo_invisible';
+      state.drawVersion += 1;
+      state.drawDone = true;
+      state.aiFinalGuessId = null;
+      state.aiFinalRevealed = false;
+      MEMBERS.forEach((m) => {
+        state.hasSeenDrawByUser[m.id] = false;
+      });
+      state.activityLog.unshift({
+        time: 'Ahora',
+        text: `Álex García realizó el sorteo de Amigo Invisible (v${state.drawVersion}).`,
+      });
+      render();
+      checkAutoDrawOverlay();
+      showToast(`Sorteo v${state.drawVersion} generado`);
+    }
+
+    function resetCurrentUserSeenDraw() {
+      state.mode = 'amigo_invisible';
+      state.hasSeenDrawByUser[state.activeUserId] = false;
+      render();
+      checkAutoDrawOverlay();
+    }
+
+    function setCeremonyParticipants() {
+      const opener = document.getElementById('sim-opener-select').value;
+      const manager = document.getElementById('sim-manager-select').value;
+      state.openerId = opener;
+      state.managerId = manager;
+      render();
+    }
+
+    function startOrUpdateDelivery() {
+      state.openerId = document.getElementById('sim-opener-select').value;
+      state.managerId = document.getElementById('sim-manager-select').value;
+      state.ceremonyActive = true;
+      state.aiFinalGuessId = null;
+      state.aiFinalRevealed = false;
+      state.giftsForOpener.forEach((g) => {
+        g.opened = false;
+        g.guessedById = null;
+      });
+      state.activeTab = 'delivery';
+      render();
+      showToast(`Entrega activa: abre ${getMember(state.openerId).name}`);
+    }
+
+    function openStartDeliveryModal() {
+      const openerSel = document.getElementById('modal-opener-select');
+      const managerSel = document.getElementById('modal-manager-select');
+      openerSel.innerHTML = MEMBERS.map((m) => `<option value="${m.id}" ${m.id === state.openerId ? 'selected' : ''}>${m.name}</option>`).join('');
+      managerSel.innerHTML = MEMBERS.map((m) => `<option value="${m.id}" ${m.id === state.managerId ? 'selected' : ''}>${m.name}</option>`).join('');
+      document.getElementById('start-delivery-modal').classList.remove('hidden');
+    }
+
+    function closeStartDeliveryModal() {
+      document.getElementById('start-delivery-modal').classList.add('hidden');
+    }
+
+    function confirmStartDeliveryFromModal() {
+      state.openerId = document.getElementById('modal-opener-select').value;
+      state.managerId = document.getElementById('modal-manager-select').value;
+      state.ceremonyActive = true;
+      state.aiFinalGuessId = null;
+      state.aiFinalRevealed = false;
+      state.giftsForOpener.forEach((g) => {
+        g.opened = false;
+        g.guessedById = null;
+      });
+      state.activeTab = 'delivery';
+      closeStartDeliveryModal();
+      render();
+      showToast(`Entrega iniciada: abre ${getMember(state.openerId).name}`);
+    }
+
+    function markNextAiGiftOpened() {
+      const next = state.giftsForOpener.find((g) => !g.opened);
+      if (!next) return;
+      next.opened = true;
+      render();
+      showToast('Regalo marcado como abierto en físico');
+    }
+
+    function addExtraAiGift() {
+      state.giftsForOpener.push({
+        id: 'ai_extra_' + Date.now(),
+        title: 'Regalo extra sorpresa',
+        fromId: getSecretGiverForOpener(),
+        opened: true,
+        guessedById: null,
+      });
+      render();
+      showToast('Regalo extra añadido al contador');
+    }
+
+    function getSecretGiverForOpener() {
+      const entry = Object.entries(state.drawMatches).find(([, target]) => target === state.openerId);
+      return entry ? entry[0] : 'mateo';
+    }
+
+    function forceAiGuessPhase() {
+      state.giftsForOpener.forEach((g) => { g.opened = true; });
+      render();
+    }
+
+    function setMembersSubTab(sub) {
+      state.membersSubTab = sub;
+      render();
+    }
+
+    // ==========================================
+    // ANIMACIÓN DE SORTEO
+    // ==========================================
+    function checkAutoDrawOverlay() {
+      if (state.mode === 'amigo_invisible' && state.drawDone && !state.hasSeenDrawByUser[state.activeUserId]) {
+        openDrawModal();
+      } else {
+        document.getElementById('draw-modal').classList.add('hidden');
+      }
+    }
+
+    function openDrawModal() {
+      const user = getActiveUser();
+      const matchId = state.drawMatches[user.id] || 'sofia';
+      const matchObj = getMember(matchId);
+
+      document.getElementById('modal-draw-version').textContent = state.drawVersion;
+      document.getElementById('modal-match-name').textContent = matchObj.name;
+      const av = document.getElementById('modal-match-avatar');
+      av.textContent = matchObj.initials;
+      av.style.background = matchObj.color;
+
+      document.getElementById('draw-step-wrapped').classList.remove('hidden');
+      document.getElementById('draw-step-revealed').classList.add('hidden');
+      document.getElementById('draw-modal').classList.remove('hidden');
+    }
+
+    function revealDrawMatch() {
+      document.getElementById('draw-step-wrapped').classList.add('hidden');
+      document.getElementById('draw-step-revealed').classList.remove('hidden');
+      launchConfettiFromCard(document.getElementById('draw-card'));
+    }
+
+    function acknowledgeDraw() {
+      state.hasSeenDrawByUser[state.activeUserId] = true;
+      document.getElementById('draw-modal').classList.add('hidden');
+      showToast('Guardado: no volverá a mostrarte este sorteo');
+      render();
+    }
+
+    function launchConfettiFromCard(cardEl) {
+      if (!cardEl) return;
+      const colors = ['#C13A1F', '#1E7F5C', '#E8A838', '#111B21', '#FCEEEB'];
+      const count = 28;
+
+      for (let i = 0; i < count; i++) {
+        const piece = document.createElement('span');
+        piece.className = 'confetti-piece';
+        piece.style.backgroundColor = colors[i % colors.length];
+
+        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+        const distance = 90 + Math.random() * 110;
+        const tx = Math.cos(angle) * distance;
+        const ty = Math.sin(angle) * distance - 30;
+        const rot = `${Math.floor(Math.random() * 540 - 270)}deg`;
+
+        piece.style.setProperty('--tx', `${tx}px`);
+        piece.style.setProperty('--ty', `${ty}px`);
+        piece.style.setProperty('--rot', rot);
+
+        cardEl.appendChild(piece);
+        setTimeout(() => piece.remove(), 950);
+      }
+    }
+
+    // ==========================================
+    // ACCIONES DE LA ENTREGA EN VIVO
+    // ==========================================
+    function markGiftOpened(giftId) {
+      const g = state.giftsForOpener.find((x) => x.id === giftId);
+      if (!g) return;
+      g.opened = !g.opened;
+      render();
+      showToast(g.opened ? `Abierto: ${g.title}` : `Marcado sin abrir`);
+    }
+
+    function confirmGiftGuess(giftId, personId) {
+      const g = state.giftsForOpener.find((x) => x.id === giftId);
+      if (!g) return;
+      g.guessedById = personId;
+      render();
+      const real = getMember(g.fromId);
+      showToast(personId === g.fromId ? 'Has acertado' : `Era de ${real.name}`);
+    }
+
+    function confirmAiFinalGuess(personId) {
+      state.aiFinalGuessId = personId;
+      state.aiFinalRevealed = true;
+      render();
+    }
+
+    function openSurpriseModal() {
+      const select = document.getElementById('surprise-giver-select');
+      select.innerHTML = MEMBERS.filter((m) => m.id !== state.openerId)
+        .map((m) => `<option value="${m.id}">Regalado por: ${m.name}</option>`)
+        .join('');
+      document.getElementById('surprise-modal').classList.remove('hidden');
+      document.getElementById('surprise-title-input').focus();
+    }
+
+    function closeSurpriseModal() {
+      document.getElementById('surprise-modal').classList.add('hidden');
+    }
+
+    function addSurpriseGift() {
+      const titleInput = document.getElementById('surprise-title-input');
+      const giverId = document.getElementById('surprise-giver-select').value;
+      const title = titleInput.value.trim();
+      if (!title) return;
+      state.giftsForOpener.push({
+        id: 'g_' + Date.now(),
+        title,
+        fromId: giverId,
+        opened: true,
+        guessedById: null,
+      });
+      titleInput.value = '';
+      closeSurpriseModal();
+      render();
+      showToast('Regalo sorpresa añadido');
+    }
+
+    // ==========================================
+    // RENDER: PANEL IZQUIERDO
+    // ==========================================
+    function renderSimulatorPanel() {
+      // Modos
+      document.getElementById('sim-mode-reyes').className = `py-2 px-2 rounded-lg text-[11px] font-semibold transition ${state.mode === 'reyes' ? 'bg-gcDark text-white' : 'text-gcMuted hover:text-gcText'}`;
+      document.getElementById('sim-mode-ai').className = `py-2 px-2 rounded-lg text-[11px] font-semibold transition ${state.mode === 'amigo_invisible' ? 'bg-gcDark text-white' : 'text-gcMuted hover:text-gcText'}`;
+
+      // Usuarios
+      const list = document.getElementById('sim-users-list');
+      list.innerHTML = MEMBERS.map((m) => {
+        const active = m.id === state.activeUserId;
+        const badges = [];
+        if (state.ceremonyActive && m.id === state.managerId) badges.push('<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-gcDark text-white">Gestor</span>');
+        if (state.ceremonyActive && m.id === state.openerId) badges.push('<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-gcSuccessSoft text-gcSuccess">Abre</span>');
+        return `
+          <button onclick="setActiveUser('${m.id}')" class="w-full px-3 py-2 rounded-xl border flex items-center justify-between text-left transition ${active ? 'bg-gcPrimarySoft border-gcPrimary/40' : 'bg-white border-gcBorder hover:bg-gcBg'}">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-7 h-7 rounded-full text-white text-[10px] font-bold flex items-center justify-center shrink-0" style="background:${m.color}">${m.initials}</div>
+              <div class="min-w-0">
+                <p class="text-xs font-bold text-gcText truncate">${m.name}</p>
+                <p class="text-[10px] text-gcMuted">${m.role === 'CREADOR' ? 'Creador / Admin' : 'Miembro'}</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">${badges.join('')}</div>
+          </button>
+        `;
+      }).join('');
+
+      // Sorteo
+      document.getElementById('sim-draw-controls').style.display = state.mode === 'amigo_invisible' ? 'block' : 'none';
+      document.getElementById('sim-draw-ver').textContent = state.drawVersion;
+
+      // Estado entrega
+      const pill = document.getElementById('sim-live-status');
+      pill.textContent = state.ceremonyActive ? 'En directo' : 'Inactiva';
+      pill.className = `text-[10px] font-semibold px-2 py-0.5 rounded-full ${state.ceremonyActive ? 'bg-gcSuccessSoft text-gcSuccess' : 'bg-gcTag text-gcMuted'}`;
+
+      document.getElementById('sim-reads-pill').textContent = state.ceremonyActive ? '1 listener (ceremony)' : '0 listeners';
+
+      // Selects de quién abre / gestiona
+      const openerSel = document.getElementById('sim-opener-select');
+      const managerSel = document.getElementById('sim-manager-select');
+      openerSel.innerHTML = MEMBERS.map((m) => `<option value="${m.id}" ${m.id === state.openerId ? 'selected' : ''}>${m.name}</option>`).join('');
+      managerSel.innerHTML = MEMBERS.map((m) => `<option value="${m.id}" ${m.id === state.managerId ? 'selected' : ''}>${m.name}</option>`).join('');
+
+      // Header móvil
+      const user = getActiveUser();
+      document.getElementById('header-username').textContent = user.name;
+      const av = document.getElementById('header-avatar');
+      av.textContent = user.initials;
+      av.style.background = user.color;
+    }
+
+    // ==========================================
+    // RENDER: PANTALLAS DEL MÓVIL
+    // ==========================================
+    function renderGroupHeader() {
+      return `
+        <div class="mb-4">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-xs text-gcMuted font-medium">← Tus grupos</span>
+            <div class="flex items-center gap-1.5">
+              <button class="w-8 h-8 rounded-full bg-white border border-gcBorder flex items-center justify-center text-gcMuted">${ICONS.gear}</button>
+              <button class="w-8 h-8 rounded-full bg-white border border-gcBorder flex items-center justify-center text-gcMuted">${ICONS.info}</button>
+              <button class="w-8 h-8 rounded-full bg-white border border-gcBorder flex items-center justify-center text-gcMuted">${ICONS.share}</button>
+            </div>
+          </div>
+          <h1 class="text-[20px] font-extrabold tracking-tight text-gcText leading-tight">
+            Navidad 2026 Grupo Ejemplo
+          </h1>
+          <div class="flex items-center gap-2 mt-1.5 flex-wrap">
+            <span class="text-xs text-gcMuted">Código de invitación</span>
+            <span class="font-mono text-[11px] font-semibold bg-gcTag text-gcText px-2 py-0.5 rounded-md tracking-widest">DEMO26</span>
+            <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full ${state.mode === 'amigo_invisible' ? 'bg-gcPrimarySoft text-gcPrimary' : 'bg-gcSuccessSoft text-gcSuccess'}">
+              ${state.mode === 'amigo_invisible' ? 'Amigo Invisible' : 'Regalo de Reyes'}
+            </span>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderWishesTab() {
+      return `
+        ${renderGroupHeader()}
+        <h2 class="text-[18px] font-extrabold text-gcText mb-3">Deseos</h2>
+        <div class="flex items-center gap-2 mb-4">
+          <button class="flex-1 py-2.5 rounded-full bg-white border border-gcBorder text-xs font-semibold text-gcText">Ver mi lista</button>
+          <button class="flex-1 py-2.5 rounded-full bg-gcPrimary text-white text-xs font-bold">+ Añadir un deseo</button>
+        </div>
+        <div class="space-y-2.5">
+          ${WISHES.map((w) => `
+            <div class="gc-card p-3.5 flex items-center gap-3">
+              <div class="w-11 h-11 rounded-xl bg-gcPrimarySoft text-gcPrimary font-bold text-xs flex items-center justify-center shrink-0">
+                ${w.code}
+              </div>
+              <div class="min-w-0 flex-1">
+                <p class="text-sm font-bold text-gcText truncate">${w.title}</p>
+                <p class="text-xs text-gcMuted font-mono">${w.price} · ${w.owner}</p>
+              </div>
+              <span class="text-[10px] font-semibold px-2 py-1 rounded-full shrink-0 ${w.status === 'GUARDADO' ? 'bg-[#F3E1A6] text-[#7A5B00]' : 'bg-gcTag text-gcMuted'}">
+                ${w.status}
+              </span>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderExpensesTab() {
+      return `
+        ${renderGroupHeader()}
+        <h2 class="text-[18px] font-extrabold text-gcText mb-3">Gastos</h2>
+        <div class="gc-card p-5 mb-4">
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-gcMuted">Tu gasto</p>
+          <p class="font-mono text-3xl font-extrabold text-gcText mt-1">28,00 €</p>
+          <p class="text-xs text-gcMuted mt-1">Lo que has comprado hasta ahora</p>
+          <div class="grid grid-cols-2 gap-3 mt-4 pt-3 border-t border-gcBorder">
+            <div>
+              <p class="text-[11px] text-gcMuted">Comprometido</p>
+              <p class="font-mono text-sm font-bold">22,00 €</p>
+            </div>
+            <div>
+              <p class="text-[11px] text-gcMuted">Presupuesto</p>
+              <p class="font-mono text-sm font-bold">50,00 €</p>
+            </div>
+          </div>
+        </div>
+        <div class="space-y-2.5">
+          ${MEMBERS.slice(1, 4).map((m, idx) => `
+            <div class="gc-card px-4 py-3 flex items-center justify-between">
+              <span class="text-sm font-semibold text-gcText">${m.name}</span>
+              <span class="font-mono text-xs text-gcMuted">gastado ${['22,00 €', '38,00 €', '0,00 €'][idx]}</span>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderMembersTab() {
+      const user = getActiveUser();
+      const matchObj = getMember(state.drawMatches[user.id]);
+
+      const subContent = state.membersSubTab === 'members'
+        ? `
+          ${state.mode === 'amigo_invisible' ? `
+            <div class="gc-card p-4 mb-3.5 border-gcPrimary/25">
+              <div class="flex items-center justify-between mb-2">
+                <div class="flex items-center gap-2 text-gcText font-bold text-sm">
+                  <span class="text-gcPrimary">${ICONS.dice}</span>
+                  <span>Tu sorteo</span>
+                </div>
+                <span class="font-mono text-[10px] bg-gcTag text-gcMuted px-2 py-0.5 rounded-full">v${state.drawVersion}</span>
+              </div>
+              <div class="bg-gcBg border border-gcBorder rounded-xl p-3 flex items-center justify-between mb-3">
+                <div>
+                  <p class="text-[11px] text-gcMuted">Te ha tocado regalar a</p>
+                  <p class="text-sm font-extrabold text-gcText">${matchObj.name}</p>
+                </div>
+                <button onclick="openDrawModal()" class="text-[11px] font-semibold text-gcPrimary bg-gcPrimarySoft px-2.5 py-1.5 rounded-lg">
+                  Ver animación
+                </button>
+              </div>
+              ${isAdmin(user) ? `
+                <button onclick="adminRunDraw()" class="w-full py-2.5 rounded-xl bg-gcPrimary text-white text-xs font-bold flex items-center justify-center gap-1.5">
+                  ${ICONS.dice}
+                  <span>Realizar sorteo</span>
+                </button>
+              ` : ''}
+            </div>
+          ` : ''}
+
+          <div class="gc-card p-4 mb-4 ${state.ceremonyActive ? 'border-gcSuccess/35 bg-gcSuccessSoft/40' : ''}">
+            <div class="flex items-center justify-between mb-1">
+              <h3 class="text-sm font-bold text-gcText flex items-center gap-1.5">
+                <span class="${state.ceremonyActive ? 'text-gcSuccess' : 'text-gcPrimary'}">${ICONS.sparkles}</span>
+                Entrega de regalos
+              </h3>
+              ${state.ceremonyActive ? '<span class="w-2.5 h-2.5 rounded-full bg-gcSuccess animate-live-dot"></span>' : ''}
+            </div>
+            <p class="text-[11px] text-gcMuted leading-relaxed mb-3">
+              ${state.ceremonyActive
+                ? `En directo: está abriendo regalos <strong>${getMember(state.openerId).name}</strong>.`
+                : 'Cuando vayáis a abrir los regalos, iniciad la entrega para llevar el turno en vivo.'}
+            </p>
+            <button onclick="${state.ceremonyActive ? "setTab('delivery')" : 'openStartDeliveryModal()'}" class="w-full py-2.5 rounded-xl text-xs font-bold text-white transition ${state.ceremonyActive ? 'bg-gcSuccess' : 'bg-gcDark'}">
+              ${state.ceremonyActive ? 'Entrar a la entrega en vivo' : 'Iniciar entrega de regalos'}
+            </button>
+          </div>
+
+          <p class="text-xs text-gcMuted mb-2.5 leading-relaxed">
+            El creador puede nombrar admins. Los admins editan reglas, miembros y sorteo.
+          </p>
+
+          <div class="space-y-2.5">
+            ${MEMBERS.map((m) => `
+              <div class="gc-card px-3.5 py-3 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                  <div class="w-9 h-9 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0" style="background:${m.color}">
+                    ${m.initials}
+                  </div>
+                  <span class="text-sm font-medium text-gcText">${m.name}${m.id === user.id ? ' <span class="text-gcMuted font-normal">(tú)</span>' : ''}</span>
+                </div>
+                <span class="text-[10px] font-semibold uppercase tracking-wide px-2.5 py-1 rounded-full bg-gcTag text-gcMuted">
+                  ${m.role}
+                </span>
+              </div>
+            `).join('')}
+          </div>
+        `
+        : `
+          <div class="space-y-2.5">
+            ${state.activityLog.map((l) => `
+              <div class="gc-card p-3.5 flex items-start gap-3">
+                <span class="text-[10px] font-mono text-gcMuted shrink-0 mt-0.5">${l.time}</span>
+                <p class="text-xs text-gcText leading-relaxed">${l.text}</p>
+              </div>
+            `).join('')}
+          </div>
+        `;
+
+      return `
+        ${renderGroupHeader()}
+        <h2 class="text-[18px] font-extrabold text-gcText mb-3">Miembros</h2>
+        <div class="bg-white border border-gcBorder rounded-full p-1 flex items-center mb-4">
+          <button onclick="setMembersSubTab('members')" class="flex-1 py-2 rounded-full text-xs font-semibold transition ${state.membersSubTab === 'members' ? 'bg-gcDark text-white' : 'text-gcMuted'}">Miembros</button>
+          <button onclick="setMembersSubTab('log')" class="flex-1 py-2 rounded-full text-xs font-semibold transition ${state.membersSubTab === 'log' ? 'bg-gcDark text-white' : 'text-gcMuted'}">Registro</button>
+        </div>
+        ${subContent}
+      `;
+    }
+
+    // ==========================================
+    // PESTAÑA DINÁMICA: ENTREGA (100% COHERENTE)
+    // ==========================================
+    function renderDeliveryTab() {
+      const user = getActiveUser();
+      const opener = getMember(state.openerId);
+      const manager = getMember(state.managerId);
+      const opened = state.giftsForOpener.filter((g) => g.opened);
+      const total = state.giftsForOpener.length;
+      const allOpened = total > 0 && opened.length === total;
+      const candidates = MEMBERS.filter((m) => m.id !== opener.id);
+      const secretGiver = getMember(getSecretGiverForOpener());
+
+      // ========================================
+      // MODO AMIGO INVISIBLE (CERO SPOILERS)
+      // ========================================
+      if (state.mode === 'amigo_invisible') {
+        // GESTOR EN AMIGO INVISIBLE: Solo cuenta paquetes abiertos, sin ver remitentes ni títulos
+        if (user.id === state.managerId) {
+          return `
+            <div class="mb-4">
+              <div class="flex items-center justify-between mb-1">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full bg-gcSuccess animate-live-dot"></span>
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-gcSuccess">En directo · Amigo Invisible</span>
+                </div>
+                <button onclick="openStartDeliveryModal()" class="text-[11px] font-semibold text-gcPrimary bg-gcPrimarySoft px-2.5 py-1 rounded-full">
+                  Cambiar turno
+                </button>
+              </div>
+              <h2 class="text-[19px] font-extrabold text-gcText leading-tight">
+                Coordinando a ${opener.name}
+              </h2>
+              <p class="text-xs text-gcMuted mt-1 leading-relaxed">
+                Privacidad activa: ni el gestor ni el creador ven nombres de remitentes ni la lista de regalos antes de que ${opener.name} los descubra.
+              </p>
+            </div>
+
+            <div class="gc-card p-5 text-center mb-4">
+              <p class="text-[11px] font-semibold uppercase tracking-wider text-gcMuted mb-1">Regalos abiertos en físico</p>
+              <p class="font-mono text-4xl font-extrabold text-gcText mb-3">
+                ${opened.length} <span class="text-gcMuted text-2xl">/ ${total}</span>
+              </p>
+              <div class="w-full h-2.5 bg-gcTag rounded-full overflow-hidden mb-5">
+                <div class="h-full bg-gcSuccess transition-all" style="width:${total ? (opened.length / total) * 100 : 0}%"></div>
+              </div>
+
+              ${!allOpened ? `
+                <button onclick="markNextAiGiftOpened()" class="w-full py-3.5 rounded-xl bg-gcSuccess text-white text-xs font-bold hover:opacity-95 transition flex items-center justify-center gap-2">
+                  ${ICONS.check}
+                  <span>Marcar regalo abierto en físico</span>
+                </button>
+              ` : `
+                <div class="p-3 rounded-xl bg-gcSuccessSoft text-gcSuccess text-xs font-bold">
+                  Todos los regalos marcados como abiertos. Esperando apuesta de ${opener.name}.
+                </div>
+              `}
+            </div>
+
+            <button onclick="addExtraAiGift()" class="w-full py-3 rounded-xl border border-dashed border-gcPrimary text-gcPrimary bg-gcPrimarySoft/50 text-xs font-bold hover:bg-gcPrimarySoft transition mb-3">
+              + Añadir regalo extra en físico
+            </button>
+
+            <button onclick="finishDelivery()" class="w-full py-2.5 rounded-xl bg-white border border-gcBorder text-gcMuted text-xs font-semibold hover:text-gcText transition">
+              Finalizar turno de entrega
+            </button>
+          `;
+        }
+
+        // QUIEN ABRE EN AMIGO INVISIBLE
+        if (user.id === state.openerId) {
+          return `
+            <div class="mb-4">
+              <div class="flex items-center gap-2 mb-1">
+                <span class="w-2.5 h-2.5 rounded-full bg-gcSuccess animate-live-dot"></span>
+                <span class="text-[11px] font-bold uppercase tracking-wider text-gcSuccess">Tu turno · Amigo Invisible</span>
+              </div>
+              <h2 class="text-[19px] font-extrabold text-gcText leading-tight">
+                Abriendo tus regalos
+              </h2>
+              <p class="text-xs text-gcMuted mt-1">
+                ${manager.name} marca en silencio cada regalo que abres. Has abierto <strong>${opened.length} / ${total}</strong>.
+              </p>
+            </div>
+
+            ${!allOpened ? `
+              <div class="gc-card p-6 text-center">
+                <div class="w-12 h-12 rounded-2xl bg-gcPrimarySoft text-gcPrimary flex items-center justify-center mx-auto mb-3">
+                  ${ICONS.gift}
+                </div>
+                <h4 class="text-sm font-bold text-gcText mb-1">Sigue abriendo tus regalos</h4>
+                <p class="text-xs text-gcMuted mb-4 leading-relaxed">
+                  Cuando los hayas abierto todos en físico, aparecerá el panel para adivinar quién es tu Amigo Invisible.
+                </p>
+                <div class="w-full h-2.5 bg-gcTag rounded-full overflow-hidden mb-5">
+                  <div class="h-full bg-gcSuccess transition-all" style="width:${total ? (opened.length / total) * 100 : 0}%"></div>
+                </div>
+                <button onclick="forceAiGuessPhase()" class="w-full py-2.5 rounded-xl border border-gcBorder bg-gcBg text-gcText text-xs font-semibold hover:bg-gcTag transition">
+                  ¿Ya abriste todos tus regalos? Pasar a adivinar
+                </button>
+              </div>
+            ` : `
+              <div class="gc-card p-5 text-center border-gcPrimary/30 animate-pop-in">
+                <span class="inline-block text-[10px] font-bold uppercase tracking-wider bg-gcPrimarySoft text-gcPrimary px-2.5 py-1 rounded-full mb-2">
+                  Fase final
+                </span>
+                <h4 class="text-base font-extrabold text-gcText mb-1">¿Quién crees que ha sido tu Amigo Invisible?</h4>
+                ${!state.aiFinalRevealed ? `
+                  <p class="text-xs text-gcMuted mb-4">Elige una persona para desvelar el secreto.</p>
+                  <div class="grid grid-cols-2 gap-2">
+                    ${candidates.map((c) => `
+                      <button onclick="confirmAiFinalGuess('${c.id}')" class="py-2.5 px-2 rounded-xl border border-gcBorder bg-gcBg text-xs font-semibold hover:border-gcPrimary hover:bg-gcPrimarySoft transition">
+                        ${c.name.split(' ')[0]}
+                      </button>
+                    `).join('')}
+                  </div>
+                ` : `
+                  <p class="text-xs text-gcMuted mb-3 mt-2">
+                    Apostaste por <strong>${getMember(state.aiFinalGuessId).name}</strong>
+                  </p>
+                  <div class="p-3.5 rounded-xl ${state.aiFinalGuessId === secretGiver.id ? 'bg-gcSuccessSoft text-gcSuccess' : 'bg-gcPrimarySoft text-gcPrimary'} font-extrabold text-sm">
+                    ${state.aiFinalGuessId === secretGiver.id ? '¡Acertaste! ' : ''}Tu Amigo Invisible era: ${secretGiver.name}
+                  </div>
+                `}
+              </div>
+            `}
+          `;
+        }
+
+        // ESPECTADOR EN AMIGO INVISIBLE (Cero spoilers)
+        return `
+          <div class="mb-4">
+            <div class="flex items-center gap-2 mb-1">
+              <span class="w-2.5 h-2.5 rounded-full bg-gcSuccess animate-live-dot"></span>
+              <span class="text-[11px] font-bold uppercase tracking-wider text-gcSuccess">Entrega en directo</span>
+            </div>
+            <h2 class="text-[19px] font-extrabold text-gcText leading-tight">
+              Ahora está abriendo regalos: ${opener.name}
+            </h2>
+            <p class="text-xs text-gcMuted mt-1">
+              Gestiona la apertura: <strong>${manager.name}</strong>
+            </p>
+          </div>
+
+          <div class="gc-card p-5 text-center">
+            <p class="text-xs font-bold text-gcText mb-1">Progreso en vivo</p>
+            <p class="font-mono text-3xl font-extrabold text-gcSuccess mb-3">${opened.length} <span class="text-gcMuted text-xl">/ ${total}</span></p>
+            <div class="w-full h-2.5 bg-gcTag rounded-full overflow-hidden mb-3">
+              <div class="h-full bg-gcSuccess transition-all" style="width:${total ? (opened.length / total) * 100 : 0}%"></div>
+            </div>
+            <p class="text-[11px] text-gcMuted leading-relaxed">
+              En Amigo Invisible no se muestran los regalos ni quién los compró hasta que termine el turno y se desvele la pareja secreta.
+            </p>
+          </div>
+        `;
+      }
+
+      // ========================================
+      // MODO REGALO DE REYES (Todos a todos)
+      // ========================================
+      // CASO 1: GESTOR EN REYES
+      if (user.id === state.managerId) {
+        return `
+          <div class="mb-4">
+            <div class="flex items-center justify-between mb-1">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-gcSuccess animate-live-dot"></span>
+                <span class="text-[11px] font-bold uppercase tracking-wider text-gcSuccess">En directo</span>
+              </div>
+              <button onclick="openStartDeliveryModal()" class="text-[11px] font-semibold text-gcPrimary bg-gcPrimarySoft px-2.5 py-1 rounded-full">
+                Cambiar turno
+              </button>
+            </div>
+            <h2 class="text-[19px] font-extrabold text-gcText leading-tight">
+              Gestionando la apertura de ${opener.name}
+            </h2>
+            <p class="text-xs text-gcMuted mt-1">
+              Marca cada regalo cuando lo haya abierto en físico para que aparezca en su pantalla.
+            </p>
+          </div>
+
+          <div class="flex items-center justify-between text-xs text-gcMuted mb-2.5 px-1">
+            <span>Progreso de apertura</span>
+            <span class="font-mono font-bold text-gcSuccess">${opened.length} / ${total}</span>
+          </div>
+
+          <div class="space-y-2.5 mb-4">
+            ${state.giftsForOpener.map((g) => {
+              const guessed = g.guessedById ? getMember(g.guessedById) : null;
+              return `
+                <div class="gc-card p-3.5 ${g.opened ? 'border-gcSuccess/40 bg-gcSuccessSoft/40' : ''}">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <p class="text-sm font-bold text-gcText truncate">${g.title}</p>
+                      <p class="text-[11px] text-gcMuted mt-0.5">${guessed ? `Apuesta registrada: ${guessed.name.split(' ')[0]}` : 'Regalo sorpresa (autor oculto)'}</p>
+                    </div>
+                    <button onclick="markGiftOpened('${g.id}')" class="shrink-0 px-3 py-2 rounded-xl text-[11px] font-bold transition flex items-center gap-1 ${g.opened ? 'bg-gcSuccess text-white' : 'bg-gcBg border border-gcBorder text-gcText hover:bg-gcTag'}">
+                      ${g.opened ? `${ICONS.check}<span>Abierto</span>` : 'Ya lo ha abierto'}
+                    </button>
+                  </div>
+                  ${g.opened && !guessed ? `
+                    <div class="mt-3 pt-2.5 border-t border-gcBorder/70">
+                      <p class="text-[10px] font-semibold uppercase tracking-wider text-gcMuted mb-1.5">Opcional: registrar respuesta de ${opener.name.split(' ')[0]}</p>
+                      <div class="grid grid-cols-2 gap-1.5">
+                        ${candidates.map((c) => `
+                          <button onclick="confirmGiftGuess('${g.id}', '${c.id}')" class="py-1.5 px-2 rounded-lg border border-gcBorder bg-white text-[11px] font-semibold text-gcText hover:border-gcPrimary hover:bg-gcPrimarySoft transition">
+                            ${c.name.split(' ')[0]}
+                          </button>
+                        `).join('')}
+                      </div>
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          <button onclick="openSurpriseModal()" class="w-full py-3 rounded-xl border border-dashed border-gcPrimary text-gcPrimary bg-gcPrimarySoft/50 text-xs font-bold hover:bg-gcPrimarySoft transition mb-3">
+            + Añadir regalo sorpresa no listado
+          </button>
+
+          <button onclick="finishDelivery()" class="w-full py-2.5 rounded-xl bg-white border border-gcBorder text-gcMuted text-xs font-semibold hover:text-gcText transition">
+            Finalizar turno de entrega
+          </button>
+        `;
+      }
+
+      // CASO 2: QUIEN ABRE EN REYES
+      if (user.id === state.openerId) {
+        return `
+          <div class="mb-4">
+            <div class="flex items-center gap-2 mb-1">
+              <span class="w-2.5 h-2.5 rounded-full bg-gcSuccess animate-live-dot"></span>
+              <span class="text-[11px] font-bold uppercase tracking-wider text-gcSuccess">Tu turno</span>
+            </div>
+            <h2 class="text-[19px] font-extrabold text-gcText leading-tight">
+              Abriendo tus regalos
+            </h2>
+            <p class="text-xs text-gcMuted mt-1">
+              ${manager.name} va marcando los regalos que abres en físico. Progreso: <strong>${opened.length} / ${total}</strong>.
+            </p>
+          </div>
+
+          ${opened.length === 0 ? `
+            <div class="gc-card p-6 text-center text-xs text-gcMuted leading-relaxed">
+              Esperando a que ${manager.name} marque tu primer regalo abierto en físico...
+            </div>
+          ` : `
+            <div class="space-y-3">
+              ${opened.map((g) => {
+                const guessed = g.guessedById ? getMember(g.guessedById) : null;
+                const real = getMember(g.fromId);
+                const isCorrect = g.guessedById === g.fromId;
+                return `
+                  <div class="gc-card p-4 animate-pop-in">
+                    <div class="flex items-start justify-between gap-2 mb-2">
+                      <div>
+                        <span class="text-[10px] font-semibold uppercase tracking-wider text-gcPrimary">Regalo abierto</span>
+                        <h4 class="text-base font-extrabold text-gcText">${g.title}</h4>
+                      </div>
+                      ${guessed ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${isCorrect ? 'bg-gcSuccessSoft text-gcSuccess' : 'bg-gcPrimarySoft text-gcPrimary'}">${isCorrect ? 'Acertado' : 'Fallado'}</span>` : ''}
+                    </div>
+                    ${!guessed ? `
+                      <p class="text-xs text-gcMuted mb-2.5">¿Quién crees que te lo ha regalado?</p>
+                      <div class="grid grid-cols-2 gap-2">
+                        ${candidates.map((c) => `
+                          <button onclick="confirmGiftGuess('${g.id}', '${c.id}')" class="py-2 px-2 rounded-xl border border-gcBorder bg-gcBg text-xs font-semibold hover:border-gcPrimary hover:bg-gcPrimarySoft transition">
+                            ${c.name.split(' ')[0]}
+                          </button>
+                        `).join('')}
+                      </div>
+                    ` : `
+                      <p class="text-xs text-gcMuted">
+                        Tu apuesta: <strong>${guessed.name}</strong> · Real: <strong class="text-gcSuccess">${real.name}</strong>
+                      </p>
+                    `}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        `;
+      }
+
+      // CASO 3: ESPECTADOR EN REYES (Sin spoilers de comprador)
+      return `
+        <div class="mb-4">
+          <div class="flex items-center gap-2 mb-1">
+            <span class="w-2.5 h-2.5 rounded-full bg-gcSuccess animate-live-dot"></span>
+            <span class="text-[11px] font-bold uppercase tracking-wider text-gcSuccess">Entrega en directo</span>
+          </div>
+          <h2 class="text-[19px] font-extrabold text-gcText leading-tight">
+            Ahora está abriendo regalos: ${opener.name}
+          </h2>
+          <p class="text-xs text-gcMuted mt-1">
+            Gestiona la apertura: <strong>${manager.name}</strong>
+          </p>
+        </div>
+
+        <div class="gc-card p-5 mb-4">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold text-gcText">Progreso de apertura</span>
+            <span class="font-mono text-sm font-extrabold text-gcSuccess">${opened.length} / ${total}</span>
+          </div>
+          <div class="w-full h-2.5 bg-gcTag rounded-full overflow-hidden mb-3">
+            <div class="h-full bg-gcSuccess transition-all" style="width:${total ? (opened.length / total) * 100 : 0}%"></div>
+          </div>
+          <p class="text-[11px] text-gcMuted leading-relaxed">
+            Vista de lectura ligera desde el único documento <span class="font-mono text-[10px]">ceremony</span>. No se muestran spoilers de quién ha comprado cada regalo.
+          </p>
+        </div>
+
+        <div class="space-y-2">
+          ${state.giftsForOpener.map((g, i) => `
+            <div class="gc-card px-4 py-3 flex items-center justify-between">
+              <div class="flex items-center gap-2.5">
+                <span class="w-6 h-6 rounded-full text-[10px] font-bold flex items-center justify-center ${g.opened ? 'bg-gcSuccessSoft text-gcSuccess' : 'bg-gcTag text-gcMuted'}">${i + 1}</span>
+                <span class="text-xs font-semibold ${g.opened ? 'text-gcText' : 'text-gcMuted'}">
+                  ${g.opened ? g.title : 'Regalo aún sin abrir'}
+                </span>
+              </div>
+              <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full ${g.opened ? 'bg-gcSuccessSoft text-gcSuccess' : 'bg-gcTag text-gcMuted'}">
+                ${g.opened ? 'Abierto' : 'Pendiente'}
+              </span>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    // ==========================================
+    // BARRA DE NAVEGACIÓN INFERIOR (CON BOLITA VERDE)
+    // ==========================================
+    function renderBottomNav() {
+      const nav = document.getElementById('bottom-nav');
+      const items = [
+        { id: 'wishes', icon: ICONS.gift, label: 'Deseos', badge: false },
+        { id: 'expenses', icon: ICONS.cash, label: 'Gastos', badge: false },
+        { id: 'members', icon: ICONS.users, label: 'Miembros', badge: false },
+      ];
+      if (state.ceremonyActive) {
+        items.push({ id: 'delivery', icon: ICONS.sparkles, label: 'Entrega', badge: true });
+      }
+
+      nav.innerHTML = items.map((item) => {
+        const active = state.activeTab === item.id;
+        return `
+          <button onclick="setTab('${item.id}')" class="relative flex flex-col items-center justify-center gap-0.5 px-3.5 py-1.5 rounded-full transition ${active ? 'bg-gcPrimarySoft text-gcPrimary' : 'text-gcMuted hover:text-gcText'}">
+            <div class="relative">
+              ${item.icon}
+              ${item.badge ? '<span class="w-2.5 h-2.5 rounded-full bg-gcSuccess ring-2 ring-white absolute -top-1 -right-1.5 animate-live-dot"></span>' : ''}
+            </div>
+            <span class="text-[10px] font-semibold">${item.label}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function render() {
+      renderSimulatorPanel();
+      renderBottomNav();
+      const container = document.getElementById('app-content');
+      if (state.activeTab === 'wishes') container.innerHTML = renderWishesTab();
+      else if (state.activeTab === 'expenses') container.innerHTML = renderExpensesTab();
+      else if (state.activeTab === 'delivery' && state.ceremonyActive) container.innerHTML = renderDeliveryTab();
+      else container.innerHTML = renderMembersTab();
+    }
+
+    window.onload = function () {
+      render();
+      checkAutoDrawOverlay();
+    };
+  </script>
+</body>
+</html>
