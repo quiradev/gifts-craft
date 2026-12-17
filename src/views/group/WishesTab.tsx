@@ -8,6 +8,7 @@ import { WishDetailSheet } from '../../components/WishDetailSheet';
 import { ImageLightbox } from '../../components/ImageLightbox';
 import { wishImageSrc } from '../../lib/wishes';
 import { inCategory } from '../../lib/categories';
+import { coordinationAvailable } from '../../lib/coordination';
 import { categoriesOf } from '../../lib/memberPage';
 import type { ViewerRole, Wish } from '../../lib/wishes';
 import type { GroupSettings } from '../../lib/settings';
@@ -214,16 +215,27 @@ export function WishesTab({
             return (
               <section key={member.uid} className="space-y-2">
                 {/* The heading is the way into that person's page: list, blacklist, filters. */}
-                <a
-                  href={`#/g/${groupId}/m/${member.uid}`}
-                  aria-label={t('member.openTheirs', { name: member.displayName })}
-                  className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-muted hover:text-secondary"
-                >
-                  {member.photoURL ? (
-                    <img src={member.photoURL} alt="" width={24} height={24} className="size-6 rounded-full" />
+                <div className="flex items-center justify-between gap-2">
+                  <a
+                    href={`#/g/${groupId}/m/${member.uid}`}
+                    aria-label={t('member.openTheirs', { name: member.displayName })}
+                    className="flex min-w-0 items-center gap-2 text-sm font-semibold uppercase tracking-wide text-muted hover:text-secondary"
+                  >
+                    {member.photoURL ? (
+                      <img src={member.photoURL} alt="" width={24} height={24} className="size-6 shrink-0 rounded-full" />
+                    ) : null}
+                    <span className="min-w-0 truncate">{t('wishes.forName', { name: member.displayName })}</span>
+                  </a>
+                  {coordinationAvailable(settings) ? (
+                    <a
+                      href={`#/g/${groupId}/m/${member.uid}/secret`}
+                      className="touch-target inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-secondary hover:border-secondary"
+                    >
+                      <Icon name="forum" size={16} />
+                      {t('wishes.secretRoom')}
+                    </a>
                   ) : null}
-                  {t('wishes.forName', { name: member.displayName })}
-                </a>
+                </div>
                 {list.length === 0 ? (
                   <p className="rounded-2xl border border-dashed border-border bg-surface p-4 text-sm text-muted">
                     {t('wishes.emptyOthers', { name: member.displayName })}

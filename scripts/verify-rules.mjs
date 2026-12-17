@@ -2494,7 +2494,121 @@ async function main() {
 
   await signInAs(owner);
 
+  // ── coordinación: alias, sala secreta y comentarios de un regalo ───────────
+  // El alias es uno por usuario y grupo en su membresía; la sala de `member.uid` y los
+  // comentarios del deseo que es para `member.uid` los lee todo el grupo menos esa persona.
+  const messageRef = doc(db, 'groups', groupRef.id, 'secretRooms', member.uid, 'messages', 'msg-coord-1');
+  const commentRef = doc(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'comments', 'cmt-coord-1');
+  const roomMessage = (text = '¿Qué talla le pedimos?') => ({
+    authorUid: owner.uid,
+    alias: 'Oliver',
+    text,
+    wishId: null,
+    wishTitle: null,
+    wishPriceCents: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    editedAt: null,
+  });
+  // `wishRef` sigue siendo para `owner` (el intento de cambiar el destinatario se denegó):
+  // el comentarista de fuera es `member`, que ya es admin del grupo.
+  const wishComment = (text = 'Lo compro yo si queréis.') => ({
+    authorUid: member.uid,
+    alias: 'Comprador #1',
+    text,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    editedAt: null,
+  });
+
+  await check('a member writes their own secret alias on their membership', () =>
+    updateDoc(doc(db, 'groups', groupRef.id, 'members', owner.uid), { aliasSecreto: 'Oliver' }), { allow: true });
+
+  await check('a secret alias longer than 20 characters is refused', () =>
+    updateDoc(doc(db, 'groups', groupRef.id, 'members', owner.uid), { aliasSecreto: 'x'.repeat(21) }), { allow: false });
+
+  await check("a member CANNOT write somebody else's secret alias", () =>
+    updateDoc(doc(db, 'groups', groupRef.id, 'members', member.uid), { aliasSecreto: 'Santa' }), { allow: false });
+
+  await check('a non-recipient member writes in the secret room', () => setDoc(messageRef, roomMessage()), { allow: true });
+
+  await check('any non-recipient member reads the secret room', () => getDocs(collection(db, 'groups', groupRef.id, 'secretRooms', member.uid, 'messages')), { allow: true });
+
+  await check('the recipient CANNOT read their own secret room', async () => {
+    await signInAs(member);
+    await getDocs(collection(db, 'groups', groupRef.id, 'secretRooms', member.uid, 'messages'));
+  }, { allow: false });
+
+  await check('the recipient CANNOT write in their own secret room', () =>
+    setDoc(doc(db, 'groups', groupRef.id, 'secretRooms', member.uid, 'messages', 'msg-coord-2'), {
+      ...roomMessage('No debería poder escribir esto'),
+      authorUid: member.uid,
+    }), { allow: false });
+
   await signInAs(owner);
+
+  await check('the author edits their own room message', () =>
+    updateDoc(messageRef, { text: '¿Qué talla le pedimos? Creo que la M.', editedAt: serverTimestamp(), updatedAt: serverTimestamp() }), { allow: true });
+
+  await check('somebody else cannot edit a room message', async () => {
+    await signInAs(member);
+    await updateDoc(messageRef, { text: 'secuestrado', updatedAt: serverTimestamp() });
+  }, { allow: false });
+
+  await signInAs(owner);
+
+  await check('the author deletes their own room message', () => deleteDoc(messageRef), { allow: true });
+
+  await signInAs(member);
+
+  // Un regalo con un solo comprador no tiene comentarios: ni siquiera quien lo lleva puede leerlos
+  // ni escribir. Solo cuando hay varios compradores existe la coordinación.
+  await check('a gift with a single buyer has no comments, not even for its buyer', async () => {
+    await getDocs(collection(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'comments'));
+  }, { allow: false });
+
+  await check('a single-buyer gift refuses a comment from its buyer', () =>
+    setDoc(commentRef, wishComment()), { allow: false });
+
+  await seedRaw(`groups/${groupRef.id}/wishes/${wishRef.id}/private/state`, {
+    recipientUid: owner.uid,
+    status: 'reserved',
+    isSurprise: false,
+    priceCents: 4000,
+    reservedByUid: member.uid,
+    buyers: [
+      { uid: member.uid, alias: '#1', amountCents: 2000, paid: false },
+      { uid: 'co-buyer', alias: '#2', amountCents: 2000, paid: false },
+    ],
+    buyerUids: [member.uid, 'co-buyer'],
+    openForMoreCollaborators: true,
+    maxCollaborators: null,
+    updatedAt: new Date(),
+  });
+
+  await check('a non-recipient member comments on a wish', () => setDoc(commentRef, wishComment()), { allow: true });
+
+  await check('the author edits their own wish comment', () =>
+    updateDoc(commentRef, { text: 'Lo compro yo, decidme la talla.', editedAt: serverTimestamp(), updatedAt: serverTimestamp() }), { allow: true });
+
+  await signInAs(owner);
+
+  await check('the recipient CANNOT read comments on their own wish', async () => {
+    await getDocs(collection(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'comments'));
+  }, { allow: false });
+
+  await check('the recipient CANNOT comment on their own wish', () =>
+    setDoc(doc(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'comments', 'cmt-coord-2'), {
+      ...wishComment('no debería'),
+      authorUid: owner.uid,
+    }), { allow: false });
+
+  await signInAs(member);
+
+  await check('the author deletes their own wish comment', () => deleteDoc(commentRef), { allow: true });
+
+  await signInAs(owner);
+
   await check('owner CAN delete a wish together with its private state', async () => {
     await deleteDoc(doc(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'private', 'state'));
     await deleteDoc(wishRef);

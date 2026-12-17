@@ -8,12 +8,14 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
 import type { Timestamp } from 'firebase/firestore';
 import { db } from '../firebase';
 import { DEFAULT_PRESETS, normalizeSettings } from '../lib/settings';
+import { ALIAS_MAX } from '../lib/coordination';
 import type { GroupSettings } from '../lib/settings';
 
 export type Role = 'owner' | 'admin' | 'member';
@@ -47,6 +49,12 @@ export type Member = {
    * written only by its owner — `firestore.rules` has a branch of its own for it.
    */
   avoid?: string[];
+  /**
+   * El único alias anónimo de esta persona en las salas secretas del grupo. Uno por usuario y
+   * grupo, no uno por sala ni por regalo (especificación de coordinación). Cadena vacía o ausente
+   * significa «usar el alias automático».
+   */
+  aliasSecreto?: string | null;
 };
 
 /** Codes are unambiguous on purpose: no 0/O, no 1/I/L. */
@@ -314,4 +322,15 @@ export async function joinGroupByCode(input: {
   // The join's line is derived from the membership's own `joinedAt`: no extra write, and it still
   // appears if the events collection was never deployed.
   return groupId;
+}
+
+/**
+ * Guarda el alias secreto del propio miembro. Es un campo de su documento de membresía, así que
+ * la regla solo deja escribirlo a su dueño (`changedKeys().hasOnly(['aliasSecreto'])`).
+ */
+export async function updateMemberAlias(groupId: string, uid: string, alias: string): Promise<void> {
+  const firestore = requireDb();
+  await updateDoc(doc(firestore, 'groups', groupId, 'members', uid), {
+    aliasSecreto: alias.trim().slice(0, ALIAS_MAX),
+  });
 }

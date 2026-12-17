@@ -5,6 +5,7 @@ import { Icon } from '../../components/Icon';
 import { WishSheet } from '../../components/WishSheet';
 import { WishDetailSheet } from '../../components/WishDetailSheet';
 import { ImageLightbox } from '../../components/ImageLightbox';
+import { coordinationAvailable } from '../../lib/coordination';
 import type { ViewerRole, Wish } from '../../lib/wishes';
 import type { GroupSettings } from '../../lib/settings';
 import type { Member } from '../../data/groups';
@@ -216,6 +217,26 @@ export function MemberPage({
           </div>
         ) : null}
       </section>
+
+      {/* La sala secreta vive debajo de «Mejor no regalarme» y encima del listado: nunca en la
+          lista propia, porque el destinatario es justo quien no puede verla. */}
+      {!isMine && coordinationAvailable(settings) ? (
+        <a
+          href={`#/g/${groupId}/m/${member.uid}/secret`}
+          className="flex items-center gap-3 rounded-2xl border border-primary/40 bg-surface p-3.5 transition-colors hover:border-primary"
+        >
+          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary-soft text-primary">
+            <Icon name="forum" size={20} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold">{t('member.secretRoom')}</span>
+            <span className="block text-xs text-muted">
+              {t('member.secretRoomHint', { name: member.displayName })}
+            </span>
+          </span>
+          <Icon name="chevron_right" size={20} className="shrink-0 text-muted" />
+        </a>
+      ) : null}
 
       {isMine && hiddenForMe > 0 ? (
         <div className="rounded-2xl border border-tertiary/60 bg-tertiary/10 p-4">

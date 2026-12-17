@@ -80,16 +80,24 @@ function Toggle({
   label,
   hint,
   checked,
+  disabled = false,
   onChange,
 }: {
   label: string;
   hint?: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="flex items-start gap-3 rounded-xl border border-border p-3">
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} className="mt-0.5 size-4" />
+    <label className={`flex items-start gap-3 rounded-xl border border-border p-3 ${disabled ? 'opacity-50' : ''}`}>
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+        className="mt-0.5 size-4"
+      />
       <span>
         <span className="block text-sm font-semibold">{label}</span>
         {hint ? <span className="block text-xs text-muted">{hint}</span> : null}
@@ -259,6 +267,35 @@ export function SettingsTab({
             />
           </div>
         ) : null}
+
+        {/* Coordinación: sala secreta por persona y comentarios de cada regalo. Deshabilitado en
+            amigo invisible, donde el reparto ya es secreto. El alias personalizado depende de la
+            sala: sin coordinación no se ofrece. */}
+        <div className="space-y-3 rounded-2xl border border-border bg-surface p-4">
+          <Toggle
+            label={t('settings.coordination')}
+            hint={
+              settings.mode === 'secret_santa'
+                ? t('settings.coordinationDisabledHint')
+                : t('settings.coordinationHint')
+            }
+            checked={settings.mode !== 'secret_santa' && settings.enableCoordination}
+            disabled={settings.mode === 'secret_santa'}
+            onChange={(checked) =>
+              patch({
+                enableCoordination: checked,
+                ...(checked ? {} : { allowSecretAliases: false }),
+              })
+            }
+          />
+          <Toggle
+            label={t('settings.secretAliases')}
+            hint={t('settings.secretAliasesHint')}
+            checked={settings.mode !== 'secret_santa' && settings.enableCoordination && settings.allowSecretAliases}
+            disabled={settings.mode === 'secret_santa' || !settings.enableCoordination}
+            onChange={(checked) => patch({ allowSecretAliases: checked })}
+          />
+        </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <Toggle

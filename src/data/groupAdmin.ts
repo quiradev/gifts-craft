@@ -370,8 +370,35 @@ export async function deleteGroupCascade(groupId: string, requesterUid: string):
    */
   const hiddenCounters = await getDocs(collection(firestore, 'groups', groupId, 'hidden'));
 
+  /**
+   * Salas secretas y comentarios de coordinación: cuelgan del grupo o del regalo y no se borran
+   * con ellos. Las lecturas van con `catch` porque el administrador que destruye el grupo puede
+   * ser el destinatario de una sala o de un regalo, y esas reglas se lo niegan (es justo lo que
+   * protegen): lo que no se puede leer queda huérfano e inalcanzable, nunca bloquea el borrado.
+   */
+  const roomMessages = await Promise.all(
+    members.docs.map((member) =>
+      getDocs(collection(firestore, 'groups', groupId, 'secretRooms', member.id, 'messages')).catch(() => null),
+    ),
+  );
+  const wishComments = await Promise.all(
+    wishes.docs.map((wish) =>
+      getDocs(collection(firestore, 'groups', groupId, 'wishes', wish.id, 'comments')).catch(() => null),
+    ),
+  );
+  const surpriseComments = await Promise.all(
+    surpriseBuckets.flatMap((bucket) =>
+      bucket.docs.map((surprise) =>
+        getDocs(collection(firestore, `${surprise.ref.path}/comments`)).catch(() => null),
+      ),
+    ),
+  );
+
   const refs = [
     ...hiddenCounters.docs.map((counter) => counter.ref),
+    ...roomMessages.flatMap((snapshot) => (snapshot?.docs ?? []).map((message) => message.ref)),
+    ...wishComments.flatMap((snapshot) => (snapshot?.docs ?? []).map((comment) => comment.ref)),
+    ...surpriseComments.flatMap((snapshot) => (snapshot?.docs ?? []).map((comment) => comment.ref)),
     ...wishes.docs.flatMap((wish) => [
       doc(firestore, 'groups', groupId, 'wishes', wish.id, 'private', 'state'),
       wish.ref,

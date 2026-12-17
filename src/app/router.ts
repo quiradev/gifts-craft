@@ -8,7 +8,7 @@ export type Route =
   | { name: 'login' }
   | { name: 'create' }
   | { name: 'join'; code: string }
-  | { name: 'group'; groupId: string; tab: GroupTab; memberUid?: string };
+  | { name: 'group'; groupId: string; tab: GroupTab; memberUid?: string; secretRoom?: boolean };
 
 const TABS: GroupTab[] = ['wishes', 'draw', 'expenses', 'associations', 'members', 'settings'];
 
@@ -18,7 +18,7 @@ const TABS: GroupTab[] = ['wishes', 'draw', 'expenses', 'associations', 'members
  */
 export function parseRoute(hash: string): Route {
   const path = hash.replace(/^#/, '');
-  const [first, second, third, fourth] = path.split('/').filter(Boolean);
+  const [first, second, third, fourth, fifth] = path.split('/').filter(Boolean);
 
   if (first === 'login') return { name: 'login' };
   if (first === 'new') return { name: 'create' };
@@ -28,7 +28,14 @@ export function parseRoute(hash: string): Route {
     // `#/g/<id>/m/<uid>` is one member's page: a route of its own so the back button, a reload
     // and a shared link all behave.
     if (third === 'm' && fourth) {
-      return { name: 'group', groupId: second, tab: 'members', memberUid: fourth };
+      // `#/g/<id>/m/<uid>/secret` es la sala secreta de esa persona, a pantalla completa.
+      return {
+        name: 'group',
+        groupId: second,
+        tab: 'members',
+        memberUid: fourth,
+        ...(fifth === 'secret' ? { secretRoom: true } : {}),
+      };
     }
     const tab = TABS.find((candidate) => candidate === third) ?? 'wishes';
     return { name: 'group', groupId: second, tab };

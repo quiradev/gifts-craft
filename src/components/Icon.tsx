@@ -44,6 +44,14 @@ export const ICONS = [
   'groups',
   'handshake',
   'payments',
+  // Coordinación: salas secretas y comentarios.
+  'forum',
+  'chat_bubble_outline',
+  'send',
+  'group_add',
+  'straighten',
+  'local_shipping',
+  'campaign',
   // The wish-symbol catalogue (`src/lib/symbols.ts` picks from these, and a name that is not here
   // does not compile). Everyday objects, because a glyph is what stands in for a missing photo.
   'card_giftcard',

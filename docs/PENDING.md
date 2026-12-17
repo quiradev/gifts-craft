@@ -367,6 +367,33 @@ en otra lista, quitarse de un regalo compartido, el interruptor, marcar comprado
 Si algo sigue fallando **después** de desplegar, entonces sí es otra cosa y toca mirar la consola del
 navegador.
 
+## 14. Coordinación: salas secretas y comentarios de regalo (pendiente de desplegar)
+
+**Qué entra:** ajuste de grupo `enableCoordination` + `allowSecretAliases` (apagados en Amigo invisible),
+alias único por miembro (`members/{uid}.aliasSecreto`, máx. 20), sala secreta por destinatario
+(`groups/{gid}/secretRooms/{rid}/messages`), comentarios por regalo
+(`…/comments` bajo `wishes` y `surprises`; solo con **dos o más compradores** y solo los leen y
+escriben quienes están apuntados al regalo) y la UI completa (botón «Sala secreta» en el
+tablero, «Ir a sala secreta» en la ficha del miembro, sala a pantalla completa con alias y
+sugerencias, subventana «Ir a comentarios» en *Este deseo*, y los dos checkboxes en Reglas del grupo).
+
+**Reglas nuevas que hay que publicar** (la consola es la fuente hasta que el CI tenga permisos; ver §13):
+esta vez `firestore.rules` añade la colección `secretRooms`, la regla `comments` bajo `wishes` y
+`surprises` (lectura/creación solo para compradores y solo si hay ≥2), la rama de `aliasSecreto` en
+`members` y la validación booleana de los dos ajustes nuevos.
+Sin publicarlas, la sala y los comentarios se ven vacíos y no dejan escribir.
+
+```bash
+firebase deploy --only firestore:rules --project giftscraft-c7c9e
+# o pegar firestore.rules en la consola de Firebase → Firestore → Reglas
+```
+
+**Verificado aquí:** `tsc` limpio, **311 pruebas** (8 nuevas de coordinación y hora relativa),
+`build` verde y **`npm run verify:rules` 252/252 en el emulador** (17 casos nuevos: alias propio y
+ajeno, lectura/escritura de la sala con el destinatario fuera, edición y borrado de mensajes y
+comentarios, y regalo con un solo comprador sin comentarios). Las pantallas se han mirado en Chromium a 390×844; **falta el paseo con dos cuentas
+reales** y publicar las reglas.
+
 ## Lo que NO hay que hacer
 
 - No editar `firestore.rules` en la consola y dejarlo solo ahí: el repo es la fuente, y el job lo

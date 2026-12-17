@@ -67,6 +67,18 @@ export type GroupSettings = {
    * field existed keeps the tab it already had.
    */
   enableAssociations: boolean;
+  /**
+   * La sala secreta por persona y los comentarios de coordinación en cada regalo. Solo tiene
+   * sentido cuando se coordina hacia un destinatario (todos a todos, Reyes, cumpleaños): en un
+   * amigo invisible el reparto es secreto y la sala se oculta y se desactiva.
+   */
+  enableCoordination: boolean;
+  /**
+   * Permite que cada miembro elija un único alias anónimo por grupo para las salas secretas
+   * (`aliasSecreto` en su membresía). Si se apaga, se usan los alias automáticos
+   * (`Comprador #1`, `Comprador #2`…). Depende de `enableCoordination`.
+   */
+  allowSecretAliases: boolean;
   visibilityMode: VisibilityMode;
   wishlistMode: WishlistMode;
 };
@@ -97,6 +109,8 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     allowCollaborations: false,
     maxCollaboratorsPerGift: 1,
     enableAssociations: false,
+    enableCoordination: false,
+    allowSecretAliases: false,
     visibilityMode: 'hidden',
     wishlistMode: 'flexible',
   },
@@ -123,6 +137,8 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     allowCollaborations: true,
     maxCollaboratorsPerGift: null,
     enableAssociations: false,
+    enableCoordination: true,
+    allowSecretAliases: true,
     visibilityMode: 'visual',
     wishlistMode: 'flexible',
   },
@@ -149,6 +165,8 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     allowCollaborations: true,
     maxCollaboratorsPerGift: 2,
     enableAssociations: true,
+    enableCoordination: true,
+    allowSecretAliases: true,
     visibilityMode: 'visual',
     wishlistMode: 'flexible',
   },
@@ -159,7 +177,8 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     activeParticipantCount: null, maxGifts: null, minGifts: null, maxBudgetCents: null,
     minBudgetCents: null, budgetScope: 'recipient', budgetMode: 'flexible',
     maxSpendPerGiverCents: null, enableMoneyTracking: true, allowCollaborations: true,
-    maxCollaboratorsPerGift: null, enableAssociations: false, visibilityMode: 'visual', wishlistMode: 'flexible',
+    maxCollaboratorsPerGift: null, enableAssociations: false, enableCoordination: true,
+    allowSecretAliases: true, visibilityMode: 'visual', wishlistMode: 'flexible',
   },
   blind_bag: {
     mode: 'blind_bag', topology: 'unassigned', participantUnit: 'individual',
@@ -168,7 +187,8 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     activeParticipantCount: null, maxGifts: null, minGifts: null, maxBudgetCents: null,
     minBudgetCents: null, budgetScope: 'gift', budgetMode: 'flexible',
     maxSpendPerGiverCents: null, enableMoneyTracking: false, allowCollaborations: true,
-    maxCollaboratorsPerGift: null, enableAssociations: false, visibilityMode: 'visual', wishlistMode: 'free_ideas',
+    maxCollaboratorsPerGift: null, enableAssociations: false, enableCoordination: true,
+    allowSecretAliases: true, visibilityMode: 'visual', wishlistMode: 'free_ideas',
   },
 };
 
@@ -230,6 +250,13 @@ export function normalizeSettings(input: Partial<GroupSettings>): GroupSettings 
   // is what keeps a group created before the field existed showing the tab it already had.
   if (typeof settings.enableAssociations !== 'boolean') settings.enableAssociations = base.enableAssociations;
   if (settings.topology !== 'directed') settings.enableAssociations = false;
+  // La sala secreta coordina hacia un destinatario; en un amigo invisible no se ofrece y se fuerza
+  // off aunque el mapa guardado diga lo contrario. El alias personalizado cuelga de la sala: sin
+  // coordinación no hay dónde usarlo.
+  if (typeof settings.enableCoordination !== 'boolean') settings.enableCoordination = base.enableCoordination;
+  if (settings.mode === 'secret_santa') settings.enableCoordination = false;
+  if (typeof settings.allowSecretAliases !== 'boolean') settings.allowSecretAliases = base.allowSecretAliases;
+  if (!settings.enableCoordination) settings.allowSecretAliases = false;
   if (!input.participantUnit || !PARTICIPANT_UNITS.includes(input.participantUnit)) {
     settings.participantUnit = base.participantUnit;
   }

@@ -182,6 +182,8 @@ service cloud.firestore {
         && s.get('wishlistMode', 'flexible') in ['strict_list', 'flexible', 'free_ideas']
         && s.get('enableMoneyTracking', false) is bool
         && s.get('allowCollaborations', false) is bool
+        && s.get('enableCoordination', false) is bool
+        && s.get('allowSecretAliases', false) is bool
         && optionalCents(s.get('maxBudgetCents', null))
         && optionalCents(s.get('minBudgetCents', null))
         && optionalCents(s.get('maxSpendPerGiverCents', null))
@@ -218,6 +220,46 @@ service cloud.firestore {
     // and the client keeps each entry at 40; the worst case of abusing this is one's own record.
     function validAvoid(value) {
       return value is list && value.size() <= 20 && value.join('').size() <= 800;
+    }
+
+    // Un mensaje de sala secreta o un comentario de regalo. El texto se acota (500), el alias
+    // también (20) y el autor es siempre quien escribe. Un mensaje de sala puede mencionar un
+    // deseo: solo viaja el snapshot de la mini tarjeta (id, título y precio), nada del regalo
+    // que la regla de su documento no fuera a dejar leer igualmente.
+    function validMessageText(value) {
+      return value is string && value.size() > 0 && value.size() <= 500;
+    }
+
+    function validComment(data) {
+      return data.get('authorUid', '') == uid()
+        && data.get('alias', '') is string
+        && data.get('alias', '').size() <= 20
+        && validMessageText(data.get('text', ''));
+    }
+
+    // Los comentarios de un regalo son de y para quienes se apuntaron a él, y solo existen cuando
+    // hay más de un comprador: un regalo que lleva una sola persona no tiene nada que coordinar.
+    function canCommentOnWish(gid, wishId) {
+      let state = get(/databases/$(database)/documents/groups/$(gid)/wishes/$(wishId)/private/state).data;
+      return state != null
+        && state.get('buyers', []).size() >= 2
+        && uid() in state.get('buyerUids', []);
+    }
+
+    function canCommentOnSurprise(gid, rid, wishId) {
+      let state = get(/databases/$(database)/documents/groups/$(gid)/recipientWishes/$(rid)/surprises/$(wishId)/private/state).data;
+      return state != null
+        && state.get('buyers', []).size() >= 2
+        && uid() in state.get('buyerUids', []);
+    }
+
+    function validRoomMessage(data) {
+      return validComment(data)
+        && (data.get('wishId', null) == null
+            || (data.wishId is string && data.wishId.size() <= 200))
+        && (data.get('wishTitle', null) == null
+            || (data.wishTitle is string && data.wishTitle.size() <= 200))
+        && optionalCents(data.get('wishPriceCents', null));
     }
 
     // A subgroup and an association are structural: no price, no buyer, nothing to hide from the
@@ -562,6 +604,15 @@ service cloud.firestore {
         && uid() == memberUid
         && changedKeys().hasOnly(['avoid'])
         && validAvoid(request.resource.data.avoid);
+
+      // El alias anónimo de las salas secretas: uno por usuario y grupo, guardado en su propia
+      // membresía. Solo su dueño lo escribe; los demás miembros lo leen (el documento ya es
+      // legible por el grupo) para pintar quién habla en la sala.
+      allow update: if signedIn()
+        && uid() == memberUid
+        && changedKeys().hasOnly(['aliasSecreto'])
+        && request.resource.data.get('aliasSecreto', '') is string
+        && request.resource.data.get('aliasSecreto', '').size() <= 20;
 
       // Only whoever governs promotes or demotes, and only between admin and member (the handover
       // below is the one exception, and only on the way out). The target has to be a member *today*:
@@ -972,6 +1023,51 @@ service cloud.firestore {
         allow delete: if isMember(gid)
           && (uid() == wishRecipient(gid, wishId) || isAdmin(gid));
       }
+
+      // Comentarios de coordinación del regalo: misma audiencia que su cara privada (todo el
+      // grupo menos el destinatario). Escribir es de cualquier miembro que no sea el destinatario;
+      // editar y borrar, de su autor (un admin puede moderar borrando).
+      match /comments/{commentId} {
+        allow read: if isMember(gid)
+          && uid() != wishRecipient(gid, wishId)
+          && canCommentOnWish(gid, wishId);
+        allow create: if isMember(gid)
+          && uid() != wishRecipient(gid, wishId)
+          && canCommentOnWish(gid, wishId)
+          && validComment(request.resource.data);
+        allow update: if isMember(gid)
+          && uid() != wishRecipient(gid, wishId)
+          && uid() == resource.data.get('authorUid', '')
+          && changedKeys().hasOnly(['text', 'editedAt', 'updatedAt'])
+          && validMessageText(request.resource.data.get('text', ''));
+        allow delete: if isMember(gid)
+          && uid() != wishRecipient(gid, wishId)
+          && (uid() == resource.data.get('authorUid', '') || isAdmin(gid));
+      }
+    }
+
+    // ── salas secretas ────────────────────────────────────────────────────────
+    // Una sala por destinatario: `groups/{gid}/secretRooms/{rid}/messages/{id}`. Se coordina ahí
+    // sin que la persona agasajada lo vea, así que la lectura y la escritura excluyen a `rid`
+    // (igual que la cara privada de un regalo) y cada mensaje pertenece a su autor. El alias
+    // que se pinta sale de `members/{uid}.aliasSecreto` o del automático; el que guarda el
+    // mensaje es un snapshot por si el autor deja el grupo.
+    match /groups/{gid}/secretRooms/{rid}/messages/{messageId} {
+      allow read: if isMember(gid) && uid() != rid;
+
+      allow create: if isMember(gid)
+        && uid() != rid
+        && validRoomMessage(request.resource.data);
+
+      allow update: if isMember(gid)
+        && uid() != rid
+        && uid() == resource.data.get('authorUid', '')
+        && changedKeys().hasOnly(['text', 'editedAt', 'updatedAt'])
+        && validMessageText(request.resource.data.get('text', ''));
+
+      allow delete: if isMember(gid)
+        && uid() != rid
+        && (uid() == resource.data.get('authorUid', '') || isAdmin(gid));
     }
 
     // ── how many wishes are hidden from somebody ───────────────────────────────
@@ -1300,6 +1396,24 @@ service cloud.firestore {
           && uid() != rid
           && (uid() == get(surpriseRef(gid, rid, wishId)).data.createdByUid || isAdmin(gid));
       }
+
+      // Comentarios de coordinación de una sorpresa: la misma audiencia que la sorpresa, nunca
+      // el destinatario. Autor para editar y borrar; un admin puede borrar.
+      match /comments/{commentId} {
+        allow read: if isMember(gid) && uid() != rid && canCommentOnSurprise(gid, rid, wishId);
+        allow create: if isMember(gid)
+          && uid() != rid
+          && canCommentOnSurprise(gid, rid, wishId)
+          && validComment(request.resource.data);
+        allow update: if isMember(gid)
+          && uid() != rid
+          && uid() == resource.data.get('authorUid', '')
+          && changedKeys().hasOnly(['text', 'editedAt', 'updatedAt'])
+          && validMessageText(request.resource.data.get('text', ''));
+        allow delete: if isMember(gid)
+          && uid() != rid
+          && (uid() == resource.data.get('authorUid', '') || isAdmin(gid));
+      }
     }
 
     // Ideas: a proposal added to somebody else's list that only some members may read.
@@ -1360,6 +1474,7 @@ service cloud.firestore {
       allow delete: if isMember(gid)
         && uid() != rid
         && (uid() == resource.data.createdByUid || isAdmin(gid));
+
     }
   }
 }

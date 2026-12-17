@@ -22,6 +22,8 @@ import { ExpensesTab } from './group/ExpensesTab';
 import { AssociationsPanel } from './group/AssociationsPanel';
 import { useAssociations } from '../lib/useAssociations';
 import { MemberPage } from './group/MemberPage';
+import { SecretRoom } from './group/SecretRoom';
+import { coordinationAvailable } from '../lib/coordination';
 import { RevealOverlay } from '../components/RevealOverlay';
 import { GroupRules } from '../components/GroupRules';
 import { GroupHeader } from '../components/GroupHeader';
@@ -71,7 +73,17 @@ function RemovedNotice({ onForget }: { onForget: () => void }) {
   );
 }
 
-export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: GroupTab; memberUid?: string }) {
+export function GroupView({
+  groupId,
+  tab,
+  memberUid,
+  secretRoom = false,
+}: {
+  groupId: string;
+  tab: GroupTab;
+  memberUid?: string;
+  secretRoom?: boolean;
+}) {
   const { t } = useI18n();
   const { user } = useAuth();
   const [group, setGroup] = useState<Group | null>(null);
@@ -375,7 +387,37 @@ export function GroupView({ groupId, tab, memberUid }: { groupId: string; tab: G
    * board, with its own way back, so the browser's back button and a reload both behave.
    */
   const pageMember = memberUid ? (members.find((entry) => entry.uid === memberUid) ?? null) : null;
+  /**
+   * La sala secreta de una persona: nunca la propia (el destinatario no puede verla) y solo cuando
+   * el grupo coordina. Cualquier otro caso cae en la ficha del miembro, que es la pantalla de la
+   * que se sale.
+   */
+  const roomMember =
+    secretRoom && pageMember && pageMember.uid !== viewerUid && coordinationAvailable(group.settings)
+      ? pageMember
+      : null;
   if (memberUid) {
+    if (roomMember) {
+      return (
+        <>
+          <SecretRoom
+            groupId={groupId}
+            recipient={roomMember}
+            members={members}
+            wishes={visibleWishes}
+            settings={group.settings}
+            role={role}
+            viewerUid={viewerUid}
+            viewerName={viewerName}
+            customImages={customImages}
+            onWatchWish={watchWish}
+            onError={(message) => setToast({ message, tone: 'error' })}
+            onBack={() => navigate(`/g/${groupId}/m/${roomMember.uid}`)}
+          />
+          {toast ? <Toast message={toast.message} tone={toast.tone} /> : null}
+        </>
+      );
+    }
     return (
       <div className="space-y-5">
         {pageMember ? (

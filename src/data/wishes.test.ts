@@ -61,6 +61,8 @@ vi.mock('firebase/firestore', () => ({
     return () => harness.closed.push(ref.path);
   },
   serverTimestamp: () => 'server-timestamp',
+  // `deleteWish` reads the comment subcollection before its transaction; the harness has none.
+  getDocs: async () => ({ docs: [] }),
   // The counter of hidden wishes is written with `increment`, and the harness resolves it the way
   // Firestore does — against whatever the document already had — so a test can read the number.
   increment: (by: number) => ({ __increment: by }),

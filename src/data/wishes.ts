@@ -753,6 +753,12 @@ export async function updateWishPrice(input: {
 export async function deleteWish(groupId: string, wish: WishRef): Promise<void> {
   const firestore = requireDb();
   const hidden = wish.type === 'idea' || isSurpriseWish(wish);
+  // Los comentarios cuelgan del regalo y no se van solos con él. Un destinatario borrando su
+  // propio deseo no puede leerlos (por diseño), así que la lectura puede negarse: se borra el
+  // regalo igual y un comentario huérfano es inalcanzable.
+  const comments = await getDocs(collection(firestore, `${wishDocPath(groupId, wish)}/comments`)).catch(
+    () => null,
+  );
   // One transaction, so a failure cannot leave half a wish behind: the old code ignored a failed
   // delete of the buyer space and went on to remove the face, orphaning the former. The photo goes
   // with it — Firestore does not cascade a subcollection, so leaving it out would keep a few
@@ -768,6 +774,7 @@ export async function deleteWish(groupId: string, wish: WishRef): Promise<void> 
         tx.set(counter, hiddenDelta(-1), { merge: true });
       }
     }
+    for (const comment of comments?.docs ?? []) tx.delete(comment.ref);
     tx.delete(stateRef(firestore, groupId, wish));
     tx.delete(doc(firestore, wishImagePath(groupId, wish)));
     tx.delete(faceRef(firestore, groupId, wish));

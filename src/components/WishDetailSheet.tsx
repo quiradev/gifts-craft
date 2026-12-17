@@ -1,9 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import { Sheet, inputClass } from './Sheet';
 import { LinkPill } from './LinkPill';
 import { WishThumb } from './WishThumb';
 import { ImageLightbox } from './ImageLightbox';
+import { Icon } from './Icon';
+import { MessageThread } from './MessageThread';
+import {
+  addWishComment,
+  deleteWishComment,
+  editWishComment,
+  subscribeWishComments,
+} from '../data/rooms';
+import type { WishComment } from '../data/rooms';
+import { buyerAliasFor, coordinationAvailable } from '../lib/coordination';
 import type { Wish } from '../lib/wishes';
 import {
   canChangeSharing,
@@ -83,6 +93,11 @@ export function WishDetailSheet({
   const [confirming, setConfirming] = useState(false);
   const [realTotal, setRealTotal] = useState<string>('');
   const [busy, setBusy] = useState(false);
+  /** Dos vistas dentro del mismo modal: la ficha y la subventana de comentarios. */
+  const [view, setView] = useState<'main' | 'comments'>('main');
+  const [comments, setComments] = useState<WishComment[]>([]);
+  const [commentDraft, setCommentDraft] = useState('');
+  const [commentBusy, setCommentBusy] = useState(false);
 
   const state = wish?.state ?? null;
   const status = wish ? effectiveStatus(wish) : 'available';
@@ -99,12 +114,26 @@ export function WishDetailSheet({
    */
   const blind = wish ? isRecipientBlind(wish, viewerUid) : false;
   const canEdit = wish ? canEditWish(wish, viewerUid).ok : false;
+  /** Coordinación: comentarios disponibles en cualquier modalidad que no sea amigo invisible. */
+  const coordination = coordinationAvailable(settings) && !blind;
+  /** Identidad fija en los comentarios: `Comprador #N` por la posición en este regalo. */
+  const myBuyerAlias = buyerAliasFor(buyers, viewerUid);
+  /**
+   * Los comentarios son de y para los compradores del regalo, y solo cuando hay más de uno: un
+   * regalo que lleva una sola persona (o una idea, que no tiene compradores) no tiene nada que
+   * coordinar. Por eso ni siquiera se ofrece el botón fuera de ese caso.
+   */
+  const canComment = coordination && buyers.length >= 2 && myBuyerAlias !== null;
+  const commentsView = view === 'comments';
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setWithOthers(false);
     setConfirming(false);
+    setView('main');
+    setComments([]);
+    setCommentDraft('');
     if (price === null || !money) {
       setAmount('');
       return;
@@ -142,6 +171,27 @@ export function WishDetailSheet({
     const headcount = Math.max(buyers.length + (mine ? 0 : 1), 1);
     return splitEvenly(price, headcount);
   }, [money, price, buyers.length, mine]);
+
+  // Los comentarios solo se escuchan cuando la subventana está abierta: no hacen falta en la ficha.
+  const commentsOpen = open && view === 'comments';
+  // Por referencia: quien monta pasa un `onError` nuevo en cada render y con él en las deps la
+  // suscripción se reabría y vaciaba la lista cada vez que llegaba un snapshot del tablero.
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const tRef = useRef(t);
+  tRef.current = t;
+  useEffect(() => {
+    if (!commentsOpen || !wish) return;
+    setComments([]);
+    return subscribeWishComments(
+      groupId,
+      wish,
+      setComments,
+      () => onErrorRef.current(tRef.current('error.generic')),
+    );
+    // La ruta del regalo la fijan estos campos; el objeto `wish` cambia en cada snapshot.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [commentsOpen, groupId, wish?.id, wish?.type, wish?.recipientUid, wish?.createdByUid]);
 
   if (!open || !wish) return null;
 
@@ -244,13 +294,84 @@ export function WishDetailSheet({
     : null;
   const budgetBlocked = Boolean(projection?.exceeds && projection.strict);
 
+  const sendComment = async () => {
+    if (!wish || !myBuyerAlias || !canComment || commentBusy) return;
+    const text = commentDraft.trim();
+    if (!text) return;
+    setCommentBusy(true);
+    try {
+      await addWishComment({
+        groupId,
+        wish,
+        authorUid: viewerUid,
+        alias: myBuyerAlias,
+        text,
+      });
+      setCommentDraft('');
+    } catch {
+      onError(t('error.generic'));
+    } finally {
+      setCommentBusy(false);
+    }
+  };
+
+  const notifyBought = async () => {
+    if (!wish || !myBuyerAlias || !canComment || commentBusy) return;
+    setCommentBusy(true);
+    try {
+      await addWishComment({
+        groupId,
+        wish,
+        authorUid: viewerUid,
+        alias: myBuyerAlias,
+        text: t('comments.alreadyBoughtText'),
+      });
+    } catch {
+      onError(t('error.generic'));
+    } finally {
+      setCommentBusy(false);
+    }
+  };
+
   return (
     <Sheet
       open={open}
       title={t('wishDetail.title')}
       onClose={onClose}
       footer={
-        confirming ? (
+        commentsView ? (
+          <div className="flex w-full items-center gap-2">
+            <input
+              value={commentDraft}
+              onChange={(event) => setCommentDraft(event.target.value.slice(0, 500))}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  void sendComment();
+                }
+              }}
+              maxLength={500}
+              disabled={!canComment}
+              placeholder={
+                canComment && myBuyerAlias
+                  ? t('comments.placeholder', { alias: myBuyerAlias })
+                  : t('comments.notBuyer')
+              }
+              className="min-w-0 flex-1 rounded-full border border-border bg-neutral px-4 py-2.5 text-sm focus:border-secondary focus:outline-none disabled:opacity-60"
+            />
+            <button
+              type="button"
+              aria-label={t('comments.send')}
+              title={t('comments.send')}
+              disabled={commentBusy || !canComment || commentDraft.trim() === ''}
+              onClick={() => void sendComment()}
+              className="touch-target grid size-11 shrink-0 place-items-center rounded-full text-white disabled:opacity-40"
+              style={{ backgroundColor: '#C43D1D' }}
+            >
+              <Icon name="send" size={19} />
+            </button>
+          </div>
+        ) : confirming ? (
           <>
             <button
               type="button"
@@ -367,7 +488,7 @@ export function WishDetailSheet({
       <div className="space-y-4">
         {/* The purchase, step by step: the total first, because it is what re-spreads the rows.
             Any member may close it — the group is organising itself, not asking permission. */}
-        {confirming ? (
+        {!commentsView && confirming ? (
           <div className="space-y-2 rounded-xl border border-success/40 bg-neutral p-3">
             <p className="text-sm font-semibold">{t('reserve.boughtTitle')}</p>
             <label className="block text-sm">
@@ -402,20 +523,81 @@ export function WishDetailSheet({
             <h3 className="text-base font-semibold leading-snug">{wish.title || t('wishes.noTitle')}</h3>
             <p className="text-xs text-muted">
               {t('wishes.forName', { name: namesByUid.get(wish.recipientUid) ?? '' })}
+              {!blind
+                ? ` · ${t('wishDetail.total', {
+                    price: money && price !== null ? formatMoney(price, locale) : t('wishes.noPrice'),
+                  })}`
+                : ''}
             </p>
             {wish.category ? (
               <p className="mt-1 inline-flex rounded-full bg-neutral px-2 py-0.5 text-[11px] uppercase tracking-wide text-muted">
                 {wish.category}
               </p>
             ) : null}
-            {money && price !== null ? (
-              <p className="numeric mt-1 text-sm">
-                {t('reserve.total')}: {formatMoney(price, locale)}
-              </p>
-            ) : null}
           </div>
         </div>
 
+        {commentsView ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2 border-b border-border pb-2">
+              <button
+                type="button"
+                onClick={() => setView('main')}
+                className="touch-target -ml-1 flex items-center gap-1 rounded-lg px-1 py-1 text-sm text-muted hover:text-secondary"
+              >
+                <Icon name="arrow_back" size={18} />
+                {t('comments.back')}
+              </button>
+              {myBuyerAlias ? (
+                <span className="truncate text-xs text-muted">
+                  {t('comments.identity', { alias: myBuyerAlias })}
+                </span>
+              ) : null}
+            </div>
+
+            {!canComment ? (
+              <p className="rounded-xl bg-neutral px-3 py-2 text-xs text-muted">{t('comments.notBuyer')}</p>
+            ) : (
+              <button
+                type="button"
+                disabled={commentBusy}
+                onClick={() => void notifyBought()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-secondary hover:border-secondary disabled:opacity-50"
+              >
+                <Icon name="campaign" size={16} />
+                {t('comments.alreadyBought')}
+              </button>
+            )}
+
+            {comments.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-border bg-surface p-4 text-center text-sm text-muted">
+                {t('comments.empty')}
+              </p>
+            ) : (
+              <MessageThread
+                messages={comments}
+                viewerUid={viewerUid}
+                resolveAlias={(message) => message.alias}
+                busy={commentBusy}
+                onEdit={async (commentId, text) => {
+                  try {
+                    await editWishComment({ groupId, wish, commentId, text });
+                  } catch {
+                    onError(t('error.generic'));
+                  }
+                }}
+                onDelete={async (commentId) => {
+                  try {
+                    await deleteWishComment({ groupId, wish, commentId });
+                  } catch {
+                    onError(t('error.generic'));
+                  }
+                }}
+              />
+            )}
+          </div>
+        ) : (
+        <>
         {wish.description ? (
           <p className="whitespace-pre-line text-sm leading-relaxed">{wish.description}</p>
         ) : null}
@@ -484,10 +666,12 @@ export function WishDetailSheet({
         {/* One amount field at a time. Before the reservation (or when joining) this is the plan
             you bring; once you are in, the only editable number is your own row (`reserve.shareMine`
             below). Two boxes called "my share" was what the owner could not tell apart. */}
-        {money && !blind && (status === 'available' || !mine) ? (
+        {money && !blind && (status === 'available' || (status === 'reserved' && !mine && joinDecision?.ok)) ? (
           <div className="space-y-2 rounded-xl bg-neutral p-3">
             <label className="block text-sm font-semibold">
-              {t('reserve.amountMine')}
+              {!settings.allowCollaborations || (status === 'available' && !withOthers)
+                ? t('wishDetail.costFinally')
+                : t('reserve.amountMine')}
               <input
                 value={amount}
                 onChange={(event) => setAmount(event.target.value)}
@@ -690,6 +874,22 @@ export function WishDetailSheet({
         {settings.visibilityMode === 'hidden' && buyers.length > 0 ? (
           <p className="text-xs text-muted">{t('reserve.hiddenNotice')}</p>
         ) : null}
+
+        {/* La puerta a la subventana de comentarios, al final de la tarjeta y antes del botón
+            principal. Sin contador: `Ir a comentarios`, nunca `(3)`. */}
+        {canComment ? (
+          <button
+            type="button"
+            onClick={() => setView('comments')}
+            className="flex w-full items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2.5 text-sm font-semibold text-secondary hover:border-secondary"
+          >
+            <Icon name="chat_bubble_outline" size={19} className="text-primary" />
+            <span className="min-w-0 flex-1 truncate text-left">{t('comments.open')}</span>
+            <Icon name="chevron_right" size={18} className="text-muted" />
+          </button>
+        ) : null}
+        </>
+        )}
       </div>
 
       <ImageLightbox open={!!lightboxSrc} onClose={() => setLightboxSrc(null)} src={lightboxSrc!} alt={wish.title || ''} />
