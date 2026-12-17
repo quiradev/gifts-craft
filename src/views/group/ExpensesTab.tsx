@@ -1,8 +1,11 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { TranslationKey } from '../../i18n';
 import { useI18n } from '../../i18n';
 import type { Group, Member } from '../../data/groups';
 import type { Wish } from '../../lib/wishes';
+import { setBuyerPaid } from '../../data/wishes';
+import { debtsFromWishes, viewerDebts } from '../../lib/debts';
+import type { DebtLine } from '../../lib/debts';
 import { summarizeExpenses, summarizeMyExpenses } from '../../lib/expenses';
 import type { FinancialBalance, FinancialRelation } from '../../lib/finance';
 import { priceAudience } from '../../lib/audience';
@@ -83,6 +86,25 @@ export function ExpensesTab({
    * everybody sees everyone, which is the point of splitting it.
    */
   const personalOnly = priceAudience(group.settings) === 'giver' && !isAdmin;
+  const debts = useMemo(
+    () => viewerDebts(debtsFromWishes(wishes), viewerUid),
+    [wishes, viewerUid],
+  );
+  const [debtBusy, setDebtBusy] = useState<string | null>(null);
+  const [debtError, setDebtError] = useState<string | null>(null);
+  const settleDebt = async (line: DebtLine) => {
+    const wish = wishes.find((entry) => entry.id === line.wishId);
+    if (!wish) return;
+    setDebtBusy(line.wishId);
+    setDebtError(null);
+    try {
+      await setBuyerPaid({ groupId: group.id, wish, uid: viewerUid, paid: true });
+    } catch {
+      setDebtError(t('error.generic'));
+    } finally {
+      setDebtBusy(null);
+    }
+  };
 
   if (loading) return <p className="text-sm text-muted">{t('expenses.loading')}</p>;
   if (error) return <p role="alert" className="rounded-xl bg-primary-soft px-4 py-3 text-sm text-danger">{error}</p>;
@@ -199,6 +221,79 @@ export function ExpensesTab({
           </ul>
         </section>
       ) : null}
+
+      <section className="rounded-2xl border border-border bg-surface p-4">
+        <h3 className="text-sm font-semibold uppercase tracking-wide text-muted">{t('expenses.debts.title')}</h3>
+        <p className="mt-1 text-xs text-muted">{t('expenses.debts.hint')}</p>
+        {debtError ? (
+          <p role="alert" className="mt-2 rounded-xl bg-primary-soft px-3 py-2 text-sm text-danger">{debtError}</p>
+        ) : null}
+        {debts.owes.length + debts.owed.length === 0 ? (
+          <p className="mt-3 text-sm text-muted">{t('expenses.debts.empty')}</p>
+        ) : (
+          <div className="mt-3 space-y-4">
+            {debts.owes.length > 0 ? (
+              <ul className="divide-y divide-border rounded-xl border border-border px-3">
+                {debts.owes.map((line) => (
+                  <li key={`${line.wishId}:${line.debtorUid}`} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                    <div className="min-w-0">
+                      <p className="font-medium">
+                        {t('expenses.debts.owe', {
+                          amount: money(line.amountCents),
+                          name: membersByUid.get(line.creditorUid) ?? line.creditorUid,
+                        })}
+                      </p>
+                      <p className="truncate text-xs text-muted">
+                        {t('expenses.debts.gift', { title: line.title })}
+                      </p>
+                    </div>
+                    {line.paid ? (
+                      <span className="shrink-0 rounded-full bg-success px-2 py-0.5 text-[11px] font-semibold uppercase text-surface">
+                        {t('expenses.debts.paid')}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={debtBusy === line.wishId}
+                        onClick={() => void settleDebt(line)}
+                        className="touch-target shrink-0 rounded-xl bg-secondary px-3 text-sm font-semibold text-neutral disabled:opacity-50"
+                      >
+                        {debtBusy === line.wishId ? t('common.saving') : t('expenses.debts.resolve')}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {debts.owed.length > 0 ? (
+              <ul className="divide-y divide-border rounded-xl border border-border px-3">
+                {debts.owed.map((line) => (
+                  <li key={`${line.wishId}:${line.debtorUid}`} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                    <div className="min-w-0">
+                      <p className="font-medium">
+                        {t('expenses.debts.owed', {
+                          amount: money(line.amountCents),
+                          name: membersByUid.get(line.debtorUid) ?? line.debtorUid,
+                        })}
+                      </p>
+                      <p className="truncate text-xs text-muted">
+                        {t('expenses.debts.gift', { title: line.title })}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase ${
+                        line.paid ? 'bg-success text-surface' : 'bg-neutral text-muted'
+                      }`}
+                    >
+                      {line.paid ? t('expenses.debts.paid') : t('expenses.debts.pending')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        )}
+      </section>
 
       {scopeBalances.length + capBalances.length > 0 ? (
         <details className="rounded-2xl border border-border bg-surface p-4">

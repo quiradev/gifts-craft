@@ -141,7 +141,10 @@ export type WishPrivate = {
   /** Version of the financial state, absent on legacy documents. */
   revision?: number;
   boughtAt?: unknown;
+  /** Quién marcó el regalo como comprado. No tiene por qué ser quien lo pagó. */
   boughtByUid?: string | null;
+  /** Quién puso el dinero en la tienda: es el acreedor de las deudas del regalo. */
+  paidByUid?: string | null;
   openForMoreCollaborators: boolean;
   maxCollaborators: number | null;
 };
@@ -418,10 +421,52 @@ export function canJoin(input: {
  * Going back is the same rule (`canUndoPurchase`): undoing is a correction, and the transition is
  * written to the ledger with its actor either way.
  */
-export function canMarkBought(wish: Wish): Decision {
+export function canMarkBought(
+  wish: Wish,
+  input: { viewerUid: string; isAdmin: boolean },
+): Decision {
   const state = wish.state;
   if (!state) return deny('not_a_buyer_view');
   if (state.status !== 'reserved') return deny('not_reserved');
+  if (input.isAdmin) return ALLOW;
+  if (state.buyers.some((buyer) => buyer.uid === input.viewerUid)) return ALLOW;
+  // A legacy reservation has no uid mirror: its reserver is read from `reservedByUid`.
+  if ((state.buyerUids ?? []).length === 0 && state.reservedByUid === input.viewerUid) return ALLOW;
+  return deny('not_a_buyer');
+}
+
+/**
+ * The amount to suggest when a buyer confirms they have paid their share.
+ *
+ * The ticket is the truth, so what the other buyers already have down is subtracted and what is
+ * left is suggested to this one. With everybody on the same planned share that is the even split;
+ * after somebody puts a different amount (40 € between three, one puts 15), the others are offered
+ * the remainder instead of a share that no longer adds up.
+ */
+export function suggestedShareCents(
+  state: WishPrivate,
+  uid: string,
+): number | null {
+  const mine = state.buyers.find((buyer) => buyer.uid === uid);
+  if (!mine) return null;
+  const price = state.priceCents;
+  if (price === null || !Number.isSafeInteger(price) || price < 0) return mine.amountCents;
+  const others = state.buyers.filter((buyer) => buyer.uid !== uid);
+  const known = others.every((buyer) => buyer.amountCents !== null);
+  if (known) {
+    const rest = price - others.reduce((sum, buyer) => sum + (buyer.amountCents ?? 0), 0);
+    if (rest >= 0) return rest;
+  }
+  const split = splitEvenlyByUid(price, state.buyers.map((buyer) => buyer.uid));
+  return split[uid] ?? mine.amountCents;
+}
+
+/** Only a buyer can confirm their own payment, and only once the gift is bought. */
+export function canMarkPaid(wish: Wish, viewerUid: string): Decision {
+  const state = wish.state;
+  if (!state) return deny('not_a_buyer_view');
+  if (state.status !== 'bought') return deny('not_bought');
+  if (!state.buyers.some((buyer) => buyer.uid === viewerUid)) return deny('not_a_buyer');
   return ALLOW;
 }
 

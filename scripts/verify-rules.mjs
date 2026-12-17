@@ -1681,10 +1681,35 @@ async function main() {
     updateDoc(state3Ref, { openForMoreCollaborators: false, revision: 3, updatedAt: serverTimestamp() }),
     { allow: false });
 
-  // The purchase, by somebody who is not even in the gift, with the total on the ticket.
-  await check('any member CAN close the purchase of a gift they are not in, with the real total', () =>
+  // The purchase, now only by a buyer or an admin (owner, 2026-12-17): a plain member who is not
+  // in the gift cannot close it. The caller is `other`; `owner` is the admin and the buyer.
+  await check('a plain member CANNOT close the purchase of a gift they are not in', () =>
     updateDoc(state3Ref, {
       status: 'bought', boughtAt: serverTimestamp(), boughtByUid: other.uid,
+      paidByUid: owner.uid,
+      priceCents: 2400,
+      buyers: [{ uid: owner.uid, alias: '#1', amountCents: 2400, paid: false }],
+      buyerUids: [owner.uid], openForMoreCollaborators: false, revision: 3,
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+
+  // The payer has to be one of the buyers: marking a purchase is not paying for it, and a name
+  // outside the gift would create a debt nobody can owe.
+  await signInAs(owner);
+  await check('the buyer CANNOT close it naming a payer who is not a buyer', () =>
+    updateDoc(state3Ref, {
+      status: 'bought', boughtAt: serverTimestamp(), boughtByUid: owner.uid,
+      paidByUid: other.uid,
+      priceCents: 2400,
+      buyers: [{ uid: owner.uid, alias: '#1', amountCents: 2400, paid: false }],
+      buyerUids: [owner.uid], openForMoreCollaborators: false, revision: 3,
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+
+  await check('the buyer CAN close the purchase with the real total and who paid', () =>
+    updateDoc(state3Ref, {
+      status: 'bought', boughtAt: serverTimestamp(), boughtByUid: owner.uid,
+      paidByUid: owner.uid,
       priceCents: 2400,
       buyers: [{ uid: owner.uid, alias: '#1', amountCents: 2400, paid: false }],
       buyerUids: [owner.uid], openForMoreCollaborators: false, revision: 3,
@@ -1692,15 +1717,24 @@ async function main() {
     }), { allow: true });
 
   // Undoing it, with the ledger event the client writes and a reason nobody is obliged to give.
-  await check('and any member CAN undo it, with a note the ledger keeps', async () => {
+  // A plain member who is not in it cannot flip a bought gift back either.
+  await signInAs(other);
+  await check('a plain member CANNOT undo a purchase they are not part of', () =>
+    updateDoc(state3Ref, {
+      status: 'reserved', boughtAt: null, boughtByUid: null, paidByUid: null, revision: 4,
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+
+  await signInAs(owner);
+  await check('a buyer CAN undo it, with a note the ledger keeps', async () => {
     const batch = writeBatch(db);
     batch.update(state3Ref, {
-      status: 'reserved', boughtAt: null, boughtByUid: null, revision: 4,
+      status: 'reserved', boughtAt: null, boughtByUid: null, paidByUid: null, revision: 4,
       updatedAt: serverTimestamp(),
     });
     batch.set(doc(db, 'groups', groupRef.id, 'ledger', owner.uid, 'events', `${wish3Ref.id}_4`), {
       wishId: wish3Ref.id, recipientUid: member.uid, isSurprise: false, revision: 4,
-      buyerUid: owner.uid, actorUid: other.uid, fromStatus: 'bought', toStatus: 'reserved',
+      buyerUid: owner.uid, actorUid: owner.uid, fromStatus: 'bought', toStatus: 'reserved',
       amountCents: 2400, deltaBoughtCents: -2400, deltaReservedCents: 2400,
       reason: 'El ticket era otro', createdAt: serverTimestamp(),
     });
@@ -1889,6 +1923,7 @@ async function main() {
         status: 'bought',
         boughtAt: serverTimestamp(),
         boughtByUid: member.uid,
+        paidByUid: member.uid,
         buyerUids: [member.uid],
         updatedAt: serverTimestamp(),
       }), { allow: true });

@@ -21,9 +21,11 @@ import {
   canJoin,
   canLeaveGift,
   canMarkBought,
+  canMarkPaid,
   effectiveStatus,
   isRecipientBlind,
   projectBudget,
+  suggestedShareCents,
 } from '../lib/wishes';
 import { canUndoPurchase } from '../lib/purchaseUndo';
 import { formatMoney, splitEvenly } from '../lib/money';
@@ -92,6 +94,12 @@ export function WishDetailSheet({
    */
   const [confirming, setConfirming] = useState(false);
   const [realTotal, setRealTotal] = useState<string>('');
+  /** Quién puso el dinero: se elige entre los compradores al cerrar la compra. */
+  const [payerUid, setPayerUid] = useState<string>('');
+  /** Paso para que cada comprador confirme lo que ha puesto y que ya ha pagado. */
+  const [paying, setPaying] = useState(false);
+  const [payDraft, setPayDraft] = useState<string>('');
+  const [payBusy, setPayBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   /** Dos vistas dentro del mismo modal: la ficha y la subventana de comentarios. */
   const [view, setView] = useState<'main' | 'comments'>('main');
@@ -131,6 +139,9 @@ export function WishDetailSheet({
     if (!open) return;
     setWithOthers(false);
     setConfirming(false);
+    setPayerUid('');
+    setPaying(false);
+    setPayDraft('');
     setView('main');
     setComments([]);
     setCommentDraft('');
@@ -226,10 +237,22 @@ export function WishDetailSheet({
     ? canJoin({ settings, wish, viewerUid, wishes })
     : null;
   /** Any member may close the purchase; leaving is your own row, and only if you are in it. */
-  const markDecision = canMarkBought(wish);
+  const isAdmin = role !== 'member';
+  const markDecision = canMarkBought(wish, { viewerUid, isAdmin });
   const leaveDecision = canLeaveGift(wish, viewerUid);
   const shareDecision = canChangeSharing(wish, viewerUid);
-  const undoDecision = canUndoPurchase(wish);
+  const undoDecision = canUndoPurchase(wish, { viewerUid, isAdmin });
+  const canPay = canMarkPaid(wish, viewerUid).ok;
+  const nameFor = (uid: string, alias: string): string =>
+    uid === viewerUid
+      ? viewerName
+      : settings.visibilityMode === 'visual'
+        ? (namesByUid.get(uid) ?? alias)
+        : alias;
+  const payerValid = buyers.some((buyer) => buyer.uid === payerUid);
+  const payCents = payDraft.trim() === '' ? null : Math.round(Number(payDraft.replace(',', '.')) * 100);
+  const payValid =
+    payCents !== null && Number.isFinite(Number(payDraft.replace(',', '.'))) && payCents >= 0;
   /** The purchase step's total, in cents; empty means "not filled in yet", never zero. */
   const realTotalCents = realTotal.trim() === ''
     ? null
@@ -273,6 +296,31 @@ export function WishDetailSheet({
       onError(t('error.generic'));
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** Confirm what I put in and that I have already paid my share of a bought gift. */
+  const confirmPaid = async () => {
+    if (!payValid || payCents === null) return;
+    setPayBusy(true);
+    try {
+      await setBuyerPaid({ groupId, wish, uid: viewerUid, paid: true, amountCents: payCents });
+      setPaying(false);
+    } catch {
+      onError(t('error.generic'));
+    } finally {
+      setPayBusy(false);
+    }
+  };
+
+  const unmarkPaid = async () => {
+    setPayBusy(true);
+    try {
+      await setBuyerPaid({ groupId, wish, uid: viewerUid, paid: false });
+    } catch {
+      onError(t('error.generic'));
+    } finally {
+      setPayBusy(false);
     }
   };
 
@@ -375,10 +423,16 @@ export function WishDetailSheet({
           <>
             <button
               type="button"
-              disabled={busy || !realTotalValid}
+              disabled={busy || !realTotalValid || !payerValid}
               onClick={() =>
                 void run(() =>
-                  confirmBought({ groupId, wish, uid: viewerUid, priceCents: realTotalCents }),
+                  confirmBought({
+                    groupId,
+                    wish,
+                    uid: viewerUid,
+                    priceCents: realTotalCents,
+                    payerUid,
+                  }),
                 )
               }
               className="touch-target flex-1 rounded-xl bg-success px-4 font-semibold text-surface disabled:opacity-50"
@@ -447,6 +501,7 @@ export function WishDetailSheet({
               type="button"
               disabled={busy}
               onClick={() => {
+                setPayerUid(mine?.uid ?? buyers[0]?.uid ?? '');
                 setRealTotal(plannedTotal === null ? '' : (plannedTotal / 100).toFixed(2));
                 setConfirming(true);
               }}
@@ -507,6 +562,21 @@ export function WishDetailSheet({
             ) : !realTotalValid ? (
               <p className="text-xs text-danger">{t('reserve.amountInvalid')}</p>
             ) : null}
+            <fieldset className="space-y-1">
+              <legend className="text-sm font-semibold">{t('reserve.boughtPayer')}</legend>
+              {buyers.map((buyer) => (
+                <label key={buyer.uid} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="payer"
+                    checked={payerUid === buyer.uid}
+                    onChange={() => setPayerUid(buyer.uid)}
+                  />
+                  {nameFor(buyer.uid, buyer.alias)}
+                </label>
+              ))}
+              <p className="text-xs text-muted">{t('reserve.boughtPayerHint')}</p>
+            </fieldset>
           </div>
         ) : null}
 
@@ -825,6 +895,44 @@ export function WishDetailSheet({
           </div>
         ) : null}
 
+        {/* Confirmar el pago: solo con el regalo ya comprado y solo la propia fila. Aquí se sugiere
+            lo que queda por repartir y se puede corregir con lo que cada uno puso de verdad. */}
+        {paying && canPay && status === 'bought' ? (
+          <div className="space-y-2 rounded-xl border border-success/40 bg-neutral p-3">
+            <p className="text-sm font-semibold">{t('reserve.payTitle')}</p>
+            <label className="block text-sm">
+              {t('reserve.payAmount')}
+              <input
+                value={payDraft}
+                onChange={(event) => setPayDraft(event.target.value)}
+                inputMode="decimal"
+                autoFocus
+                className={`numeric mt-1 ${inputClass}`}
+              />
+            </label>
+            <p className="text-xs text-muted">{t('reserve.payHint')}</p>
+            {!payValid ? <p className="text-xs text-danger">{t('reserve.amountInvalid')}</p> : null}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={payBusy || !payValid}
+                onClick={() => void confirmPaid()}
+                className="touch-target flex-1 rounded-xl bg-success px-4 text-sm font-semibold text-surface disabled:opacity-50"
+              >
+                {payBusy ? t('common.saving') : t('reserve.payConfirm')}
+              </button>
+              <button
+                type="button"
+                disabled={payBusy}
+                onClick={() => setPaying(false)}
+                className="touch-target rounded-xl border border-border px-4 text-sm text-muted disabled:opacity-50"
+              >
+                {t('common.cancel')}
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         {buyers.length > 0 ? (
           <div>
             <p className="text-sm font-semibold">{t('reserve.buyersTitle')}</p>
@@ -842,28 +950,46 @@ export function WishDetailSheet({
                     {money && buyer.amountCents !== null ? (
                       <span className="numeric text-xs text-muted">{formatMoney(buyer.amountCents, locale)}</span>
                     ) : null}
-                    {buyer.uid === viewerUid || role !== 'member' ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void setBuyerPaid({
-                            groupId,
-                            wish,
-                            uid: buyer.uid,
-                            paid: !buyer.paid,
-                          })
-                        }
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase ${
-                          buyer.paid ? 'bg-success text-surface' : 'bg-neutral text-muted'
-                        }`}
-                      >
-                        {buyer.paid ? t('reserve.paid') : t('reserve.pending')}
-                      </button>
-                    ) : (
-                      <span className="text-[11px] uppercase text-muted">
-                        {buyer.paid ? t('reserve.paid') : t('reserve.pending')}
-                      </span>
-                    )}
+                    {/* `paid` solo existe con el regalo comprado. Antes de eso no se pinta nada:
+                        un «Pendiente» pulsable en una reserva parecía marcar la compra. */}
+                    {status === 'bought' ? (
+                      buyer.uid === viewerUid && canPay ? (
+                        buyer.paid ? (
+                          <button
+                            type="button"
+                            disabled={payBusy}
+                            onClick={() => void unmarkPaid()}
+                            title={t('reserve.unmarkPaid')}
+                            className="rounded-full bg-success px-2 py-0.5 text-[11px] font-semibold uppercase text-surface disabled:opacity-50"
+                          >
+                            {t('reserve.paid')}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={payBusy}
+                            onClick={() => {
+                              const suggested = state ? suggestedShareCents(state, viewerUid) : null;
+                              const base = suggested ?? mine?.amountCents ?? null;
+                              setPayDraft(base === null ? '' : (base / 100).toFixed(2));
+                              setPaying(true);
+                            }}
+                            title={t('reserve.markPaidHint')}
+                            className="rounded-full bg-neutral px-2 py-0.5 text-[11px] font-semibold uppercase text-muted disabled:opacity-50"
+                          >
+                            {t('reserve.pending')}
+                          </button>
+                        )
+                      ) : (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase ${
+                            buyer.paid ? 'bg-success text-surface' : 'bg-neutral text-muted'
+                          }`}
+                        >
+                          {buyer.paid ? t('reserve.paid') : t('reserve.pending')}
+                        </span>
+                      )
+                    ) : null}
                   </span>
                 </li>
               ))}

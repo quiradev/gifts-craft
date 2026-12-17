@@ -394,6 +394,29 @@ ajeno, lectura/escritura de la sala con el destinatario fuera, edición y borrad
 comentarios, y regalo con un solo comprador sin comentarios). Las pantallas se han mirado en Chromium a 390×844; **falta el paseo con dos cuentas
 reales** y publicar las reglas.
 
+## 15. T86 — quién marca comprado y quién ha pagado (pendiente publicar reglas)
+
+**Qué entra:** marcar comprado y deshacerlo ya no lo puede hacer cualquier miembro: solo los
+compradores del regalo o un admin. Al marcar comprado hay que decir **quién ha pagado** (`paidByUid`,
+uno de los compradores); `boughtByUid` queda como quién lo marcó y el Registro dice «marcó como
+comprado», no «compró». El «Pendiente/Pagado» de los compradores solo existe con el regalo ya
+comprado: cada comprador confirma lo que ha puesto (la app sugiere lo que queda por repartir) y
+puede desmarcarlo o corregir la cantidad cuando quiera. En **Gastos** hay una sección **Deudas**: lo
+que debes a quien pagó, con botón «Resolver», y lo que te deben.
+
+**Reglas nuevas que hay que publicar** (misma consola de §13/§14): la rama de compra exige que el
+que marca sea comprador o admin y que `paidByUid` esté en `buyerUids`; la de deshacer exige lo mismo
+y limpia `paidByUid`. Si no se publican, marcar comprado con el cliente nuevo falla en el móvil.
+
+```bash
+firebase deploy --only firestore:rules --project giftscraft-c7c9e
+# o pegar firestore.rules en la consola de Firebase → Firestore → Reglas
+```
+
+**Verificado aquí:** `tsc` limpio, **317 pruebas** (canMarkBought/canUndoPurchase reescritos, 8
+nuevas de importes sugeridos, pago propio y deudas), `build` verde y **`verify:rules` 255/255 en el
+emulador**. Falta la prueba en el móvil con dos cuentas.
+
 ## Lo que NO hay que hacer
 
 - No editar `firestore.rules` en la consola y dejarlo solo ahí: el repo es la fuente, y el job lo

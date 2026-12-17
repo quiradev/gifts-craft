@@ -142,7 +142,7 @@ describe('the derived half of the log', () => {
     const bought = entries.find((entry) => entry.type === 'wish.bought');
     expect(bought).toBeTruthy();
     expect(eventLine(bought!, t, names, (cents) => `${cents / 100} €`)).toBe(
-      'Luis compró Taza para Marta por 15 €.',
+      'Luis marcó Taza como comprado para Marta por 15 €.',
     );
   });
 });

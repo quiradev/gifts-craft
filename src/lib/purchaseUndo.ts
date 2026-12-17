@@ -17,9 +17,16 @@ import type { Decision, Wish } from './wishes';
  * admins may undo — is declared as **T85** in `docs/TASKS.md` rather than built (owner's call,
  * 2026-12-17: not now).
  */
-export function canUndoPurchase(wish: Wish): Decision {
+export function canUndoPurchase(
+  wish: Wish,
+  input: { viewerUid: string; isAdmin: boolean },
+): Decision {
   const state = wish.state;
   if (!state) return { ok: false, code: 'not_a_buyer_view' };
   if (state.status !== 'bought') return { ok: false, code: 'not_bought' };
-  return { ok: true };
+  // Same door as marking it bought: the buyers in it and the group's admins. Nobody else.
+  if (input.isAdmin) return { ok: true };
+  if (state.buyers.some((buyer) => buyer.uid === input.viewerUid)) return { ok: true };
+  if ((state.buyerUids ?? []).length === 0 && state.reservedByUid === input.viewerUid) return { ok: true };
+  return { ok: false, code: 'not_a_buyer' };
 }

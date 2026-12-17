@@ -826,39 +826,52 @@ service cloud.firestore {
           && changedKeys().hasOnly(['openForMoreCollaborators', 'updatedAt', 'revision'])
           && request.resource.data.get('revision', 0) >= resource.data.get('revision', 0);
 
-        // The purchase, with what it really cost, by **any member** (owner, 2026-12-17): closing a
-        // gift is organisational. Who is in it cannot change — same number of rows and the same uid
-        // mirror — but what each row owes may, because the ticket is the truth and the plan was a
-        // guess (`rescaleShares`). The totals are not checkable here: rules v2 cannot sum a list of
-        // maps, the same declared limit as `DATA-MODEL §5`.
+        // The purchase, with what it really cost, by a **buyer or an admin** (owner, 2026-12-17):
+        // closing a gift is organisational, but it is not the whole group's switch. The admin may
+        // mark it without being in it; whoever actually put the money down is `paidByUid`, one of
+        // the buyers, because marking a purchase is not the same as having paid for it. Who is in
+        // it cannot change — same number of rows and the same uid mirror — but what each row owes
+        // may, because the ticket is the truth and the plan was a guess (`rescaleShares`). The
+        // totals are not checkable here: rules v2 cannot sum a list of maps.
         allow update: if isMember(gid)
           && uid() != wishRecipient(gid, wishId)
           && resource.data.status == 'reserved'
           && request.resource.data.status == 'bought'
+          && (isAdmin(gid)
+              || uid() in resource.data.get('buyerUids', [])
+              || (resource.data.get('buyerUids', []).size() == 0
+                  && uid() == resource.data.get('reservedByUid', null)))
           && request.resource.data.buyers.size() == resource.data.buyers.size()
           && (request.resource.data.get('buyerUids', []) == resource.data.get('buyerUids', [])
               || (resource.data.get('buyerUids', []).size() == 0
                   && request.resource.data.buyerUids.size() == request.resource.data.buyers.size()))
+          && request.resource.data.get('paidByUid', null) in request.resource.data.buyerUids
           && request.resource.data.get('boughtByUid', null) == uid()
           && request.resource.data.get('boughtAt', null) != null
           && (request.resource.data.get('priceCents', null) == null
               || (request.resource.data.priceCents is int
                   && priceWithinCeiling(gid, request.resource.data.priceCents)))
           && changedKeys().hasOnly([
-               'status', 'buyers', 'buyerUids', 'boughtAt', 'boughtByUid', 'priceCents',
-               'openForMoreCollaborators', 'updatedAt', 'revision',
+               'status', 'buyers', 'buyerUids', 'boughtAt', 'boughtByUid', 'paidByUid',
+               'priceCents', 'openForMoreCollaborators', 'updatedAt', 'revision',
              ]);
 
-        // Undoing it, by any member too: same evening, same mistake, whoever notices it.
+        // Undoing it, by a buyer or an admin too: same evening, same mistake, whoever notices it.
         allow update: if isMember(gid)
           && uid() != wishRecipient(gid, wishId)
           && resource.data.status == 'bought'
           && request.resource.data.status == 'reserved'
+          && (isAdmin(gid)
+              || uid() in resource.data.get('buyerUids', [])
+              || (resource.data.get('buyerUids', []).size() == 0
+                  && uid() == resource.data.get('reservedByUid', null)))
           && request.resource.data.buyers == resource.data.buyers
           && request.resource.data.get('boughtAt', null) == null
           && request.resource.data.get('boughtByUid', null) == null
+          && request.resource.data.get('paidByUid', null) == null
           && changedKeys().hasOnly([
-               'status', 'boughtAt', 'boughtByUid', 'openForMoreCollaborators', 'updatedAt', 'revision',
+               'status', 'boughtAt', 'boughtByUid', 'paidByUid', 'openForMoreCollaborators',
+               'updatedAt', 'revision',
              ])
           // The revision is the client's own concurrency aid, not a security property: a hand-made
           // write that does not carry one still undoes a purchase the same way.

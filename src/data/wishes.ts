@@ -501,15 +501,27 @@ export async function setBuyerPaid(input: {
   wish: WishRef;
   uid: string;
   paid: boolean;
+  /** Lo que este comprador ha puesto de verdad; ausente deja la parte como estaba. */
+  amountCents?: number | null;
 }): Promise<void> {
+  if (input.amountCents !== undefined) requireValidCents(input.amountCents);
   const firestore = requireDb();
   const ref = stateRef(firestore, input.groupId, input.wish);
   await runTransaction(firestore, async (tx) => {
     const snapshot = await tx.get(ref);
     if (!snapshot.exists()) throw new AppError('unavailable');
     const state = snapshot.data() as WishPrivate;
+    // Paid only exists once the gift is bought: before that there is nothing to have paid.
+    if (state.status !== 'bought') throw new AppError('collision');
+    if (!state.buyers.some((buyer) => buyer.uid === input.uid)) throw new AppError('unavailable');
     const buyers = state.buyers.map((buyer) =>
-      buyer.uid === input.uid ? { ...buyer, paid: input.paid } : buyer,
+      buyer.uid === input.uid
+        ? {
+            ...buyer,
+            paid: input.paid,
+            ...(input.amountCents !== undefined ? { amountCents: input.amountCents } : {}),
+          }
+        : buyer,
     );
     const revision = nextFinancialRevision(state);
     recordFinancialTransition({
@@ -539,6 +551,8 @@ export async function confirmBought(input: {
   uid: string;
   /** The total on the ticket, or `null` to leave the price as the wish has it. */
   priceCents?: number | null;
+  /** Quién puso el dinero: un comprador del regalo. Ausente: el que marca si es comprador. */
+  payerUid?: string | null;
 }): Promise<void> {
   requireValidCents(input.priceCents ?? null);
   const firestore = requireDb();
@@ -549,13 +563,22 @@ export async function confirmBought(input: {
     const state = snapshot.data() as WishPrivate;
     if (state.status === 'bought') return;
     if (state.status !== 'reserved') throw new AppError('collision');
+    const buyerUids = state.buyers.map((buyer) => buyer.uid);
+    const fallbackPayer = buyerUids.includes(input.uid) ? input.uid : buyerUids[0] ?? null;
+    const payer = input.payerUid ?? fallbackPayer;
+    if (!payer || !buyerUids.includes(payer)) throw new AppError('collision');
     const total = input.priceCents ?? state.priceCents;
     // A purchase never invents a price: without a total the rows keep whatever plan they had.
     const known = Number.isSafeInteger(total) && (total ?? -1) >= 0;
     const shares = known ? rescaleShares(total!, state.buyers.map((buyer) => buyer.amountCents)) : [];
-    const buyers = known
-      ? state.buyers.map((buyer, index) => ({ ...buyer, amountCents: shares[index] ?? buyer.amountCents }))
-      : state.buyers;
+    // A new purchase starts from the payer already settled (the money left their pocket) and
+    // nobody else paid yet: `paid` is a confirmation after the gift is bought, and a previous
+    // attempt (undone) must not carry over.
+    const buyers = state.buyers.map((buyer, index) => ({
+      ...buyer,
+      paid: buyer.uid === payer,
+      ...(known ? { amountCents: shares[index] ?? buyer.amountCents } : {}),
+    }));
     const revision = nextFinancialRevision(state);
     recordFinancialTransition({
       tx, firestore, groupId: input.groupId, wish: input.wish, actorUid: input.uid,
@@ -568,6 +591,7 @@ export async function confirmBought(input: {
       status: 'bought',
       boughtAt: serverTimestamp(),
       boughtByUid: input.uid,
+      paidByUid: payer,
       openForMoreCollaborators: false,
       priceCents: total,
       buyers,
@@ -610,6 +634,7 @@ export async function reopenPurchase(input: {
       status: 'reserved',
       boughtAt: null,
       boughtByUid: null,
+      paidByUid: null,
       openForMoreCollaborators: false,
       revision,
       updatedAt: serverTimestamp(),

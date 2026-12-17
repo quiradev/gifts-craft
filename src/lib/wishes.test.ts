@@ -10,6 +10,7 @@ import {
   canJoin,
   canLeaveGift,
   canMarkBought,
+  canMarkPaid,
   canReserve,
   committedCentsFor,
   effectiveStatus,
@@ -17,6 +18,7 @@ import {
   normalizePriority,
   projectBudget,
   redactFor,
+  suggestedShareCents,
   visibleBuyers,
   WISH_IMAGE_REF,
   wishImageSrc,
@@ -345,12 +347,74 @@ describe('permissions', () => {
     expect(canChangeSharing(legacy, 'ana')).toEqual({ ok: true });
   });
 
-  it('lets anybody who can see the gift mark it bought, and only while it is reserved', () => {
-    expect(canMarkBought(wish({}, { status: 'reserved' }))).toEqual({ ok: true });
+  it('lets a buyer or an admin mark it bought, and only while it is reserved', () => {
+    const reserved = wish({}, {
+      status: 'reserved',
+      buyers: [
+        { uid: 'ana', alias: '#1', amountCents: 1000, paid: false },
+        { uid: 'luis', alias: '#2', amountCents: 1000, paid: false },
+      ],
+      buyerUids: ['ana', 'luis'],
+    });
+    expect(canMarkBought(reserved, { viewerUid: 'ana', isAdmin: false })).toEqual({ ok: true });
+    expect(canMarkBought(reserved, { viewerUid: 'luis', isAdmin: false })).toEqual({ ok: true });
+    // A member who is not in the gift and is not an admin gets nothing.
+    expect(canMarkBought(reserved, { viewerUid: 'eva', isAdmin: false }))
+      .toEqual({ ok: false, code: 'not_a_buyer' });
+    expect(canMarkBought(reserved, { viewerUid: 'eva', isAdmin: true })).toEqual({ ok: true });
     // The recipient never receives the buyer space: `state` is null for them.
-    expect(canMarkBought({ ...wish({}, { status: 'reserved' }), state: null }))
+    expect(canMarkBought({ ...reserved, state: null }, { viewerUid: 'ana', isAdmin: true }))
       .toEqual({ ok: false, code: 'not_a_buyer_view' });
-    expect(canMarkBought(wish({}, { status: 'bought' }))).toEqual({ ok: false, code: 'not_reserved' });
+    expect(canMarkBought(wish({}, { status: 'bought' }), { viewerUid: 'ana', isAdmin: true }))
+      .toEqual({ ok: false, code: 'not_reserved' });
+    // A legacy reservation has no uid mirror: its reserver is read from reservedByUid.
+    const legacy = wish({}, {
+      status: 'reserved',
+      reservedByUid: 'ana',
+      buyerUids: [],
+      buyers: [{ uid: 'ana', alias: '#1', amountCents: null, paid: false }],
+    });
+    expect(canMarkBought(legacy, { viewerUid: 'ana', isAdmin: false })).toEqual({ ok: true });
+  });
+
+  it('suggests the remaining amount when a buyer confirms what they paid', () => {
+    const bought = wish({}, {
+      status: 'bought',
+      priceCents: 4000,
+      buyers: [
+        { uid: 'ana', alias: '#1', amountCents: 1500, paid: true },
+        { uid: 'luis', alias: '#2', amountCents: 1250, paid: false },
+        { uid: 'eva', alias: '#3', amountCents: 1250, paid: false },
+      ],
+      buyerUids: ['ana', 'luis', 'eva'],
+    });
+    // Ana already put 15 and Eva 12,50: what is left for Luis is the other 12,50.
+    expect(suggestedShareCents(bought.state!, 'luis')).toBe(1250);
+    // With everybody on an equal plan, it is the even split.
+    const even = wish({}, {
+      status: 'bought',
+      priceCents: 4000,
+      buyers: [
+        { uid: 'ana', alias: '#1', amountCents: 2000, paid: false },
+        { uid: 'luis', alias: '#2', amountCents: 2000, paid: false },
+      ],
+      buyerUids: ['ana', 'luis'],
+    });
+    expect(suggestedShareCents(even.state!, 'luis')).toBe(2000);
+  });
+
+  it('lets only a buyer confirm their own payment, and only once bought', () => {
+    const bought = wish({}, {
+      status: 'bought',
+      buyers: [{ uid: 'ana', alias: '#1', amountCents: 1000, paid: false }],
+      buyerUids: ['ana'],
+    });
+    expect(canMarkPaid(bought, 'ana')).toEqual({ ok: true });
+    expect(canMarkPaid(bought, 'luis')).toEqual({ ok: false, code: 'not_a_buyer' });
+    expect(canMarkPaid(wish({}, { status: 'reserved' }), 'ana'))
+      .toEqual({ ok: false, code: 'not_bought' });
+    expect(canMarkPaid({ ...bought, state: null }, 'ana'))
+      .toEqual({ ok: false, code: 'not_a_buyer_view' });
   });
 
   it('counts only gifts that are actually taken', () => {
