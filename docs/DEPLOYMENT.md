@@ -22,7 +22,7 @@ removing it from `HEAD` is not enough.
 | GitHub Pages site | <https://quiradev.github.io/gifts-craft/> (project subpath) |
 | Web app id | `1:1032536101047:web:61f39af127d6f479e3fd32` |
 | CI service account | `github-hosting-deploy@giftscraft-c7c9e.iam.gserviceaccount.com` |
-| Roles on that account | `roles/firebasehosting.admin`, `roles/serviceusage.apiKeysViewer` |
+| Roles on that account | `roles/firebasehosting.admin`, `roles/serviceusage.apiKeysViewer`, `roles/firebaserules.admin`, `roles/serviceusage.serviceUsageConsumer` |
 | Deploy workflow | [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) — runs on tags `v*`; jobs `verify`, `pages`, `hosting`, `firestore` |
 | CI workflow | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) — tests + type check on `main`/PR, no publishing |
 

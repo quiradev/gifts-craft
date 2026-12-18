@@ -330,9 +330,12 @@ de avisar.
 
 **Publicado a mano por el dueño en la consola** el 2026-12-17 por la noche (el `select-all` + pegar
 en el móvil se le cortó una vez y la consola lo rechazó —valida antes de publicar, que es justo lo
-que debe hacer—; a la segunda, fichero entero y publicación correcta). El CI sigue sin poder
-publicarlo hasta que se conceda el rol de Service Usage, así que **hasta entonces la consola es la
-fuente**: si se toca `firestore.rules`, hay que volver a pegarlo.
+que debe hacer—; a la segunda, fichero entero y publicación correcta).
+
+**Actualización:** el dueño ya concedió los roles al service account (incluido
+`roles/serviceusage.serviceUsageConsumer`), así que el job `firestore` del deploy ya puede publicar
+el ruleset; queda confirmarlo con un tag de release. Mientras no se cree el tag, la consola sigue
+siendo la última fuente publicada.
 
 **El error de verdad (2026-12-17, 22:26 UTC, run del commit `18746bb`):** el mensaje que el workflow
 daba —«needs `roles/firebaserules.admin`»— era una suposición suya, y era **falsa**. El error real,
