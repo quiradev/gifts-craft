@@ -130,6 +130,14 @@ Hosting any more. The legacy `deploy:hosting` remains for emergencies. A release
 dirty tree, a branch other than `main`, a `main` behind/diverged from `origin/main`, or a tag that
 already exists locally or remotely.
 
+**GitHub Pages environment:** releasing from a tag also requires the `github-pages` environment to
+allow tags `v*`. In GitHub: *Settings → Environments → github-pages → Deployment branches and tags →
+add tag pattern `v*`* (one-time). Without it the `pages` job fails with
+`Tag "v..." is not allowed to deploy to github-pages due to environment protection rules` even
+though Hosting and the ruleset publish correctly. The tag release `v2026.12.18` hit exactly this:
+`verify`, `hosting` and `firestore` were green; `pages` was rejected until the environment allows
+the tag.
+
 **Rollback:** deploy an older tag by running the workflow on it
 (`gh workflow run deploy.yml --ref v2026.12.17`). Tags are immutable; do not move one. A new tag on
 an older commit is also valid, but the rerun-from-tag is simpler and keeps the release record.

@@ -96,4 +96,10 @@ Lectura orientativa: 5.900 lecturas/día son ~11,8 % de las 50.000 lecturas grat
 
 Pendiente para cerrar la base: repetir el corte al menos 2–3 días más (ideal 7), conseguir el desglose horario si la consola lo permite y confirmar que en la ventana no hubo deploy, pruebas, login de cuentas `@example.com` ni operaciones masivas. Si T87 se desplegó dentro de la ventana, anotar la hora: sus agregaciones no cuentan en esta consola, pero el cambio de build sí parte la ventana.
 
+**Corte del primer tag `v2026.12.18` (18 dic, ~13:33 UTC):** `verify` verde, `hosting` verde,
+`firestore` verde (reglas publicadas por el CI), `pages` rechazado por la protección del entorno
+`github-pages` (no permite tags `v*` todavía). Hosting y reglas ya cambiaron: si se corrige la
+protección y se relanza el tag, la ventana base empieza después de ese relanzamiento. No crear
+tags nuevos durante la ventana.
+
 **Este primer corte no vale como base:** se confirmó un despliegue menor de bugs dentro de la ventana, además de los commits de app (`f1d9d40`, `89e937a`, `993bfce` el 17 dic y `607f0ce` T90 el 18 dic a las 11:37 UTC). Además, con el modelo anterior los propios commits de documentación de este plan disparaban `deploy.yml` (cada push a `main` desplegaba). La ventana mezcla builds. Con el modelo nuevo (deploy por tag `v*`) la base definitiva se toma **entre dos releases**: los pushes a `main`/ramas no publican; solo un tag invalida o parte la ventana. Contar 24–48 h, idealmente 72 h, sin crear ningún tag, sin cambios de reglas ni pruebas.
