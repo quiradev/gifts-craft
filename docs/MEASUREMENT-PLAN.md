@@ -87,7 +87,7 @@ Estado: plan preparado; no hay cambios de código ni de reglas. T88 pasa a “me
 | Ventana | Lecturas | Escrituras | Borrados | Notas |
 |---|---:|---:|---:|---|
 | 16–17 dic (con pasadas de prueba) | 9.400 | 2.500 | 415 | No es base limpia; los picos de 18:00 y 10:00 incluyen las pruebas/limpieza |
-| 17–18 dic (primer corte, preliminar) | 5.900 | 110 | 0 | Ver nota: en la ventana entraron commits de app; confirmar si hubo deploy |
+| 17–18 dic (primer corte, no válido como base) | 5.900 | 110 | 0 | Se confirmó un despliegue menor de bugs dentro de la ventana, además de commits de app: no es un build único. Sirve como orientación, no como base |
 
 Cambios frente al día anterior: lecturas −37,2 %, escrituras −95,6 %, borrados −100 %. La relación escrituras/lecturas pasa de 26,6 % a 1,9 %: desaparecen las escrituras y los borrados masivos y queda un tráfico de lectura con acciones aisladas.
 
@@ -95,4 +95,4 @@ Lectura orientativa: 5.900 lecturas/día son ~11,8 % de las 50.000 lecturas grat
 
 Pendiente para cerrar la base: repetir el corte al menos 2–3 días más (ideal 7), conseguir el desglose horario si la consola lo permite y confirmar que en la ventana no hubo deploy, pruebas, login de cuentas `@example.com` ni operaciones masivas. Si T87 se desplegó dentro de la ventana, anotar la hora: sus agregaciones no cuentan en esta consola, pero el cambio de build sí parte la ventana.
 
-**Este primer corte es preliminar:** en esas 24 h entraron commits de app (`f1d9d40`, `89e937a`, `993bfce` el 17 dic y `607f0ce` T90 el 18 dic a las 11:37 UTC). Si se desplegaron, la ventana mezcla varios builds (T90 solo en las últimas horas). Para la base definitiva hay que anotar la hora del último deploy y tomar 24–48 h posteriores sin cambios.
+**Este primer corte no vale como base:** se confirmó un despliegue menor de bugs dentro de la ventana, además de los commits de app (`f1d9d40`, `89e937a`, `993bfce` el 17 dic y `607f0ce` T90 el 18 dic a las 11:37 UTC). La ventana mezcla builds. Para la base definitiva hay que anotar la hora del **último** despliegue (aunque sea menor) y tomar 24–48 h posteriores sin ningún deploy ni cambio de reglas; si el deploy fue temprano, se puede empezar a contar desde ese momento y descartar solo las horas anteriores.
