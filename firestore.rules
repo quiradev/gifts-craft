@@ -237,20 +237,19 @@ service cloud.firestore {
         && validMessageText(data.get('text', ''));
     }
 
-    // Los comentarios de un regalo son de y para quienes se apuntaron a él, y solo existen cuando
-    // hay más de un comprador: un regalo que lleva una sola persona no tiene nada que coordinar.
+    // Los comentarios de un regalo los lee y escribe cualquier miembro que no sea el destinatario
+    // en cuanto existe una reserva, aunque sea de una sola persona: así alguien que quiere
+    // participar puede pedirlo ahí y quien reservó contestarle (decisión del dueño, 2026-12-18).
     function canCommentOnWish(gid, wishId) {
       let state = get(/databases/$(database)/documents/groups/$(gid)/wishes/$(wishId)/private/state).data;
       return state != null
-        && state.get('buyers', []).size() >= 2
-        && uid() in state.get('buyerUids', []);
+        && state.get('buyers', []).size() >= 1;
     }
 
     function canCommentOnSurprise(gid, rid, wishId) {
       let state = get(/databases/$(database)/documents/groups/$(gid)/recipientWishes/$(rid)/surprises/$(wishId)/private/state).data;
       return state != null
-        && state.get('buyers', []).size() >= 2
-        && uid() in state.get('buyerUids', []);
+        && state.get('buyers', []).size() >= 1;
     }
 
     function validRoomMessage(data) {
@@ -305,6 +304,11 @@ service cloud.firestore {
         || (s.get('budgetScope', 'gift') in ['gift', 'recipient']) == false
         || priceCents == null
         || priceCents <= ceiling;
+    }
+
+    // Money tracking (and the debt board) is on: a purchase is a number, not an intention.
+    function moneyTracking(gid) {
+      return groupData(gid).get('settings', {}).get('enableMoneyTracking', false) == true;
     }
 
     function isOwner(gid) {
@@ -850,13 +854,18 @@ service cloud.firestore {
           && request.resource.data.get('boughtByUid', null)
             == request.resource.data.get('paidByUid', null)
           && request.resource.data.get('boughtAt', null) != null
-          && (request.resource.data.get('priceCents', null) == null
-              || (request.resource.data.priceCents is int
-                  && priceWithinCeiling(gid, request.resource.data.priceCents)))
+          && (moneyTracking(gid)
+            ? (request.resource.data.priceCents is int
+                && request.resource.data.priceCents >= 0
+                && priceWithinCeiling(gid, request.resource.data.priceCents)
+                && request.resource.data.get('priceConfirmedByUid', null) == uid())
+            : (request.resource.data.get('priceCents', null) == null
+                || (request.resource.data.priceCents is int
+                    && priceWithinCeiling(gid, request.resource.data.priceCents))))
           && changedKeys().hasOnly([
                'status', 'buyers', 'buyerUids', 'boughtAt', 'boughtByUid', 'paidByUid',
-               'priceCents', 'openForMoreCollaborators', 'updatedAt', 'revision',
-             ]);
+               'priceCents', 'priceConfirmedByUid', 'openForMoreCollaborators', 'updatedAt', 'revision',
+            ]);
 
         // Undoing it, by a buyer or an admin too: same evening, same mistake, whoever notices it.
         allow update: if isMember(gid)
@@ -872,9 +881,9 @@ service cloud.firestore {
           && request.resource.data.get('boughtByUid', null) == null
           && request.resource.data.get('paidByUid', null) == null
           && changedKeys().hasOnly([
-               'status', 'boughtAt', 'boughtByUid', 'paidByUid', 'openForMoreCollaborators',
-               'updatedAt', 'revision',
-             ])
+               'status', 'boughtAt', 'boughtByUid', 'paidByUid', 'priceConfirmedByUid',
+               'openForMoreCollaborators', 'updatedAt', 'revision',
+            ])
           // The revision is the client's own concurrency aid, not a security property: a hand-made
           // write that does not carry one still undoes a purchase the same way.
           && (!('revision' in changedKeys())
@@ -927,9 +936,13 @@ service cloud.firestore {
                      && request.resource.data.buyerUids.size()
                         == request.resource.data.buyers.size()))
                  && request.resource.data.get('paidByUid', null) in request.resource.data.buyerUids
-                 && request.resource.data.get('boughtByUid', null) == uid()
-                 && request.resource.data.get('boughtByUid', null)
-                   == request.resource.data.get('paidByUid', null))
+                                 && request.resource.data.get('boughtByUid', null) == uid()
+                                 && request.resource.data.get('boughtByUid', null)
+                                   == request.resource.data.get('paidByUid', null)
+                                 && (moneyTracking(gid)
+                                     ? (request.resource.data.priceCents is int
+                                         && request.resource.data.priceCents >= 0)
+                                     : true))
             || (resource.data.status == 'reserved'
                  && request.resource.data.status == 'available'
                  && (uid() == resource.data.get('reservedByUid', null) || isAdmin(gid))
@@ -1230,18 +1243,29 @@ service cloud.firestore {
           && uid() != rid
           && resource.data.status == 'reserved'
           && request.resource.data.status == 'bought'
+          && (uid() in resource.data.get('buyerUids', [])
+              || (resource.data.get('buyerUids', []).size() == 0
+                  && uid() == resource.data.get('reservedByUid', null)))
           && request.resource.data.buyers.size() == resource.data.buyers.size()
           && (request.resource.data.get('buyerUids', []) == resource.data.get('buyerUids', [])
               || (resource.data.get('buyerUids', []).size() == 0
                   && request.resource.data.buyerUids.size() == request.resource.data.buyers.size()))
+          && request.resource.data.get('paidByUid', null) in request.resource.data.buyerUids
           && request.resource.data.get('boughtByUid', null) == uid()
+          && request.resource.data.get('boughtByUid', null)
+            == request.resource.data.get('paidByUid', null)
           && request.resource.data.get('boughtAt', null) != null
-          && (request.resource.data.get('priceCents', null) == null
-              || (request.resource.data.priceCents is int
-                  && priceWithinCeiling(gid, request.resource.data.priceCents)))
+          && (moneyTracking(gid)
+            ? (request.resource.data.priceCents is int
+                && request.resource.data.priceCents >= 0
+                && priceWithinCeiling(gid, request.resource.data.priceCents)
+                && request.resource.data.get('priceConfirmedByUid', null) == uid())
+            : (request.resource.data.get('priceCents', null) == null
+                || (request.resource.data.priceCents is int
+                    && priceWithinCeiling(gid, request.resource.data.priceCents))))
           && changedKeys().hasOnly([
-               'status', 'buyers', 'buyerUids', 'boughtAt', 'boughtByUid', 'priceCents',
-               'openForMoreCollaborators', 'updatedAt', 'revision',
+               'status', 'buyers', 'buyerUids', 'boughtAt', 'boughtByUid', 'paidByUid',
+               'priceCents', 'priceConfirmedByUid', 'openForMoreCollaborators', 'updatedAt', 'revision',
              ]);
 
         allow update: if isMember(gid)
@@ -1251,8 +1275,10 @@ service cloud.firestore {
           && request.resource.data.buyers == resource.data.buyers
           && request.resource.data.get('boughtAt', null) == null
           && request.resource.data.get('boughtByUid', null) == null
+          && request.resource.data.get('paidByUid', null) == null
           && changedKeys().hasOnly([
-               'status', 'boughtAt', 'boughtByUid', 'openForMoreCollaborators', 'updatedAt', 'revision',
+               'status', 'boughtAt', 'boughtByUid', 'paidByUid', 'priceConfirmedByUid',
+               'openForMoreCollaborators', 'updatedAt', 'revision',
              ])
           // The revision is the client's own concurrency aid, not a security property: a hand-made
           // write that does not carry one still undoes a purchase the same way.
@@ -1306,9 +1332,13 @@ service cloud.firestore {
                      && request.resource.data.buyerUids.size()
                         == request.resource.data.buyers.size()))
                  && request.resource.data.get('paidByUid', null) in request.resource.data.buyerUids
-                 && request.resource.data.get('boughtByUid', null) == uid()
-                 && request.resource.data.get('boughtByUid', null)
-                   == request.resource.data.get('paidByUid', null))
+                                 && request.resource.data.get('boughtByUid', null) == uid()
+                                 && request.resource.data.get('boughtByUid', null)
+                                   == request.resource.data.get('paidByUid', null)
+                                 && (moneyTracking(gid)
+                                     ? (request.resource.data.priceCents is int
+                                         && request.resource.data.priceCents >= 0)
+                                     : true))
             || (resource.data.status == 'reserved'
                  && request.resource.data.status == 'available'
                  && (uid() == resource.data.get('reservedByUid', null) || isAdmin(gid))

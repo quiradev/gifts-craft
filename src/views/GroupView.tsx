@@ -29,6 +29,7 @@ import { GroupRules } from '../components/GroupRules';
 import { GroupHeader } from '../components/GroupHeader';
 import { GroupTabs } from '../components/GroupTabs';
 import { rulesSignature } from '../lib/rulesSummary';
+import { Icon } from '../components/Icon';
 
 /** `group-enter-*` runs for 220 ms (`src/styles/app.css`); the class is dropped just after. */
 const MOTION_MS = 280;
@@ -43,16 +44,40 @@ function rulesStorageKey(groupId: string, signature: string): string {
 }
 
 
-function Toast({ message, tone }: { message: string; tone: 'error' | 'info' }) {
+function Toast({
+  message,
+  tone,
+  onDismiss,
+}: {
+  message: string;
+  tone: 'error' | 'info';
+  onDismiss?: () => void;
+}) {
+  const { t } = useI18n();
   return (
-    <p
-      role="status"
-      className={`rounded-xl px-4 py-3 text-sm ${
-        tone === 'error' ? 'bg-primary-soft text-danger' : 'bg-neutral text-secondary'
-      }`}
-    >
-      {message}
-    </p>
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-[70] flex justify-center px-4">
+      <div
+        role={tone === 'error' ? 'alert' : 'status'}
+        aria-live={tone === 'error' ? 'assertive' : 'polite'}
+        className={`pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-2xl border px-4 py-3 text-sm shadow-lg ${
+          tone === 'error'
+            ? 'border-danger/40 bg-surface text-danger'
+            : 'border-border bg-surface text-secondary'
+        }`}
+      >
+        <span className="min-w-0 flex-1 break-words">{message}</span>
+        {onDismiss ? (
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label={t('common.close')}
+            className="grid size-7 shrink-0 place-items-center rounded-full text-muted hover:text-secondary"
+          >
+            <Icon name="close" size={16} />
+          </button>
+        ) : null}
+      </div>
+    </div>
   );
 }
 
@@ -414,7 +439,9 @@ export function GroupView({
             onError={(message) => setToast({ message, tone: 'error' })}
             onBack={() => navigate(`/g/${groupId}/m/${roomMember.uid}`)}
           />
-          {toast ? <Toast message={toast.message} tone={toast.tone} /> : null}
+          {toast ? (
+            <Toast message={toast.message} tone={toast.tone} onDismiss={() => setToast(null)} />
+          ) : null}
         </>
       );
     }
@@ -441,7 +468,9 @@ export function GroupView({
         ) : (
           <p className="text-muted">{t('error.generic')}</p>
         )}
-        {toast ? <Toast message={toast.message} tone={toast.tone} /> : null}
+        {toast ? (
+          <Toast message={toast.message} tone={toast.tone} onDismiss={() => setToast(null)} />
+        ) : null}
       </div>
     );
   }
@@ -481,8 +510,6 @@ export function GroupView({
             {loadError}
           </p>
         ) : null}
-
-        {toast ? <Toast message={toast.message} tone={toast.tone} /> : null}
 
         {activeTab === 'wishes' ? (
           <WishesTab
@@ -626,6 +653,10 @@ export function GroupView({
           />
         ) : null}
       </div>
+
+      {toast ? (
+        <Toast message={toast.message} tone={toast.tone} onDismiss={() => setToast(null)} />
+      ) : null}
 
       <GroupRules
         open={rulesOpen}

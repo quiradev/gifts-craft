@@ -90,8 +90,13 @@ export function SecretRoom({
     () => new Map(members.map((member) => [member.uid, member.displayName])),
     [members],
   );
-  const recipientWishes = useMemo(
-    () => wishes.filter((wish) => wish.recipientUid === recipient.uid),
+  const mentionableWishes = useMemo(
+    () =>
+      [...wishes].sort((a, b) => {
+        const aMine = a.recipientUid === recipient.uid ? 0 : 1;
+        const bMine = b.recipientUid === recipient.uid ? 0 : 1;
+        return aMine - bMine || (a.title || '').localeCompare(b.title || '');
+      }),
     [wishes, recipient.uid],
   );
 
@@ -311,10 +316,10 @@ export function SecretRoom({
           {wishPicker ? (
             <div className="max-h-56 space-y-1 overflow-y-auto rounded-2xl border border-border bg-neutral p-2">
               <p className="px-1 text-xs font-semibold text-muted">{t('room.pickWish')}</p>
-              {recipientWishes.length === 0 ? (
+              {mentionableWishes.length === 0 ? (
                 <p className="px-1 py-2 text-xs text-muted">{t('room.noWishes')}</p>
               ) : (
-                recipientWishes.map((wish) => (
+                mentionableWishes.map((wish) => (
                   <button
                     key={wish.id}
                     type="button"
@@ -326,7 +331,14 @@ export function SecretRoom({
                     className="flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-sm hover:bg-surface"
                   >
                     <Icon name="card_giftcard" size={17} className="shrink-0 text-primary" />
-                    <span className="min-w-0 flex-1 truncate">{wish.title || t('wishes.noTitle')}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{wish.title || t('wishes.noTitle')}</span>
+                      {wish.recipientUid !== recipient.uid ? (
+                        <span className="block truncate text-[11px] text-muted">
+                          {t('wishes.forName', { name: namesByUid.get(wish.recipientUid) ?? '' })}
+                        </span>
+                      ) : null}
+                    </span>
                     <span className="numeric shrink-0 text-xs text-muted">
                       {wish.state?.priceCents != null
                         ? formatMoney(wish.state.priceCents, locale)

@@ -120,6 +120,12 @@ describe('reservation badge', () => {
       .toBe('wishes.shared');
   });
 
+  it('marks a reservation opened to more people as Compartido even with a single buyer', () => {
+    expect(reservationBadgeKey('reserved', [{ isMe: false }], true)).toBe('wishes.shared');
+    expect(reservationBadgeKey('reserved', [{ isMe: true }], true)).toBe('wishes.shared');
+    expect(isForeignReservation('reserved', [{ isMe: false }])).toBe(true);
+  });
+
   it('marks a reservation only others made as Compartido and foreign', () => {
     expect(isForeignReservation('reserved', [{ isMe: false }, { isMe: false }])).toBe(true);
     expect(reservationBadgeKey('reserved', [{ isMe: false }, { isMe: false }]))

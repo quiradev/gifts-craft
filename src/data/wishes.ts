@@ -544,8 +544,9 @@ export async function setBuyerPaid(input: {
  * Who may do it: **the payer, who must be one of the buyers** (owner, 2026-12-18). The person
  * who writes the real total is the person who put the money down, so they are the only one who
  * can declare it; an admin can undo a purchase afterwards but cannot close one they are not a
- * buyer of, because that would force them to type a price they are not allowed to see. The rows
- * stay the same people: a purchase never adds or removes a buyer.
+ * buyer of, because that would force them to type a price they are not allowed to see. With money
+ * tracking on, a price is mandatory for everybody, including an admin: there is no "bought without
+ * an amount" path. The rows stay the same people: a purchase never adds or removes a buyer.
  */
 export async function confirmBought(input: {
   groupId: string;
@@ -571,7 +572,18 @@ export async function confirmBought(input: {
     if (!buyerUids.includes(input.uid)) throw new AppError('collision');
     const payer = input.payerUid ?? input.uid;
     if (payer !== input.uid || !buyerUids.includes(payer)) throw new AppError('collision');
-    const total = input.priceCents ?? state.priceCents;
+
+    // Money tracking (and therefore the debt board) is on: a purchase is a number, not an
+    // intention. With it off, the planned price can stand and nobody is inventing a total.
+    const groupSnapshot = await tx.get(doc(firestore, 'groups', input.groupId));
+    const moneyTracking = groupSnapshot.exists()
+      && groupSnapshot.data().settings?.enableMoneyTracking === true;
+    const hasPrice = input.priceCents !== undefined && input.priceCents !== null;
+    const total = hasPrice ? input.priceCents : state.priceCents;
+    if (moneyTracking && !hasPrice) throw new AppError('collision');
+    if (moneyTracking && (!Number.isSafeInteger(total) || (total as number) < 0)) {
+      throw new AppError('collision');
+    }
     // A purchase never invents a price: without a total the rows keep whatever plan they had.
     const known = Number.isSafeInteger(total) && (total ?? -1) >= 0;
     const shares = known ? rescaleShares(total!, state.buyers.map((buyer) => buyer.amountCents)) : [];
@@ -600,6 +612,7 @@ export async function confirmBought(input: {
       priceCents: total,
       buyers,
       buyerUids: buyers.map((buyer) => buyer.uid),
+      priceConfirmedByUid: hasPrice ? payer : null,
       revision,
       updatedAt: serverTimestamp(),
     });
@@ -639,6 +652,7 @@ export async function reopenPurchase(input: {
       boughtAt: null,
       boughtByUid: null,
       paidByUid: null,
+      priceConfirmedByUid: null,
       openForMoreCollaborators: false,
       revision,
       updatedAt: serverTimestamp(),

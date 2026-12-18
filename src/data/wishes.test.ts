@@ -298,6 +298,22 @@ describe('financial state transitions', () => {
     });
   });
 
+  it('requires a real price when money tracking is on, and records who confirmed it', async () => {
+    harness.documents.set('groups/g1', { settings: { enableMoneyTracking: true } });
+    harness.documents.set(FIRST, reservedState());
+
+    await expect(confirmBought({ groupId: 'g1', wish, uid: 'ana' }))
+      .rejects.toThrow('collision');
+    expect(harness.documents.get(FIRST)).toMatchObject({ status: 'reserved', revision: 1 });
+
+    await confirmBought({ groupId: 'g1', wish, uid: 'ana', priceCents: 1200 });
+    expect(harness.documents.get(FIRST)).toMatchObject({
+      status: 'bought',
+      priceCents: 1200,
+      priceConfirmedByUid: 'ana',
+    });
+  });
+
   it('does not partially write a state transition when its ledger event cannot be created', async () => {
     const original = reservedState();
     harness.documents.set(FIRST, original);

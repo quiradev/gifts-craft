@@ -444,6 +444,32 @@ se está viendo; se corrige al volver a la tabla. La sala en uso sí refleja men
 **Verificado aquí:** `tsc` limpio, `build` verde, 317 pruebas. Falta una captura de las dos
 pantallas con una sala con mensajes.
 
+## 17. T90 — badge Compartido/Shared, compra en sorpresas, toast de errores y comentarios para pedir entrar (publicar reglas)
+
+**Qué entra:** una reserva abierta a más gente muestra **«Compartido»/«Shared»** aunque solo la
+tenga una persona; marcar comprado funciona en la ruta de **sorpresas** con las mismas reglas que en la lista
+normal (solo el comprador/pagador, con `paidByUid` e importe real si hay dinero activado) y se puede
+deshacer; los errores salen en un **toast fijo abajo** (visible aunque estés al final de la pantalla
+o con una hoja abierta); los **comentarios** de un regalo reservado en solitario se abren para que
+cualquiera del grupo pida participar y quien reservó le conteste; y la **sala secreta** deja
+mencionar cualquier regalo visible del grupo, con mini tarjeta clicable que abre el detalle.
+
+**Reglas nuevas que hay que publicar** (misma consola de §13): `canCommentOnWish` y
+`canCommentOnSurprise` bajan el mínimo de compradores de 2 a 1 y dejan escribir a cualquier miembro
+que no sea el destinatario; la rama de compra de `recipientWishes/.../surprises` iguala a la de
+`wishes` (incluye `paidByUid`, `priceConfirmedByUid` y exige que el que marca sea comprador), y su
+rama de deshacer admite y limpia `paidByUid`/`priceConfirmedByUid`.
+
+```bash
+firebase deploy --only firestore:rules --project giftscraft-c7c9e
+# o pegar firestore.rules en la consola de Firebase → Firestore → Reglas
+```
+
+**Verificado aquí:** `tsc` limpio, **329 pruebas**, `build` verde y **`verify:rules` 265/265 en el
+emulador** (casos nuevos de comentarios con un solo comprador, pedir entrar, compra/deshacer de una
+sorpresa y compra con dinero activado en la ruta de sorpresas). Falta el paseo en el móvil con dos
+cuentas y publicar las reglas.
+
 ## Lo que NO hay que hacer
 
 - No editar `firestore.rules` en la consola y dejarlo solo ahí: el repo es la fuente, y el job lo

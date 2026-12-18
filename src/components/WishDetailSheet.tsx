@@ -13,7 +13,7 @@ import {
   subscribeWishComments,
 } from '../data/rooms';
 import type { WishComment } from '../data/rooms';
-import { buyerAliasFor, coordinationAvailable } from '../lib/coordination';
+import { buyerAliasFor, commentAliasFor, coordinationAvailable } from '../lib/coordination';
 import type { Wish } from '../lib/wishes';
 import {
   canChangeSharing,
@@ -124,14 +124,16 @@ export function WishDetailSheet({
   const canEdit = wish ? canEditWish(wish, viewerUid).ok : false;
   /** Coordinación: comentarios disponibles en cualquier modalidad que no sea amigo invisible. */
   const coordination = coordinationAvailable(settings) && !blind;
-  /** Identidad fija en los comentarios: `Comprador #N` por la posición en este regalo. */
+  /** Identidad fija en los comentarios: `Comprador #N` si está apuntado; su nombre si solo quiere entrar. */
   const myBuyerAlias = buyerAliasFor(buyers, viewerUid);
+  const myCommentAlias = commentAliasFor({ buyers, uid: viewerUid, fallbackName: viewerName });
   /**
-   * Los comentarios son de y para los compradores del regalo, y solo cuando hay más de uno: un
-   * regalo que lleva una sola persona (o una idea, que no tiene compradores) no tiene nada que
-   * coordinar. Por eso ni siquiera se ofrece el botón fuera de ese caso.
+   * Los comentarios existen en cuanto hay una reserva (aunque sea de una sola persona): quien
+   * reservó en solitario puede recibir ahí a alguien que quiera participar y contestarle. La
+   * ventana la ven todos los miembros menos el destinatario; los compradores hablan como
+   * `Comprador #N` y quien no está apuntado, con su nombre.
    */
-  const canComment = coordination && buyers.length >= 2 && myBuyerAlias !== null;
+  const canComment = coordination && buyers.length >= 1;
   const commentsView = view === 'comments';
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
 
@@ -219,6 +221,7 @@ export function WishDetailSheet({
         full: buyersMax !== null
           ? t('wishes.joinFull', { count: buyers.length, max: buyersMax })
           : t('wishes.joinClosed'),
+        'permission-denied': t('wishForm.rulesStale'),
       };
       onError(messages[code ?? ''] ?? t('error.generic'));
     } finally {
@@ -337,7 +340,7 @@ export function WishDetailSheet({
   const budgetBlocked = Boolean(projection?.exceeds && projection.strict);
 
   const sendComment = async () => {
-    if (!wish || !myBuyerAlias || !canComment || commentBusy) return;
+    if (!wish || !canComment || commentBusy) return;
     const text = commentDraft.trim();
     if (!text) return;
     setCommentBusy(true);
@@ -346,12 +349,13 @@ export function WishDetailSheet({
         groupId,
         wish,
         authorUid: viewerUid,
-        alias: myBuyerAlias,
+        alias: myCommentAlias,
         text,
       });
       setCommentDraft('');
-    } catch {
-      onError(t('error.generic'));
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      onError(code === 'permission-denied' ? t('wishForm.rulesStale') : t('error.generic'));
     } finally {
       setCommentBusy(false);
     }
@@ -395,8 +399,8 @@ export function WishDetailSheet({
               maxLength={500}
               disabled={!canComment}
               placeholder={
-                canComment && myBuyerAlias
-                  ? t('comments.placeholder', { alias: myBuyerAlias })
+                canComment
+                  ? t('comments.placeholder', { alias: myCommentAlias })
                   : t('comments.notBuyer')
               }
               className="min-w-0 flex-1 rounded-full border border-border bg-neutral px-4 py-2.5 text-sm focus:border-secondary focus:outline-none disabled:opacity-60"
@@ -601,16 +605,16 @@ export function WishDetailSheet({
                 <Icon name="arrow_back" size={18} />
                 {t('comments.back')}
               </button>
-              {myBuyerAlias ? (
+              {canComment ? (
                 <span className="truncate text-xs text-muted">
-                  {t('comments.identity', { alias: myBuyerAlias })}
+                  {t('comments.identity', { alias: myCommentAlias })}
                 </span>
               ) : null}
             </div>
 
             {!canComment ? (
               <p className="rounded-xl bg-neutral px-3 py-2 text-xs text-muted">{t('comments.notBuyer')}</p>
-            ) : (
+            ) : myBuyerAlias ? (
               <button
                 type="button"
                 disabled={commentBusy}
@@ -619,6 +623,16 @@ export function WishDetailSheet({
               >
                 <Icon name="campaign" size={16} />
                 {t('comments.alreadyBought')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={commentBusy}
+                onClick={() => setCommentDraft(t('comments.wantToJoinText'))}
+                className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-secondary hover:border-secondary disabled:opacity-50"
+              >
+                <Icon name="group_add" size={16} />
+                {t('comments.wantToJoin')}
               </button>
             )}
 

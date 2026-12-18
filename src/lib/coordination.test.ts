@@ -7,6 +7,7 @@ import {
   buyerAliasFor,
   cleanAlias,
   cleanMessage,
+  commentAliasFor,
   coordinationAvailable,
   secretAliasFor,
 } from './coordination';
@@ -62,6 +63,14 @@ describe('coordinación', () => {
     expect(buyerAliasFor(buyers, 'a')).toBe('Comprador #1');
     expect(buyerAliasFor(buyers, 'c')).toBe('Comprador #3');
     expect(buyerAliasFor(buyers, 'z')).toBeNull();
+  });
+
+  it('alias de comentario: el comprador usa su número y quien quiere entrar, su nombre', () => {
+    const buyers = [{ uid: 'a' }];
+    expect(commentAliasFor({ buyers, uid: 'a', fallbackName: 'Ana' })).toBe('Comprador #1');
+    expect(commentAliasFor({ buyers, uid: 'b', fallbackName: '  Luis  ' })).toBe('Luis');
+    expect(commentAliasFor({ buyers, uid: 'b', fallbackName: 'x'.repeat(40) }).length).toBe(ALIAS_MAX);
+    expect(commentAliasFor({ buyers, uid: 'b', fallbackName: '   ' })).toBe('Participante');
   });
 
   it('limpia alias y mensajes', () => {

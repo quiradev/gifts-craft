@@ -70,6 +70,7 @@ export function redactGiftPrice(wish: Wish, visible: boolean): Wish {
     state: {
       ...state,
       priceCents: null,
+      priceConfirmedByUid: null,
       buyers: state.buyers.map((buyer) => ({ ...buyer, amountCents: null })),
     },
   };

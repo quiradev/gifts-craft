@@ -833,6 +833,67 @@ async function main() {
   await signInAs(owner);
   await check('the author CAN edit the surprise', () =>
     updateDoc(surpriseRef, { url: 'https://example.com/sorpresa', updatedAt: serverTimestamp() }), { allow: true });
+
+  // The surprise path carries the same purchase rules as the main list: the buyer closes the
+  // purchase (and names themselves as payer), a non-buyer cannot, and the undo clears the stamp.
+  const surpriseStateRef = doc(db, surpriseRef.path + '/private/state');
+  await seedRaw(surpriseStateRef.path, {
+    recipientUid: member.uid,
+    status: 'reserved',
+    isSurprise: true,
+    priceCents: 2500,
+    reservedByUid: other.uid,
+    buyers: [{ uid: other.uid, alias: '#1', amountCents: 2500, paid: false }],
+    buyerUids: [other.uid],
+    openForMoreCollaborators: false,
+    maxCollaborators: null,
+    boughtAt: null,
+    boughtByUid: null,
+    paidByUid: null,
+    priceConfirmedByUid: null,
+    revision: 1,
+    updatedAt: new Date(),
+  });
+
+  await signInAs(owner);
+  await check('a non-buyer owner CANNOT close a surprise purchase', () =>
+    updateDoc(surpriseStateRef, {
+      status: 'bought',
+      boughtAt: serverTimestamp(),
+      boughtByUid: owner.uid,
+      paidByUid: owner.uid,
+      priceCents: 2500,
+      openForMoreCollaborators: false,
+      revision: 2,
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+
+  await signInAs(other);
+  await check('the buyer CAN close a surprise purchase', () =>
+    updateDoc(surpriseStateRef, {
+      status: 'bought',
+      boughtAt: serverTimestamp(),
+      boughtByUid: other.uid,
+      paidByUid: other.uid,
+      priceCents: 2500,
+      openForMoreCollaborators: false,
+      revision: 2,
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  await check('the buyer CAN undo a surprise purchase', () =>
+    updateDoc(surpriseStateRef, {
+      status: 'reserved',
+      boughtAt: null,
+      boughtByUid: null,
+      paidByUid: null,
+      priceConfirmedByUid: null,
+      openForMoreCollaborators: false,
+      revision: 3,
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+  await signInAs(owner);
   await check('the author CAN take it back, with its state', async () => {
     await deleteDoc(doc(db, surpriseRef.path + '/private/state'));
     await deleteDoc(surpriseRef);
@@ -2246,6 +2307,107 @@ async function main() {
       setDoc(cappedState, { ...emptyState, priceCents: 8000, updatedAt: serverTimestamp() }), { allow: true });
   }
 
+  // ── with money tracking on, a purchase is a number, not an intention ────────────────
+  const priceRequiredWishId = 'price-required';
+  const priceRequiredFace = await seedRaw(`groups/${groupRef.id}/wishes/${priceRequiredWishId}`, {
+    recipientUid: owner.uid,
+    createdByUid: member.uid,
+    audience: 'group',
+    title: 'Con importe',
+    description: null,
+    category: null,
+    url: null,
+    imageUrl: null,
+    storeName: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  if (priceRequiredFace) {
+    await seedRaw(`groups/${groupRef.id}/wishes/${priceRequiredWishId}/private/state`, {
+      recipientUid: owner.uid,
+      status: 'reserved',
+      isSurprise: false,
+      priceCents: 1000,
+      reservedByUid: member.uid,
+      buyers: [{ uid: member.uid, alias: '#1', amountCents: 1000, paid: false }],
+      buyerUids: [member.uid],
+      openForMoreCollaborators: false,
+      maxCollaborators: null,
+      revision: 1,
+      updatedAt: new Date(),
+    });
+    await signInAs(member);
+    const priceRequiredState = doc(db, 'groups', groupRef.id, 'wishes', priceRequiredWishId, 'private', 'state');
+    await check('a buyer CANNOT close with money tracking on and no price', () =>
+      updateDoc(priceRequiredState, {
+        status: 'bought',
+        boughtAt: serverTimestamp(),
+        boughtByUid: member.uid,
+        paidByUid: member.uid,
+        openForMoreCollaborators: false,
+        updatedAt: serverTimestamp(),
+      }), { allow: false });
+
+    await check('a buyer CAN close with money tracking on with a price', () =>
+      updateDoc(priceRequiredState, {
+        status: 'bought',
+        boughtAt: serverTimestamp(),
+        boughtByUid: member.uid,
+        paidByUid: member.uid,
+        priceCents: 1234,
+        priceConfirmedByUid: member.uid,
+        openForMoreCollaborators: false,
+        updatedAt: serverTimestamp(),
+      }), { allow: true });
+  }
+
+  // The same tracked purchase on the surprise path: the branch carries the same conditions.
+  const trackedSurpriseId = 'price-required-surprise';
+  await seedRaw(
+    `groups/${groupRef.id}/recipientWishes/${owner.uid}/surprises/${trackedSurpriseId}/private/state`,
+    {
+      recipientUid: owner.uid,
+      status: 'reserved',
+      isSurprise: true,
+      priceCents: 1000,
+      reservedByUid: member.uid,
+      buyers: [{ uid: member.uid, alias: '#1', amountCents: 1000, paid: false }],
+      buyerUids: [member.uid],
+      openForMoreCollaborators: false,
+      maxCollaborators: null,
+      revision: 1,
+      updatedAt: new Date(),
+    },
+  );
+  const trackedSurpriseState = doc(
+    db, 'groups', groupRef.id, 'recipientWishes', owner.uid, 'surprises', trackedSurpriseId, 'private', 'state',
+  );
+  await signInAs(other);
+  await check('a non-buyer CANNOT close a tracked surprise purchase', () =>
+    updateDoc(trackedSurpriseState, {
+      status: 'bought',
+      boughtAt: serverTimestamp(),
+      boughtByUid: other.uid,
+      paidByUid: other.uid,
+      priceCents: 1234,
+      priceConfirmedByUid: other.uid,
+      openForMoreCollaborators: false,
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+
+  await signInAs(member);
+  await check('a buyer CAN close a tracked surprise purchase with a price', () =>
+    updateDoc(trackedSurpriseState, {
+      status: 'bought',
+      boughtAt: serverTimestamp(),
+      boughtByUid: member.uid,
+      paidByUid: member.uid,
+      priceCents: 1234,
+      priceConfirmedByUid: member.uid,
+      openForMoreCollaborators: false,
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+
   // Flexible prices turn the amount into a guide: the same write stops being refused.
   await signInAs(member);
   await check('admin CAN go back to flexible prices', () =>
@@ -2611,14 +2773,42 @@ async function main() {
 
   await signInAs(member);
 
-  // Un regalo con un solo comprador no tiene comentarios: ni siquiera quien lo lleva puede leerlos
-  // ni escribir. Solo cuando hay varios compradores existe la coordinación.
-  await check('a gift with a single buyer has no comments, not even for its buyer', async () => {
-    await getDocs(collection(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'comments'));
-  }, { allow: false });
+  // Un regalo con una sola persona reservada ya tiene comentarios: cualquiera del grupo que no sea
+  // el destinatario puede pedir entrar y quien reservó contestarle (decisión del dueño, 2026-12-18).
+  await seedRaw(`groups/${groupRef.id}/wishes/${wishRef.id}/private/state`, {
+    recipientUid: owner.uid,
+    status: 'reserved',
+    isSurprise: false,
+    priceCents: 4000,
+    reservedByUid: member.uid,
+    buyers: [{ uid: member.uid, alias: '#1', amountCents: 4000, paid: false }],
+    buyerUids: [member.uid],
+    openForMoreCollaborators: false,
+    maxCollaborators: null,
+    updatedAt: new Date(),
+  });
+  const singleCommentRef = doc(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'comments', 'cmt-single-1');
 
-  await check('a single-buyer gift refuses a comment from its buyer', () =>
-    setDoc(commentRef, wishComment()), { allow: false });
+  await check('the buyer of a solo reservation reads its comments', async () => {
+    await getDocs(collection(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'comments'));
+  }, { allow: true });
+
+  await check('the buyer of a solo reservation comments on it', () =>
+    setDoc(singleCommentRef, wishComment()), { allow: true });
+
+  await signInAs(other);
+  await check('another member reads the comments of a solo reservation', async () => {
+    await getDocs(collection(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'comments'));
+  }, { allow: true });
+
+  await check('another member asks to join in the comments of a solo reservation', () =>
+    setDoc(doc(db, 'groups', groupRef.id, 'wishes', wishRef.id, 'comments', 'cmt-single-2'), {
+      ...wishComment('Quiero participar en este regalo.'),
+      authorUid: other.uid,
+      alias: 'Test Other',
+    }), { allow: true });
+
+  await signInAs(member);
 
   await seedRaw(`groups/${groupRef.id}/wishes/${wishRef.id}/private/state`, {
     recipientUid: owner.uid,

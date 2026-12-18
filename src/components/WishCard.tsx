@@ -105,7 +105,8 @@ export function WishCard({
   const status = effectiveStatus(wish);
   const foreignReservation = isForeignReservation(status, buyers);
   const badgeKey = status === 'reserved'
-    ? reservationBadgeKey(status, buyers) ?? 'wishes.status.reserved'
+    ? reservationBadgeKey(status, buyers, wish.state?.openForMoreCollaborators === true)
+      ?? 'wishes.status.reserved'
     : STATUS_LABEL[status] ?? 'wishes.status.available';
 
   return (

@@ -169,8 +169,11 @@ function deny(code: string): Decision {
 /**
  * The badge on a reserved card describes the reservation, not just that it exists: I am the
  * only buyer → "Guardado"; another person is the only buyer → "Ocupado"; several buyers share
- * it → "Compartido". Same colour as any other reserved badge; only the words change. A dashed
- * border marks a reserved card I am not part of (foreign to me); the card stays tappable.
+ * it → "Compartido"/"Shared"; a reservation explicitly opened to more people uses that same
+ * "Compartido"/"Shared" label even while it still has a single buyer (owner, 2026-12-18: an
+ * open solo reservation is not "occupied", it is a group gift waiting for the rest). Same
+ * colour as any other reserved badge; only the words change. A dashed border marks a reserved
+ * card I am not part of (foreign to me); the card stays tappable.
  */
 export function isForeignReservation(
   status: WishStatus | 'unknown',
@@ -182,9 +185,10 @@ export function isForeignReservation(
 export function reservationBadgeKey(
   status: WishStatus | 'unknown',
   buyers: { isMe: boolean }[],
+  openForMoreCollaborators = false,
 ): TranslationKey | null {
   if (status !== 'reserved') return null;
-  if (buyers.length > 1) return 'wishes.shared';
+  if (buyers.length > 1 || openForMoreCollaborators) return 'wishes.shared';
   return buyers[0]?.isMe ? 'wishes.saved' : 'wishes.occupied';
 }
 

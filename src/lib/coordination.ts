@@ -64,6 +64,23 @@ export function buyerAliasFor(buyers: readonly { uid: string }[], uid: string): 
   return index < 0 ? null : automaticAlias(index);
 }
 
+/**
+ * El alias con el que habla cualquiera en los comentarios de un regalo. Un comprador habla como
+ * `Comprador #N`; quien todavía no está apuntado (quiere participar en un regalo reservado por
+ * otra persona) habla con su nombre, recortado al límite del campo, porque quien reservó tiene
+ * que saber quién le está pidiendo entrar.
+ */
+export function commentAliasFor(input: {
+  buyers: readonly { uid: string }[];
+  uid: string;
+  fallbackName: string;
+}): string {
+  const buyer = buyerAliasFor(input.buyers, input.uid);
+  if (buyer) return buyer;
+  const name = input.fallbackName.trim().slice(0, ALIAS_MAX);
+  return name || 'Participante';
+}
+
 /** Plantillas de las sugerencias rápidas de la sala secreta. */
 export const ROOM_TEMPLATES = ['group_add', 'straighten', 'local_shipping'] as const;
 export type RoomTemplate = (typeof ROOM_TEMPLATES)[number];
