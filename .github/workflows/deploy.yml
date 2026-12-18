@@ -3,9 +3,17 @@ name: Deploy
 # One build, two hosts. The artifact is host-agnostic on purpose: Vite emits relative
 # asset URLs (`base: './'`) and the app uses hash routing, so the same `dist/` is valid at
 # the root of a Firebase Hosting site and under a GitHub Pages project subpath.
+#
+# Production is released by a tag (`v*`), not by pushing main. A normal push to main runs CI
+# only. Cut a release from main with:
+#
+#   npm run release -- 2026.12.18
+#
+# That script checks the tree, creates the annotated tag and pushes it; this workflow does the
+# rest. A manual `workflow_dispatch` is accepted only when it is run against a `v*` tag.
 on:
   push:
-    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -27,10 +35,33 @@ env:
   VITE_FIREBASE_APPCHECK_SITE_KEY: ${{ secrets.VITE_FIREBASE_APPCHECK_SITE_KEY }}
 
 jobs:
+  # A release must be green before either host or the ruleset changes.
+  verify:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Type check
+        run: npm run lint
+
   # ── GitHub Pages ─────────────────────────────────────────────────────────────
   # Requires Settings → Pages → Source: "GitHub Actions" (not "Deploy from a branch").
   # Without it, `configure-pages` fails with "Get Pages site failed … Not Found".
   pages:
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -49,9 +80,6 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
-
-      - name: Unit tests
-        run: npm test
 
       - name: Build
         run: npm run build
@@ -84,6 +112,8 @@ jobs:
   # `firebase init hosting:github`, or by hand: a service account with roles/firebasehosting.admin
   # (+ roles/firebase.viewer) and its JSON key pasted as the secret.
   hosting:
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -130,14 +160,15 @@ jobs:
   # the hosting job uses.
   #
   # It needs `roles/firebaserules.admin` on that account. Until the role is granted the deploy is
-  # reported as a warning instead of failing every push — but a genuine compile error in
+  # reported as a warning instead of failing every release — but a genuine compile error in
   # `firestore.rules` still fails the job, which is the whole point of running it here.
   firestore:
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      # Full history: the guard below asks `git diff` whether this push touched `firestore.rules`,
-      # and a shallow clone (the default, depth 1) cannot answer that — it failed silently open on
-      # 2026-12-16 and let a rules-changing push pass with only a warning.
+      # Full history: the guard below asks `git diff` whether this release touched
+      # `firestore.rules` relative to the previous `v*` tag, and a shallow clone cannot answer that.
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -151,7 +182,7 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Firestore rules skipped::Add the FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E repository secret."
+            echo "::notice title=Firestore rules skipped::Add the FIREBASE_SERVICE_ACCOUNT_GIFTSCRAFT_C7C9E repository secret." >&2
           fi
 
       - name: Write service account credentials
@@ -180,13 +211,6 @@ jobs:
           # signed-in reader, and a warning nobody can read is how a broken ruleset ships
           # unnoticed (2026-12-16). The account in the secret is named for the same reason.
           detail=$(echo "$out" | tr '\n' ' ' | tail -c 900)
-          # The message used to name `roles/firebaserules.admin` because that is what one usually
-          # means. It is not the only way this fails, and on 2026-12-16 it was not the reason at
-          # all: `firebase deploy --only firestore:rules` asks Service Usage whether the Firestore
-          # API is enabled *before* touching the ruleset, so an account without
-          # `roles/serviceusage.serviceUsageConsumer` is refused with a 403 that has nothing to do
-          # with the rules — and the old hint sent the owner to grant the wrong role. Say which one
-          # the error points at.
           hint="roles/firebaserules.admin on the service account"
           if echo "$out" | grep -qi 'serviceusage'; then
             hint="roles/serviceusage.serviceUsageConsumer on the service account (the deploy asks Service Usage whether the Firestore API is enabled before it touches the ruleset)"
@@ -201,15 +225,17 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-          # Did *this* push touch the rules? If it did, "not deployed" is not a warning: the bundle
-          # that just went live writes to paths the live ruleset does not know, and every one of
-          # those writes answers `permission-denied` on somebody's phone — which is exactly what
-          # happened on 2026-12-16. If the diff cannot be evaluated (a shallow clone, which is the
-          # default and which ate the first version of this guard), it **fails closed**: silence
-          # must never mean "fine".
+          # Did this release touch the rules relative to the previous `v*` tag? If it did,
+          # "not deployed" is not a warning: the bundle that just went live writes to paths the
+          # live ruleset does not know, and every one of those writes answers `permission-denied`
+          # on somebody's phone — which is exactly what happened on 2026-12-16. If there is no
+          # previous tag (first release under this model), fail closed: silence must never mean
+          # "fine".
+          git fetch --tags --force --quiet
+          previous=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)
           changed=yes
-          if git rev-parse --verify --quiet "${{ github.event.before }}^{commit}" >/dev/null; then
-            if git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" | grep -qx 'firestore.rules'; then
+          if [ -n "$previous" ]; then
+            if git diff --name-only "$previous" "$GITHUB_SHA" | grep -qx 'firestore.rules'; then
               changed=yes
             else
               changed=no
@@ -217,8 +243,8 @@ jobs:
           fi
 
           if [ "$changed" = yes ]; then
-            echo "::error title=Firestore rules NOT deployed (and this push changed them)::account=$who · needs $hint · $detail"
+            echo "::error title=Firestore rules NOT deployed (and this release changed them)::account=$who · needs $hint · $detail"
             exit 1
           fi
-          echo "::warning title=Firestore rules NOT deployed (this push did not change them)::account=$who · needs $hint · $detail"
+          echo "::warning title=Firestore rules NOT deployed (this release did not change them)::account=$who · needs $hint · $detail"
           exit 0

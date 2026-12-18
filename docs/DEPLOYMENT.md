@@ -23,7 +23,8 @@ removing it from `HEAD` is not enough.
 | Web app id | `1:1032536101047:web:61f39af127d6f479e3fd32` |
 | CI service account | `github-hosting-deploy@giftscraft-c7c9e.iam.gserviceaccount.com` |
 | Roles on that account | `roles/firebasehosting.admin`, `roles/serviceusage.apiKeysViewer` |
-| Deploy workflow | [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) — jobs `pages`, `hosting` |
+| Deploy workflow | [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) — runs on tags `v*`; jobs `verify`, `pages`, `hosting`, `firestore` |
+| CI workflow | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) — tests + type check on `main`/PR, no publishing |
 
 One build, two hosts. `dist/` is host-agnostic on purpose: Vite emits relative URLs
 (`base: './'`), the router is hash-based and the service-worker scope is relative, so the same
@@ -112,13 +113,26 @@ is the only thing that changes.
 
 ## 3. Deploy paths
 
+Production is changed only by a `v*` tag. Pushing `main` or a feature branch runs CI and never
+publishes. Agents and the owner cut releases from the terminal; no GitHub UI/PR is needed.
+
 | What you want | What to run | What happens |
 |---|---|---|
-| **Both hosts** (normal case) | commit, then `npm run deploy` | `git push` triggers CI: the `pages` job publishes the Pages site, the `hosting` job publishes Hosting (only if the service-account secret exists). Then Hosting is released locally as well by `firebase deploy --only hosting`. |
-| **Hosting only** | `npm run deploy:hosting` | `predeploy` in `firebase.json` runs `npm run build:deploy` first, so the release is never a stale `dist/`. |
-| **Pages only** | push to `main` | CI's `pages` job. Nothing is published from a local build: the Pages deployment consumes the artifact uploaded by the workflow. |
-| **From a phone, no terminal** | GitHub → *Actions → Deploy → Run workflow* | `workflow_dispatch` runs both jobs against the latest `main`. The GitHub mobile web UI works; the mobile app can re-run the last run. |
-| **Firestore rules** | `firebase deploy --only firestore:rules` | Rules are **not** part of the site deploy; they are released on their own and are what actually enforce privacy. |
+| **Cut a release** (normal case) | on `main`, clean tree: `npm run release -- 2026.12.18` | Runs `npm test` + `npm run lint`, pushes `main` if it is ahead, creates the annotated `v2026.12.18` tag and pushes it. The tag triggers `deploy.yml`: `verify` gates `pages`, `hosting` and `firestore` |
+| **Publish a fix** | merge/fix on `main`, then a new tag (`npm run release -- 2026.12.18.1`) | Same as a release; the previous production tag stays as rollback reference |
+| **Re-run a release** | `gh workflow run deploy.yml --ref v2026.12.18` (or GitHub → Actions → Deploy on that tag) | `workflow_dispatch` is accepted only on a `v*` tag; a branch dispatch does nothing |
+| **Hosting only, emergency** | `npm run deploy:hosting` | `predeploy` in `firebase.json` runs `npm run build:deploy` first, so the release is never a stale `dist/`. Bypasses CI/release workflow |
+| **Firestore rules only** | `firebase deploy --only firestore:rules` | Rules are attempted by the `firestore` release job; until the service account can publish them, use this command / the console |
+| **Push to `main` / feature branch** | `git push` | Only CI runs (tests + type check). No production change |
+
+`npm run deploy` is an alias for `npm run release -- <version>`; it does not directly deploy
+Hosting any more. The legacy `deploy:hosting` remains for emergencies. A release script refuses a
+dirty tree, a branch other than `main`, a `main` behind/diverged from `origin/main`, or a tag that
+already exists locally or remotely.
+
+**Rollback:** deploy an older tag by running the workflow on it
+(`gh workflow run deploy.yml --ref v2026.12.17`). Tags are immutable; do not move one. A new tag on
+an older commit is also valid, but the rerun-from-tag is simpler and keeps the release record.
 
 Releasing `firestore.rules` after the B4 change needs no backfill: no document in production
 carries the `buyerUids` mirror (the deployed rules never asked for it), and the rule keeps a

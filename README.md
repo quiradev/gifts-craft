@@ -156,10 +156,15 @@ the price of the second URL, not a bug.
 
 | What you want | What to run |
 |---|---|
-| **Both hosts** (normal case) | commit, then `npm run deploy` — pushes (CI publishes Pages, and Hosting too once the service-account secret exists) and releases Hosting locally |
-| **Hosting only** | `npm run deploy:hosting` — `predeploy` rebuilds `dist/` first |
-| **Pages only** | push to `main` |
-| **From a phone, no terminal** | GitHub → **Actions → Deploy → Run workflow**: `workflow_dispatch` runs both jobs on the latest `main`. The GitHub mobile app can re-run the last run the same way |
+| **Cut a release** (normal case) | On `main`, with a clean tree: `npm run release -- 2026.12.18` — runs tests, creates the annotated `v2026.12.18` tag and pushes it. Publishing the tag runs the deploy workflow (Pages + Hosting) |
+| **Publish a fix** | Merge/fix on `main`, then a new tag (e.g. `npm run release -- 2026.12.18.1`) |
+| **Deploy from a tag without a local terminal** | `gh workflow run deploy.yml --ref v2026.12.18` (or GitHub → Actions → Deploy → Run workflow on that tag) |
+| **Hosting only, emergency** | `npm run deploy:hosting` — `predeploy` rebuilds `dist/` first; bypasses the release workflow |
+| **Firestore rules only** | `firebase deploy --only firestore:rules` |
+
+Pushing `main` or a feature branch **does not deploy**: it only runs CI. Release tags are the
+production boundary; agents cut them with `npm run release -- <version>` when asked, and do not need
+the GitHub web UI for PRs, merges or releases.
 
 What each host serves is decided only by which job runs; the artifact is the same `dist/` in every
 path, so there is nothing to keep in sync by hand.

@@ -7,7 +7,7 @@ Los grupos de prueba y las cuentas `@example.com` se **dejan como están** para 
 ## 1. Qué es una base limpia
 
 - Mismo build/commit y misma configuración desplegada durante toda la ventana.
-- **Cero pushes a `main` durante la ventana.** `.github/workflows/deploy.yml` se ejecuta en cada push (y también en `workflow_dispatch`): publica hosting y vuelve a desplegar `firestore.rules`, incluso si el push solo toca `docs/`. Un commit de documentación, por tanto, también es un deploy a efectos de la ventana. Si se pushea, la ventana se parte o se invalida.
+- **Cero tags `v*` (releases) durante la ventana.** Con el modelo de despliegue por tags, un push a `main` o a una rama de feature solo ejecuta CI: no publica hosting, Pages ni reglas. La ventana se invalida si se crea/pushea un tag `v*`; los commits normales no cuentan como deploy.
 - Sin cambios de código, despliegues, publicación de reglas, migraciones ni operaciones masivas.
 - Sin ejecuciones de prueba que creen/borren datos, sin logins de cuentas de prueba y sin limpiezas. Si ocurre una, la ventana queda invalidada o se parte en tramos.
 - Uso normal de la app permitido. Las cuentas de prueba y los grupos de prueba se quedan inertes; si alguien los usa, se anota la hora.
@@ -96,4 +96,4 @@ Lectura orientativa: 5.900 lecturas/día son ~11,8 % de las 50.000 lecturas grat
 
 Pendiente para cerrar la base: repetir el corte al menos 2–3 días más (ideal 7), conseguir el desglose horario si la consola lo permite y confirmar que en la ventana no hubo deploy, pruebas, login de cuentas `@example.com` ni operaciones masivas. Si T87 se desplegó dentro de la ventana, anotar la hora: sus agregaciones no cuentan en esta consola, pero el cambio de build sí parte la ventana.
 
-**Este primer corte no vale como base:** se confirmó un despliegue menor de bugs dentro de la ventana, además de los commits de app (`f1d9d40`, `89e937a`, `993bfce` el 17 dic y `607f0ce` T90 el 18 dic a las 11:37 UTC). Además, los propios commits de documentación de este plan dispararon `deploy.yml` (cada push a `main` despliega). La ventana mezcla builds. Para la base definitiva hay que **congelar pushes** (incluidos docs) y contar desde el último action completado: 24–48 h, idealmente 72 h, sin ningún push ni cambio de reglas ni pruebas.
+**Este primer corte no vale como base:** se confirmó un despliegue menor de bugs dentro de la ventana, además de los commits de app (`f1d9d40`, `89e937a`, `993bfce` el 17 dic y `607f0ce` T90 el 18 dic a las 11:37 UTC). Además, con el modelo anterior los propios commits de documentación de este plan disparaban `deploy.yml` (cada push a `main` desplegaba). La ventana mezcla builds. Con el modelo nuevo (deploy por tag `v*`) la base definitiva se toma **entre dos releases**: los pushes a `main`/ramas no publican; solo un tag invalida o parte la ventana. Contar 24–48 h, idealmente 72 h, sin crear ningún tag, sin cambios de reglas ni pruebas.
