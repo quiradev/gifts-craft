@@ -102,6 +102,13 @@ export function summarizeMyExpenses(input: {
    * keep the mode's behaviour.
    */
   includeOthers?: boolean;
+  /**
+   * How many different people the viewer is buying for. With the amount anchored per recipient
+   * (`budgetScope: 'recipient'`), the ceiling is per honoured person — ten euros for each of the
+   * four others in a five-person group is forty, not ten. Without this count (or with no gift
+   * multiplier) the estimate falls back to a single recipient.
+   */
+  recipientCount?: number;
 }): PersonalExpenses {
   const settings = normalizeSettings(input.settings);
   const viewer = input.viewerUid;
@@ -140,7 +147,25 @@ export function summarizeMyExpenses(input: {
   }
 
   const estimate = estimateBudget(settings);
-  const budgetCents = settings.enableMoneyTracking ? estimate.effectivePerGiverCents : null;
+  let budgetCents = settings.enableMoneyTracking ? estimate.effectivePerGiverCents : null;
+  // Per-recipient anchor: the amount is the pot for ONE person, so the giver's ceiling is that
+  // amount times the people they actually give to. `estimateBudget` can only multiply by the
+  // gift count, which is usually absent (unlimited) in this anchor and left the budget at 10 €.
+  if (settings.enableMoneyTracking && estimate.perRecipientCents !== null) {
+    const perRecipient = estimate.perRecipientCents;
+    const plannedGifts = settings.maxGifts !== null ? Math.max(1, Math.round(settings.maxGifts)) : null;
+    const recipients = input.recipientCount !== undefined && input.recipientCount > 0
+      ? Math.floor(input.recipientCount)
+      : null;
+    const count = plannedGifts !== null && recipients !== null
+      ? Math.min(plannedGifts, recipients)
+      : plannedGifts ?? recipients;
+    if (count !== null) {
+      const total = perRecipient * count;
+      const cap = settings.maxSpendPerGiverCents;
+      budgetCents = cap !== null ? Math.min(cap, total) : total;
+    }
+  }
 
   ownGifts.sort((a, b) => (b.shareCents ?? 0) - (a.shareCents ?? 0));
   const rest = [...others.values()].sort(

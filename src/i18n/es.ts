@@ -194,6 +194,7 @@ export const es: Record<keyof typeof en, string> = {
   'expenses.debts.owed': '{name} te debe {amount}',
   'expenses.debts.gift': 'por «{title}»',
   'expenses.debts.resolve': 'Resolver',
+  'expenses.debts.confirmReceived': 'Marcar cobrada',
   'expenses.debts.paid': 'Pagado',
   'expenses.debts.pending': 'Pendiente',
   'expenses.debts.empty': 'No tienes deudas pendientes.',

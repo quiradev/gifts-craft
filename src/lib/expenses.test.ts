@@ -173,4 +173,49 @@ describe('my expenses', () => {
     expect(result.spentCents).toBe(0);
     expect(result.ownGifts[0]?.shareCents).toBeNull();
   });
+
+  it('multiplies a per-recipient amount by the people the viewer gives to', () => {
+    const perRecipient = normalizeSettings({
+      ...DEFAULT_PRESETS.all_to_all,
+      enableMoneyTracking: true,
+      accountingScope: 'per_recipient',
+      budgetScope: 'recipient',
+      maxBudgetCents: 1000,
+      minBudgetCents: 1000,
+      maxGifts: null,
+    });
+    const gifts = [
+      expenseGift({ id: 'a', recipientUid: 'marta', buyers: [{ uid: 'ana', amountCents: 1000 }] }),
+      expenseGift({ id: 'b', recipientUid: 'luis', buyers: [{ uid: 'ana', amountCents: 1000 }] }),
+    ];
+    const result = summarizeMyExpenses({
+      viewerUid: 'ana',
+      settings: perRecipient,
+      gifts,
+      recipientCount: 4,
+    });
+    // 10 € for each of the four others, not 10 € in total.
+    expect(result.budgetCents).toBe(4000);
+    expect(result.leftCents).toBe(2000);
+  });
+
+  it('never lets the per-giver brake be exceeded by the recipient multiplier', () => {
+    const settings = normalizeSettings({
+      ...DEFAULT_PRESETS.all_to_all,
+      enableMoneyTracking: true,
+      accountingScope: 'per_recipient',
+      budgetScope: 'recipient',
+      maxBudgetCents: 1000,
+      minBudgetCents: 1000,
+      maxGifts: null,
+      maxSpendPerGiverCents: 2500,
+    });
+    const result = summarizeMyExpenses({
+      viewerUid: 'ana',
+      settings,
+      gifts: [],
+      recipientCount: 4,
+    });
+    expect(result.budgetCents).toBe(2500);
+  });
 });

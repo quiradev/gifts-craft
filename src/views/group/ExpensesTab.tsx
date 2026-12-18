@@ -9,6 +9,7 @@ import type { DebtLine } from '../../lib/debts';
 import { summarizeExpenses, summarizeMyExpenses } from '../../lib/expenses';
 import type { FinancialBalance, FinancialRelation } from '../../lib/finance';
 import { priceAudience } from '../../lib/audience';
+import { normalizeSettings } from '../../lib/settings';
 import type { AccountingScope } from '../../lib/settings';
 
 const SCOPE_LABEL: Record<AccountingScope, TranslationKey> = {
@@ -79,7 +80,22 @@ export function ExpensesTab({
     settings: group.settings,
     gifts: summary.gifts,
     includeOthers: !isAdmin,
-  }), [viewerUid, group.settings, summary.gifts, isAdmin]);
+    recipientCount: (() => {
+      // The recipient anchor charges the amount per honoured person: a draw tells us exactly how
+      // many people the viewer gives to; with no draw, an all-to-all group gives to everybody else.
+      const assigned = new Set(
+        relations
+          .filter((relation) => relation.fromUid === viewerUid && relation.recipientUid)
+          .map((relation) => relation.recipientUid as string),
+      ).size;
+      if (assigned > 0) return assigned;
+      const settings = normalizeSettings(group.settings);
+      if (settings.topology === 'all_to_all' || settings.topology === 'directed') {
+        return Math.max(0, members.length - 1);
+      }
+      return 1;
+    })(),
+  }), [viewerUid, group.settings, summary.gifts, isAdmin, relations, members.length]);
   const titles = useMemo(() => new Map(summary.gifts.map((gift) => [gift.id, gift.title])), [summary.gifts]);
   /**
    * In a one-to-one exchange the price belongs to whoever is buying, so a plain member sees only
@@ -94,13 +110,25 @@ export function ExpensesTab({
   );
   const [debtBusy, setDebtBusy] = useState<string | null>(null);
   const [debtError, setDebtError] = useState<string | null>(null);
+  const debtKey = (line: DebtLine) => `${line.wishId}:${line.debtorUid}`;
+  /**
+   * Marca saldada la deuda de una línea. La firma el que mira: si la debe, confirma su propio
+   * pago; si la cobra, confirma que el deudor se la ha pagado.
+   */
   const settleDebt = async (line: DebtLine) => {
     const wish = wishes.find((entry) => entry.id === line.wishId);
     if (!wish) return;
-    setDebtBusy(line.wishId);
+    setDebtBusy(debtKey(line));
     setDebtError(null);
     try {
-      await setBuyerPaid({ groupId: group.id, wish, uid: viewerUid, paid: true });
+      const ownDebt = line.debtorUid === viewerUid;
+      await setBuyerPaid({
+        groupId: group.id,
+        wish,
+        uid: ownDebt ? viewerUid : line.debtorUid,
+        paid: true,
+        ...(ownDebt ? {} : { actorUid: viewerUid }),
+      });
     } catch {
       setDebtError(t('error.generic'));
     } finally {
@@ -257,11 +285,11 @@ export function ExpensesTab({
                     ) : (
                       <button
                         type="button"
-                        disabled={debtBusy === line.wishId}
+                        disabled={debtBusy === debtKey(line)}
                         onClick={() => void settleDebt(line)}
                         className="touch-target shrink-0 rounded-xl bg-secondary px-3 text-sm font-semibold text-neutral disabled:opacity-50"
                       >
-                        {debtBusy === line.wishId ? t('common.saving') : t('expenses.debts.resolve')}
+                        {debtBusy === debtKey(line) ? t('common.saving') : t('expenses.debts.resolve')}
                       </button>
                     )}
                   </li>
@@ -283,13 +311,20 @@ export function ExpensesTab({
                         {t('expenses.debts.gift', { title: line.title })}
                       </p>
                     </div>
-                    <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase ${
-                        line.paid ? 'bg-success text-surface' : 'bg-neutral text-muted'
-                      }`}
-                    >
-                      {line.paid ? t('expenses.debts.paid') : t('expenses.debts.pending')}
-                    </span>
+                    {line.paid ? (
+                      <span className="shrink-0 rounded-full bg-success px-2 py-0.5 text-[11px] font-semibold uppercase text-surface">
+                        {t('expenses.debts.paid')}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={debtBusy === debtKey(line)}
+                        onClick={() => void settleDebt(line)}
+                        className="touch-target shrink-0 rounded-xl bg-secondary px-3 text-sm font-semibold text-neutral disabled:opacity-50"
+                      >
+                        {debtBusy === debtKey(line) ? t('common.saving') : t('expenses.debts.confirmReceived')}
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

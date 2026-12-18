@@ -189,6 +189,7 @@ export const en = {
   'expenses.debts.owed': '{name} owes you {amount}',
   'expenses.debts.gift': 'for “{title}”',
   'expenses.debts.resolve': 'Settle',
+  'expenses.debts.confirmReceived': 'Mark received',
   'expenses.debts.paid': 'Paid',
   'expenses.debts.pending': 'Pending',
   'expenses.debts.empty': 'You have no pending debts.',

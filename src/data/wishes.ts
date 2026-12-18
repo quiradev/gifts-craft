@@ -503,8 +503,15 @@ export async function setBuyerPaid(input: {
   paid: boolean;
   /** Lo que este comprador ha puesto de verdad; ausente deja la parte como estaba. */
   amountCents?: number | null;
+  /**
+   * Quién firma la confirmación. Ausente: el propio comprador (`uid`), que declara haber pagado
+   * su parte. El acreedor (`paidByUid`) puede usarlo para marcar saldada la deuda de otro
+   * comprador cuando recibe el dinero.
+   */
+  actorUid?: string;
 }): Promise<void> {
   if (input.amountCents !== undefined) requireValidCents(input.amountCents);
+  const actorUid = input.actorUid ?? input.uid;
   const firestore = requireDb();
   const ref = stateRef(firestore, input.groupId, input.wish);
   await runTransaction(firestore, async (tx) => {
@@ -514,6 +521,15 @@ export async function setBuyerPaid(input: {
     // Paid only exists once the gift is bought: before that there is nothing to have paid.
     if (state.status !== 'bought') throw new AppError('collision');
     if (!state.buyers.some((buyer) => buyer.uid === input.uid)) throw new AppError('unavailable');
+    if (actorUid !== input.uid) {
+      // Only the creditor may settle somebody else's row, and only a buyer's row.
+      const buyerUids = state.buyers.map((buyer) => buyer.uid);
+      const declared = state.paidByUid ?? state.boughtByUid ?? null;
+      const creditorUid = declared && buyerUids.includes(declared) ? declared : null;
+      if (!creditorUid || actorUid !== creditorUid || input.uid === creditorUid) {
+        throw new AppError('unavailable');
+      }
+    }
     const buyers = state.buyers.map((buyer) =>
       buyer.uid === input.uid
         ? {
@@ -525,7 +541,7 @@ export async function setBuyerPaid(input: {
     );
     const revision = nextFinancialRevision(state);
     recordFinancialTransition({
-      tx, firestore, groupId: input.groupId, wish: input.wish, actorUid: input.uid,
+      tx, firestore, groupId: input.groupId, wish: input.wish, actorUid,
       revision, from: state, toStatus: state.status, toBuyers: buyers,
     });
     tx.update(ref, { buyers, buyerUids: buyers.map((entry) => entry.uid), revision, updatedAt: serverTimestamp() });
