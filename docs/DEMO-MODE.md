@@ -135,6 +135,9 @@ sola lectura a las 50 000/día. Ya está construido:
 - **Coste en el proyecto real:** cero lecturas, escrituras y cuentas de Auth. La medición de
   T88/T89 queda limpia.
 
+El proceso completo —probar en demo, enseñarla en el móvil si hace falta y después desplegar con un
+tag `v*`— está en **`docs/WORKFLOW-DEMO-TO-DEPLOY.md`**.
+
 ## 4. Pantallas y piezas (cuando se construya)
 
 | Pieza | Dónde | Qué hace |

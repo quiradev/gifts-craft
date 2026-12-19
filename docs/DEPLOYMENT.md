@@ -163,6 +163,11 @@ Spanish locale turns that error into a bare 500; start it with `-Duser.language=
 `npx firebase-tools@15`). If a dev server or `vite preview` is running, Vite's project lock makes a
 plain `vite build` fail; that is why `build:deploy` passes `--bypass-lock`.
 
+**Testing a feature before releasing:** run it in the local emulator demo first
+(`docs/WORKFLOW-DEMO-TO-DEPLOY.md`): it uses the same rules and code against the `demo-giftscraft`
+emulator project, touches neither `giftscraft-c7c9e` nor its statistics, and the published bundle
+never carries the emulator flag. Only after the demo is green, cut the `v*` release tag above.
+
 ## 4. Verifying a deploy (do not skip)
 
 1. **Hosting headers** — the cache policy is per path and it is the reason this project can update a
