@@ -73,6 +73,45 @@ export function amazonImageUrl(asin: string): string {
   return `https://m.media-amazon.com/images/P/${asin}.01._SCLZZZZZZZ_.jpg`;
 }
 
+const GENERIC_SEGMENTS = new Set([
+  'dp', 'gp', 'product', 'products', 'item', 'items', 'p', 'es', 'en', 'es-es', 'www',
+  'ref', 'search', 's', 'c', 'cat', 'category', 'offer', 'offer-listing', 'aw', 'd',
+]);
+
+/**
+ * A readable title guessed from the URL's last meaningful slug.
+ *
+ * Retailers that block the reader still put the product's name in the path
+ * (`/samsung-galaxy-s24`, `/camiseta-basica-p0001.html`, `/…/id_1234567`). It is not the
+ * canonical title — the person can edit it — but it is far better than an empty field and turns
+ * "read link" into a useful action even when every reader is refused. Amazon's `/dp/ASIN` has no
+ * slug, so it answers `null`.
+ */
+export function titleFromUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    const segments = url.pathname.split('/').filter(Boolean);
+    for (let index = segments.length - 1; index >= 0; index -= 1) {
+      let segment = decodeURIComponent(segments[index] ?? '').replace(/\.(?:html?|php|aspx?)$/i, '');
+      if (!segment || GENERIC_SEGMENTS.has(segment.toLowerCase())) continue;
+      // Catalog/code prefixes and suffixes: `A12345678-televisor`, `id_1234567`, `-p0001`.
+      segment = segment
+        .replace(/^[a-z]\d{5,}-/i, '')
+        .replace(/^id_\d+$/i, '')
+        .replace(/-p\d+$/i, '')
+        .replace(/\?.*$/, '');
+      if (!segment || /^[a-z0-9]{10}$/i.test(segment) || /^\d+$/.test(segment)) continue;
+      if (GENERIC_SEGMENTS.has(segment.toLowerCase())) continue;
+      const words = segment.replace(/[-_+]+/g, ' ').replace(/\s+/g, ' ').trim();
+      if (words.length < 3) continue;
+      return (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, 140);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function storeNameFromUrl(url: string): string | null {
   try {
     const host = new URL(url).host.replace(/^www\./, '');
@@ -151,28 +190,31 @@ function mapMicrolink(payload: {
   };
 }
 
+function partialFromUrl(url: string): MetadataResult {
+  const asin = isAmazonUrl(url) ? amazonAsin(url) : null;
+  return {
+    ok: true,
+    data: {
+      title: titleFromUrl(url) ?? '',
+      imageUrl: asin ? amazonImageUrl(asin) : null,
+      storeName: storeNameFromUrl(url),
+      priceCents: null,
+      url,
+      partial: true,
+    },
+  };
+}
+
 export async function fetchMetadata(rawUrl: string, options: { timeoutMs?: number } = {}): Promise<MetadataResult> {
   const { timeoutMs = 8000 } = options;
   const url = normalizeUrl(rawUrl);
   if (!url) return { ok: false, reason: 'invalid_url' };
 
-  // The free reader refuses marketplaces that need a regional proxy — Amazon (every TLD),
-  // PcComponentes and other big shops answer HTTP 400 `EPROXYNEEDED`. For Amazon we still have
-  // the store name and the cover image from the ASIN, so answer without calling the API at all.
-  if (isAmazonUrl(url)) {
-    const asin = amazonAsin(url);
-    return {
-      ok: true,
-      data: {
-        title: '',
-        imageUrl: asin ? amazonImageUrl(asin) : null,
-        storeName: storeNameFromUrl(url) ?? 'Amazon',
-        priceCents: null,
-        url,
-        partial: true,
-      },
-    };
-  }
+  // Every large shop (Amazon, AliExpress, El Corte Inglés, PcComponentes, Zara, Decathlon…)
+  // refuses the public readers — proxy needed, antibot, CAPTCHA or a daily quota — so the
+  // useful path is what the URL itself carries. Amazon also has a predictable cover image from
+  // its ASIN; the rest gets the store name and a title guessed from the slug, always editable.
+  if (isAmazonUrl(url)) return partialFromUrl(url);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -181,25 +223,32 @@ export async function fetchMetadata(rawUrl: string, options: { timeoutMs?: numbe
       `https://api.microlink.io/?url=${encodeURIComponent(url)}&meta=true`,
       { signal: controller.signal },
     );
-    if (!response.ok) {
-      return { ok: false, reason: response.status === 429 ? 'rate_limited' : 'blocked' };
+    if (!response.ok) return partialFromUrl(url);
+    let body: { status?: string; data?: Parameters<typeof mapMicrolink>[0] };
+    try {
+      body = (await response.json()) as typeof body;
+    } catch {
+      return partialFromUrl(url);
     }
-    const body = (await response.json()) as { status?: string; data?: Parameters<typeof mapMicrolink>[0] };
-    if (body.status !== 'success' || !body.data) return { ok: false, reason: 'unparsable' };
+    if (body.status !== 'success' || !body.data) return partialFromUrl(url);
 
     const mapped = mapMicrolink(body.data);
+    const title = mapped.title || titleFromUrl(url) || '';
     return {
       ok: true,
       data: {
         ...mapped,
+        title,
         storeName: mapped.storeName ?? storeNameFromUrl(url),
         priceCents: null,
         url,
+        // An empty title or image means the page was refused or returned a shell (CAPTCHA): say
+        // so instead of pretending the wish has everything.
+        partial: !mapped.title || !mapped.imageUrl,
       },
     };
-  } catch (error) {
-    const aborted = error instanceof Error && error.name === 'AbortError';
-    return { ok: false, reason: aborted ? 'timeout' : 'network' };
+  } catch {
+    return partialFromUrl(url);
   } finally {
     clearTimeout(timer);
   }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   amazonAsin,
   amazonImageUrl,
@@ -6,6 +6,7 @@ import {
   fetchMetadata,
   isAmazonUrl,
   storeNameFromUrl,
+  titleFromUrl,
 } from './metadata';
 
 describe('the domain of a link', () => {
@@ -71,4 +72,37 @@ describe('Amazon links, which the reader refuses', () => {
     expect(result.data.url).toBe('https://www.amazon.es/dp/B08N5WRWNW');
     expect(result.data.partial).toBe(true);
   });
+});
+
+describe('the title guessed from the URL', () => {
+  it('reads the product slug of the big shops', () => {
+    expect(titleFromUrl('https://www.pccomponentes.com/samsung-galaxy-s24')).toBe('Samsung galaxy s24');
+    expect(titleFromUrl('https://www.zara.com/es/es/camiseta-basica-p0001.html')).toBe('Camiseta basica');
+    expect(titleFromUrl('https://www.decathlon.es/es/p/zapatillas-running/id_1234567')).toBe(
+      'Zapatillas running',
+    );
+    expect(titleFromUrl('https://www.elcorteingles.es/electronica/A12345678-televisor/')).toBe(
+      'Televisor',
+    );
+  });
+
+  it('gives up on paths that are only an ASIN or codes', () => {
+    expect(titleFromUrl('https://www.amazon.es/dp/B08N5WRWNW')).toBeNull();
+    expect(titleFromUrl('https://www.amazon.es/')).toBeNull();
+    expect(titleFromUrl('https://es.aliexpress.com/item/1005006123456789.html')).toBeNull();
+  });
+
+  it('still fills a wish when the reader refuses', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('blocked')));
+    const result = await fetchMetadata('https://www.pccomponentes.com/samsung-galaxy-s24');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.storeName).toBe('PcComponentes');
+    expect(result.data.title).toBe('Samsung galaxy s24');
+    expect(result.data.partial).toBe(true);
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });

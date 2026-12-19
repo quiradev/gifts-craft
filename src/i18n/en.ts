@@ -328,7 +328,7 @@ export const en = {
   'wishForm.metadataFailed': 'That store does not allow automatic reading (Amazon and other large shops block it). Fill it in by hand, it takes ten seconds.',
   'wishForm.metadataRateLimited': 'The link reader got too many requests. Wait a minute and try again.',
   'wishForm.metadataInvalid': 'That does not look like a valid URL. Copy the full address, including https://.',
-  'wishForm.metadataPartial': 'Link read. The store does not allow reading the title: type it yourself; the shop and image are already set.',
+  'wishForm.metadataPartial': 'Link read only partly: the store blocks automated reading. The shop and, when it could be guessed, the title and photo are filled in; check them and type the real name if needed.',
   'wishForm.description': 'Notes',
   'wishForm.category': 'Category',
   'wishForm.categoryHint': 'Tap one or type your own; it is what the list filters by later.',

@@ -333,7 +333,7 @@ export const es: Record<keyof typeof en, string> = {
   'wishForm.metadataFailed': 'Esa tienda no deja leer el enlace automáticamente (Amazon y otras grandes lo bloquean). Rellénalo a mano, son diez segundos.',
   'wishForm.metadataRateLimited': 'El lector de enlaces ha recibido demasiadas peticiones. Espera un minuto y vuelve a intentarlo.',
   'wishForm.metadataInvalid': 'Ese enlace no parece una URL válida. Copia la dirección completa, con https://.',
-  'wishForm.metadataPartial': 'Enlace leído. La tienda no deja leer el título: escríbelo tú; la tienda y la imagen ya están puestas.',
+  'wishForm.metadataPartial': 'Enlace leído a medias: la tienda bloquea la lectura de la ficha. Ya están la tienda y, si se podía deducir, el título y la foto; revísalos y pon el nombre real si hace falta.',
   'wishForm.description': 'Notas',
   'wishForm.category': 'Categoría',
   'wishForm.categoryHint': 'Toca una o escribe la tuya; sirve para filtrar la lista después.',
