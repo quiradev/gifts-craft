@@ -139,7 +139,16 @@ function recordFinancialTransition(input: {
 
 export function subscribeWishes(
   groupId: string,
-  scope: { viewerUid: string; memberUids: string[] },
+  scope: {
+    viewerUid: string;
+    memberUids: string[];
+    /**
+     * Recipients whose lists the draw gate allows, or absent outside draw groups. When present
+     * the queries carry `where('recipientUid','==', …)` because Firestore cannot prove a
+     * data-dependent read rule on an unconstrained list (rules are not filters).
+     */
+    listRecipients?: string[];
+  },
   onChange: (wishes: Wish[]) => void,
   options: { eager?: boolean; onError?: (code: string) => void } = {},
 ): WishFeed {
@@ -247,16 +256,37 @@ export function subscribeWishes(
       },
     );
 
-  const unsubs: (() => void)[] = [
-    listen(collection(firestore, 'groups', groupId, 'wishes'), 'wishes', 'wishes', true),
-  ];
-  for (const recipientUid of scope.memberUids) {
+  const gatedRecipients = scope.listRecipients ? [...new Set(scope.listRecipients)] : null;
+  const otherRecipients = (
+    gatedRecipients ?? scope.memberUids
+  ).filter((recipientUid) => recipientUid !== scope.viewerUid);
+
+  const unsubs: (() => void)[] = [];
+  if (gatedRecipients) {
+    for (const recipientUid of gatedRecipients) {
+      unsubs.push(
+        listen(
+          query(
+            collection(firestore, 'groups', groupId, 'wishes'),
+            where('recipientUid', '==', recipientUid),
+          ),
+          `wishes/${recipientUid}`,
+          `wishes/${recipientUid}`,
+          true,
+        ),
+      );
+    }
+  } else {
+    unsubs.push(
+      listen(collection(firestore, 'groups', groupId, 'wishes'), 'wishes', 'wishes', true),
+    );
+  }
+  for (const recipientUid of otherRecipients) {
     // The viewer's own bucket is not queried: it is theirs to fill, not to read, and asking for it
     // is the one query the rules deny. Both routes under somebody else's recipient are read:
     // - `surprises` — the group's surprises, everyone but the recipient;
     // - `ideas` — the proposals whose `viewerUids` name this viewer, which is the one filter
     //   Firestore can prove from a document's own fields (the rules answer exactly this query).
-    if (recipientUid === scope.viewerUid) continue;
     unsubs.push(
       listen(
         collection(firestore, 'groups', groupId, 'recipientWishes', recipientUid, 'surprises'),

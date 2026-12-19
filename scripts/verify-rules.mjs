@@ -2896,6 +2896,162 @@ async function main() {
   await check('the group can still be closed with no creator inside (an admin does it)', () =>
     deleteDoc(groupRef), { allow: true });
 
+  // ── el corte del sorteo 1:1 en las reglas ───────────────────────────────────
+  // Antes del sorteo nadie lee ni reserva la lista de otro; después, solo el asignado. Se monta
+  // un grupo `secret_santa` con el bypass de administración (seedRaw) y se pregunta como miembros.
+  const drawGroupId = `${groupRef.id}-draw`;
+  const drawCode = `${suffix.slice(-4).toUpperCase()}DR`.padEnd(6, 'X');
+  const drawWishBy = (label) => `draw-${label}-${suffix}`;
+  const drawWishOwner = drawWishBy('owner');
+  const drawWishMember = drawWishBy('member');
+  const drawWishOther = drawWishBy('other');
+  const drawWishIds = [drawWishOwner, drawWishMember, drawWishOther];
+  const drawState = (recipientUid, id) => ({
+    recipientUid,
+    status: 'available',
+    isSurprise: false,
+    priceCents: null,
+    reservedByUid: null,
+    buyers: [],
+    buyerUids: [],
+    openForMoreCollaborators: false,
+    maxCollaborators: null,
+    boughtAt: null,
+    boughtByUid: null,
+    revision: 0,
+    updatedAt: new Date(),
+  });
+  const seedDrawGroup = async (assignments) => {
+    await seedRaw(`groups/${drawGroupId}`, {
+      name: 'Sorteo gate',
+      inviteCode: drawCode,
+      ownerUid: owner.uid,
+      adminUids: [],
+      memberUids: [owner.uid, member.uid, other.uid],
+      memberCount: 3,
+      settings: { mode: 'secret_santa', topology: 'one_to_one' },
+      exclusions: [],
+      assignments,
+      assignedAt: new Date(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    for (const [record, role] of [[owner, 'owner'], [member, 'member'], [other, 'member']]) {
+      await seedRaw(`groups/${drawGroupId}/members/${record.uid}`, {
+        uid: record.uid,
+        displayName: `Test ${role}`,
+        photoURL: '',
+        role,
+        inviteCode: drawCode,
+        joinedAt: new Date(),
+      });
+    }
+    await seedRaw(`invites/${drawCode}`, {
+      groupId: drawGroupId,
+      groupName: 'Sorteo gate',
+      createdByUid: owner.uid,
+      revoked: false,
+      uses: 0,
+      createdAt: new Date(),
+    });
+    for (const [record, id] of [[owner, drawWishOwner], [member, drawWishMember], [other, drawWishOther]]) {
+      await seedRaw(`groups/${drawGroupId}/wishes/${id}`, {
+        recipientUid: record.uid,
+        createdByUid: record.uid,
+        audience: 'group',
+        title: `Deseo de ${record === owner ? 'owner' : record === member ? 'member' : 'other'}`,
+        description: null,
+        category: null,
+        url: null,
+        imageUrl: null,
+        storeName: null,
+        priority: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      await seedRaw(`groups/${drawGroupId}/wishes/${id}/private/state`, drawState(record.uid));
+    }
+  };
+  await seedDrawGroup({});
+  await signInAs(member);
+  const drawWishes = collection(db, 'groups', drawGroupId, 'wishes');
+
+  await check('before the draw a member loads their own list', () =>
+    getDocs(query(drawWishes, where('recipientUid', '==', member.uid))), { allow: true });
+  await check('before the draw a member CANNOT load another list by query', () =>
+    getDocs(query(drawWishes, where('recipientUid', '==', other.uid))), { allow: false });
+  await check('before the draw a member CANNOT list the whole collection', () =>
+    getDocs(drawWishes), { allow: false });
+  await check('before the draw a member CANNOT read another list item', () =>
+    getDoc(doc(db, 'groups', drawGroupId, 'wishes', drawWishOther)), { allow: false });
+  await check('before the draw a member CANNOT read another buyer space', () =>
+    getDoc(doc(db, 'groups', drawGroupId, 'wishes', drawWishOther, 'private', 'state')), { allow: false });
+  await check('before the draw a member CANNOT reserve another list item', () => {
+    const ref = doc(db, 'groups', drawGroupId, 'wishes', drawWishOther, 'private', 'state');
+    return updateDoc(ref, {
+      status: 'reserved',
+      reservedByUid: member.uid,
+      buyers: [{ uid: member.uid, alias: '#1', amountCents: null, paid: false }],
+      buyerUids: [member.uid],
+      openForMoreCollaborators: false,
+      revision: 1,
+      updatedAt: serverTimestamp(),
+    });
+  }, { allow: false });
+  await check('before the draw a member CANNOT read another user’s surprises', () =>
+    getDocs(collection(db, 'groups', drawGroupId, 'recipientWishes', other.uid, 'surprises')), { allow: false });
+
+  await seedDrawGroup({
+    [member.uid]: [other.uid],
+    [owner.uid]: [member.uid],
+    [other.uid]: [owner.uid],
+  });
+  await signInAs(member);
+
+  await check('after the draw a member CAN load the assigned list by query', () =>
+    getDocs(query(drawWishes, where('recipientUid', '==', other.uid))), { allow: true });
+  await check('after the draw a member CANNOT load a list they were not assigned', () =>
+    getDocs(query(drawWishes, where('recipientUid', '==', owner.uid))), { allow: false });
+  await check('after the draw a member CANNOT read an unassigned wish item', () =>
+    getDoc(doc(db, 'groups', drawGroupId, 'wishes', drawWishOwner)), { allow: false });
+  await check('after the draw a member CAN read the assigned wish item', () =>
+    getDoc(doc(db, 'groups', drawGroupId, 'wishes', drawWishOther)), { allow: true });
+  await check('after the draw a member CAN read the assigned buyer space', () =>
+    getDoc(doc(db, 'groups', drawGroupId, 'wishes', drawWishOther, 'private', 'state')), { allow: true });
+  await check('after the draw a member CANNOT read an unassigned buyer space', () =>
+    getDoc(doc(db, 'groups', drawGroupId, 'wishes', drawWishOwner, 'private', 'state')), { allow: false });
+  await check('after the draw the assigned giver CAN reserve the assigned wish', () => {
+    const ref = doc(db, 'groups', drawGroupId, 'wishes', drawWishOther, 'private', 'state');
+    return updateDoc(ref, {
+      status: 'reserved',
+      reservedByUid: member.uid,
+      buyers: [{ uid: member.uid, alias: '#1', amountCents: null, paid: false }],
+      buyerUids: [member.uid],
+      openForMoreCollaborators: false,
+      revision: 1,
+      updatedAt: serverTimestamp(),
+    });
+  }, { allow: true });
+  await signInAs(owner);
+  await check('after the draw a non-assigned member CANNOT reserve somebody else’s wish', () => {
+    const ref = doc(db, 'groups', drawGroupId, 'wishes', drawWishOther, 'private', 'state');
+    return updateDoc(ref, {
+      status: 'reserved',
+      reservedByUid: owner.uid,
+      buyers: [{ uid: owner.uid, alias: '#1', amountCents: null, paid: false }],
+      buyerUids: [owner.uid],
+      openForMoreCollaborators: false,
+      revision: 2,
+      updatedAt: serverTimestamp(),
+    });
+  }, { allow: false });
+  await check('after the draw a member CAN read the assigned bucket of surprises', () => {
+    const target = collection(db, 'groups', drawGroupId, 'recipientWishes', other.uid, 'surprises');
+    return signInAs(member).then(() => getDocs(target));
+  }, { allow: true });
+
+  await cleanup(drawGroupId, drawWishIds, drawCode);
+
   const cleanupReport = await cleanup(groupRef.id, [wishRef.id, wish2Ref.id, legacyWishId], code, logRef.id);
 
   for (const record of [owner, member, other, guest]) {

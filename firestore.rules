@@ -147,6 +147,44 @@ service cloud.firestore {
       return groupData(gid).get('settings', {}).get(key, fallback);
     }
 
+    // ── reparto (sorteo 1:1) ────────────────────────────────────────────────────
+    // En Amigo invisible (o cualquier grupo uno a uno) el emparejamiento sale del sorteo que
+    // vive en `groups/{gid}.assignments`. Antes del sorteo nadie ha visto la lista de otro; después,
+    // cada miembro solo lee la de la persona que le tocó (docs/MODES-AND-VISIBILITY.md §5.2).
+    // El cliente acompaña con consultas `where('recipientUid','==', ...)` para que Firestore pueda
+    // demostrar la regla en `list` (las reglas no filtran documentos).
+    function drawGated(gid) {
+      let s = groupData(gid).get('settings', {});
+      return s.get('mode', 'custom') == 'secret_santa'
+        || s.get('topology', 'directed') == 'one_to_one';
+    }
+
+    function assignedRecipients(gid) {
+      return groupData(gid).get('assignments', {}).get(uid(), []);
+    }
+
+    // Quien puede leer la lista de `rid`: su dueño, y en un grupo sin sorteo, cualquier miembro.
+    function canReadRecipientList(gid, rid) {
+      let g = groupData(gid);
+      let s = g.get('settings', {});
+      let gated = s.get('mode', 'custom') == 'secret_santa'
+        || s.get('topology', 'directed') == 'one_to_one';
+      return !gated
+        || rid == uid()
+        || rid in g.get('assignments', {}).get(uid(), []);
+    }
+
+    // Quien puede tocar el espacio de compra de un regalo para `rid`: en un sorteo solo quien
+    // tiene asignado a esa persona (el destinatario nunca, y por eso va aparte en cada regla).
+    function canBuyForRecipient(gid, rid) {
+      let g = groupData(gid);
+      let s = g.get('settings', {});
+      let gated = s.get('mode', 'custom') == 'secret_santa'
+        || s.get('topology', 'directed') == 'one_to_one';
+      return !gated
+        || rid in g.get('assignments', {}).get(uid(), []);
+    }
+
     // ── settings shape ────────────────────────────────────────────────────────
     // The settings object feeds almost every other rule in this file, and nothing checked its
     // contents: a preset name nobody knows, or a string where cents belong, flowed into each
@@ -711,7 +749,11 @@ service cloud.firestore {
     // would break listing for the recipient. Surprise gifts need their own path, not an
     // `audience` field (docs/DATA-MODEL.md).
     match /groups/{gid}/wishes/{wishId} {
-      allow read: if isMember(gid);
+      // A list is private until the draw names its giver: own list always, other lists only in
+      // groups without a draw or for the person the draw assigned to the caller.
+      allow read: if isMember(gid) && resource.data.recipientUid == uid();
+      allow read: if isMember(gid) && !drawGated(gid);
+      allow read: if isMember(gid) && resource.data.recipientUid in assignedRecipients(gid);
 
       allow create: if isMember(gid)
         && request.resource.data.createdByUid == uid()
@@ -748,7 +790,9 @@ service cloud.firestore {
       // instead of cosmetic — and the answer comes from the parent wish, not from the copy
       // this document carries.
       match /private/{docId} {
-        allow read: if isMember(gid) && uid() != wishRecipient(gid, wishId);
+        allow read: if isMember(gid)
+          && uid() != wishRecipient(gid, wishId)
+          && canReadRecipientList(gid, wishRecipient(gid, wishId));
 
         // Placeholder only. `buyerUids` mirrors the buyers' uids because rules v2 cannot map
         // over a list of maps; it is what makes "one of the buyers" expressible below.
@@ -766,6 +810,8 @@ service cloud.firestore {
           && (uid() != wishRecipientAfter(gid, wishId)
               || (!exists(wishRef(gid, wishId))
                   && getAfter(wishRef(gid, wishId)).data.createdByUid == uid()))
+          && (uid() == wishRecipientAfter(gid, wishId)
+              || canBuyForRecipient(gid, wishRecipientAfter(gid, wishId)))
           && request.resource.data.status == 'available'
           && request.resource.data.get('revision', 0) == 0
           && request.resource.data.buyers == []
@@ -915,8 +961,12 @@ service cloud.firestore {
              ])
           && request.resource.data.get('revision', 0) >= resource.data.get('revision', 0)
           && (
+               // available → reserved: the first buyer. In a draw only the giver the sorteo
+               // assigned to this recipient may take it; the check sits after the status so
+               // every other move fails before spending a group read.
                (resource.data.status == 'available'
                  && request.resource.data.status == 'reserved'
+                 && canBuyForRecipient(gid, wishRecipient(gid, wishId))
                  && request.resource.data.buyers.size() == 1
                  && request.resource.data.buyers[0].uid == uid()
                  && request.resource.data.buyerUids == [uid()]
@@ -1040,7 +1090,7 @@ service cloud.firestore {
       // its recipient or its author, not an admin (T49) — and pinned in shape and size: JPEG, PNG
       // or WebP base64, at most 600 000 characters, four known fields.
       match /media/{mediaId} {
-        allow read: if isMember(gid);
+        allow read: if isMember(gid) && canReadRecipientList(gid, wishRecipient(gid, wishId));
 
         allow create, update: if isMember(gid)
           && mediaId == 'photo'
@@ -1061,9 +1111,11 @@ service cloud.firestore {
       match /comments/{commentId} {
         allow read: if isMember(gid)
           && uid() != wishRecipient(gid, wishId)
+          && canReadRecipientList(gid, wishRecipient(gid, wishId))
           && canCommentOnWish(gid, wishId);
         allow create: if isMember(gid)
           && uid() != wishRecipient(gid, wishId)
+          && canReadRecipientList(gid, wishRecipient(gid, wishId))
           && canCommentOnWish(gid, wishId)
           && validComment(request.resource.data);
         allow update: if isMember(gid)
@@ -1142,10 +1194,11 @@ service cloud.firestore {
     //
     // Read: every member except `rid`. Written by its author while the list is not closed.
     match /groups/{gid}/recipientWishes/{rid}/surprises/{wishId} {
-      allow read: if isMember(gid) && uid() != rid;
+      allow read: if isMember(gid) && uid() != rid && canReadRecipientList(gid, rid);
 
       allow create: if isMember(gid)
         && uid() != rid
+        && canReadRecipientList(gid, rid)
         && request.resource.data.createdByUid == uid()
         && request.resource.data.recipientUid == rid
         // `strict_list`: everybody tends only their own list, so no surprise exists at all.
@@ -1159,6 +1212,7 @@ service cloud.firestore {
       // field whitelist is the same as a normal item's: no price, no recipient.
       allow update: if isMember(gid)
         && uid() != rid
+        && canReadRecipientList(gid, rid)
         && uid() == resource.data.createdByUid
         && changedKeys().hasOnly([
              'title', 'description', 'category', 'url', 'imageUrl', 'storeName', 'priority', 'updatedAt',
@@ -1172,7 +1226,7 @@ service cloud.firestore {
         && (uid() == resource.data.createdByUid || isAdmin(gid));
 
       match /private/{docId} {
-        allow read: if isMember(gid) && uid() != rid;
+        allow read: if isMember(gid) && uid() != rid && canReadRecipientList(gid, rid);
 
         // Placeholder only. `buyerUids` mirrors the buyers' uids because rules v2 cannot map
         // over a list of maps; it is what makes "one of the buyers" expressible below.
@@ -1432,7 +1486,9 @@ service cloud.firestore {
       // except that the person it is for is kept out of it too: words on the face and the picture
       // beside it must not disagree about who may see the gift.
       match /media/{mediaId} {
-        allow read: if isMember(gid) && uid() != rid;
+        // Read: same audience as the surprise — the group minus its recipient, and in a draw
+        // only the person the draw assigned to them.
+        allow read: if isMember(gid) && uid() != rid && canReadRecipientList(gid, rid);
 
         allow create, update: if isMember(gid)
           && uid() != rid
@@ -1451,9 +1507,10 @@ service cloud.firestore {
       // Comentarios de coordinación de una sorpresa: la misma audiencia que la sorpresa, nunca
       // el destinatario. Autor para editar y borrar; un admin puede borrar.
       match /comments/{commentId} {
-        allow read: if isMember(gid) && uid() != rid && canCommentOnSurprise(gid, rid, wishId);
+        allow read: if isMember(gid) && uid() != rid && canReadRecipientList(gid, rid) && canCommentOnSurprise(gid, rid, wishId);
         allow create: if isMember(gid)
           && uid() != rid
+          && canReadRecipientList(gid, rid)
           && canCommentOnSurprise(gid, rid, wishId)
           && validComment(request.resource.data);
         allow update: if isMember(gid)
@@ -1484,10 +1541,12 @@ service cloud.firestore {
       // is checked again: a list that lies must not open the box), not an admin.
       allow read: if isMember(gid)
         && uid() != rid
-        && uid() in resource.data.get('viewerUids', []);
+        && uid() in resource.data.get('viewerUids', [])
+        && canReadRecipientList(gid, rid);
 
       allow create: if isMember(gid)
         && uid() != rid
+        && canReadRecipientList(gid, rid)
         && request.resource.data.createdByUid == uid()
         && request.resource.data.recipientUid == rid
         && request.resource.data.type == 'idea'
@@ -1507,6 +1566,7 @@ service cloud.firestore {
       // the people they told. An admin is absent, as over every wish (T49).
       allow update: if isMember(gid)
         && uid() != rid
+        && canReadRecipientList(gid, rid)
         && uid() == resource.data.createdByUid
         && changedKeys().hasOnly([
              'title', 'description', 'category', 'url', 'imageUrl', 'storeName', 'priority',

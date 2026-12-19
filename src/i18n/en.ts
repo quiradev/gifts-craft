@@ -70,9 +70,9 @@ export const en = {
   'invite.landing.body': 'Sign in with Google to see the invitation and join. You will come back to this page.',
   'invite.confirm.title': 'Join {group}?',
   'invite.confirm.body':
-    "You will join as {user}. You will see everyone's wish lists, and yours will be there for the others.",
+    'You will join as {user}. You will have your wish list and see the ones the group mode allows.',
   'invite.confirm.bodyNoName':
-    "You will see everyone's wish lists, and yours will be there for the others.",
+    'You will have your wish list and see the ones the group mode allows.',
   'invite.join': 'Join the group',
   'invite.joining': 'Joining…',
   'invite.decline': 'Not now',
@@ -237,6 +237,14 @@ export const en = {
   'wishes.filter.all': 'All',
   'wishes.filter.noneInCategory': 'Nothing under “{category}”.',
   'wishes.openMine': 'View my list',
+  'wishes.lock.untilDraw.title': 'Lists locked until the draw',
+  'wishes.lock.untilDraw.body':
+    'The draw has not been run yet. You can prepare your own list, but until it is drawn nobody sees anyone else’s list and nothing can be reserved.',
+  'wishes.lock.notAssigned.title': 'This list is not yours to see',
+  'wishes.lock.notAssigned.body':
+    'In a Secret Santa you can only see the list of the person the draw assigned to you.',
+  'wishes.lock.notAssigned.bodyNamed':
+    'In a Secret Santa you can only see the list of {name}, the person the draw assigned to you.',
   'member.title': '{name}',
   'group.back': 'Back to the group',
   'member.back': 'Back to the lists',

@@ -11,6 +11,9 @@ import { wishImageSrc } from '../../lib/wishes';
 import { inCategory } from '../../lib/categories';
 import { coordinationAvailable } from '../../lib/coordination';
 import { categoriesOf } from '../../lib/memberPage';
+import { canViewMemberList, canViewWishList, listableMembers } from '../../lib/drawGate';
+import type { WishListGate } from '../../lib/drawGate';
+import { ListLock } from '../../components/ListLock';
 import type { ViewerRole, Wish } from '../../lib/wishes';
 import type { GroupSettings } from '../../lib/settings';
 import type { Member } from '../../data/groups';
@@ -27,6 +30,7 @@ export function WishesTab({
   role,
   customImages,
   hiddenForMe,
+  gate,
   onWatchWish,
   onError,
   onInfo,
@@ -49,6 +53,11 @@ export function WishesTab({
    * so the group screen subscribes to the number alone (`data/hiddenWishes.ts`).
    */
   hiddenForMe: number;
+  /**
+   * In a draw group the other lists stay locked until the draw assigns one, and afterwards only
+   * the assigned recipient's list is visible (`lib/drawGate.ts`).
+   */
+  gate: WishListGate;
   /** Opens the buyer-space listener for one wish; the card calls it when it scrolls in. */
   onWatchWish: (wishId: string) => void;
   onError: (message: string) => void;
@@ -75,15 +84,24 @@ export function WishesTab({
   const [category, setCategory] = useState<string | null>(null);
 
   // Keep the opened wish in sync with the live snapshot (someone else may reserve it).
-  const live = opened ? (wishes.find((wish) => wish.id === opened.id) ?? opened) : null;
+  const liveRaw = opened ? (wishes.find((wish) => wish.id === opened.id) ?? opened) : null;
+  // If the draw is cleared while a sheet is open, the list it belongs to stops being theirs.
+  const live = liveRaw && canViewWishList(gate, viewerUid, liveRaw.recipientUid) ? liveRaw : null;
   // The edit sheet reads the same snapshot, so a co-author's change shows up in it too.
   const edited = editing ? (wishes.find((wish) => wish.id === editing.id) ?? editing) : null;
 
-  const categories = categoriesOf(wishes);
+  const categories = categoriesOf(
+    wishes.filter(
+      (wish) => wish.recipientUid === viewerUid || listableMembers(gate, members, viewerUid).some((member) => member.uid === wish.recipientUid),
+    ),
+  );
   const mine = wishes.filter((wish) => wish.recipientUid === viewerUid);
   /** What survives the filter. `null` is "all", which is also where an uncategorised wish lives. */
   const inView = (wish: Wish) => inCategory(wish, category);
-  const others = members.filter((member) => member.uid !== viewerUid);
+  const others = listableMembers(gate, members, viewerUid);
+  const avoidMembers = members.filter(
+    (member) => member.uid === viewerUid || canViewMemberList(gate, viewerUid, member.uid),
+  );
   const coordination = coordinationAvailable(settings);
   const roomCounts = useRoomCounts(groupId, others.map((member) => member.uid), coordination);
 
@@ -113,6 +131,8 @@ export function WishesTab({
         </div>
       </div>
 
+      {gate.kind === 'locked' ? <ListLock reason="untilDraw" /> : null}
+
       {/* Dos vistas del mismo tablero, un botón para cambiar. En el móvil ocupa el ancho entero
           (dos mitades grandes para el pulgar); desde `sm` son dos píldoras del tamaño de su texto. */}
       <div
@@ -136,7 +156,7 @@ export function WishesTab({
       </div>
 
       {board === 'avoid' ? (
-        <AvoidBoard groupId={groupId} members={members} viewerUid={viewerUid} />
+        <AvoidBoard groupId={groupId} members={avoidMembers} viewerUid={viewerUid} />
       ) : (
         <>
           {/* The categories the group actually wrote, as one row of chips. It is a filter, not a

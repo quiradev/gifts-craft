@@ -7,15 +7,18 @@ import {
   getDoc,
   getDocs,
   increment,
+  query,
   runTransaction,
   serverTimestamp,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { normalizeSettings } from '../lib/settings';
 import type { GroupSettings } from '../lib/settings';
 import { validateAssignments } from '../lib/draw';
+import { wishListGate } from '../lib/drawGate';
 import { settingFieldsDetail } from '../lib/events';
 import { logEvent } from './events';
 import type { Exclusion, Group } from './groups';
@@ -32,6 +35,40 @@ import { AppError } from './groups';
 function requireDb() {
   if (!db) throw new AppError('unavailable');
   return db;
+}
+
+/**
+ * The wish faces the caller's rules allow them to list. Outside a draw group that is the whole
+ * collection; in Secret Santa, Firestore only proves a `where('recipientUid', '==', …)` query for
+ * the caller's own list and the assigned recipient's, so the admin clean-up paths walk those two
+ * instead of asking for a collection the rules refuse.
+ */
+async function visibleWishDocs(
+  firestore: ReturnType<typeof requireDb>,
+  groupId: string,
+  viewerUid: string,
+  group: Pick<Group, 'settings' | 'assignments'>,
+) {
+  const gate = wishListGate({
+    settings: group.settings,
+    viewerUid,
+    assignments: group.assignments,
+  });
+  if (gate.kind === 'open') {
+    return getDocs(collection(firestore, 'groups', groupId, 'wishes'));
+  }
+  const recipients = gate.kind === 'locked' ? [viewerUid] : [viewerUid, gate.recipientUid];
+  const snapshots = await Promise.all(
+    recipients.map((recipientUid) =>
+      getDocs(
+        query(
+          collection(firestore, 'groups', groupId, 'wishes'),
+          where('recipientUid', '==', recipientUid),
+        ),
+      ).catch(() => null),
+    ),
+  );
+  return { docs: snapshots.flatMap((snapshot) => snapshot?.docs ?? []) };
 }
 
 export async function updateGroupSettings(input: {
@@ -209,23 +246,31 @@ export async function leaveGroup(
   successorUid?: string | null,
 ): Promise<void> {
   const firestore = requireDb();
+  const groupRef = doc(firestore, 'groups', groupId);
+  const groupSnap = await getDoc(groupRef);
+  if (!groupSnap.exists()) throw new AppError('unavailable');
+  const group = groupSnap.data() as Group;
   const batch = writeBatch(firestore);
 
   // Lo único que se va con quien se marcha es su lista de deseos, menos lo que ya lleva dinero:
   // lo pagado es un hecho y no lo edita una salida. Y sus reservas sin pagar se liberan, o la
   // cuota de los demás seguiría contando a quien no está.
-  const wishes = await getDocs(collection(firestore, 'groups', groupId, 'wishes'));
-  const states = await Promise.all(
+  const wishes = await visibleWishDocs(firestore, groupId, uid, group);
+  const stateSnaps = await Promise.all(
     wishes.docs.map((wish) =>
-      getDoc(doc(firestore, 'groups', groupId, 'wishes', wish.id, 'private', 'state')),
+      getDoc(doc(firestore, 'groups', groupId, 'wishes', wish.id, 'private', 'state')).catch(() => null),
     ),
   );
   wishes.docs.forEach((wish, index) => {
     const face = wish.data() as WishFaceDoc;
-    const state = states[index]?.data() as WishStateDoc | undefined;
+    const stateSnap = stateSnaps[index];
+    const state = stateSnap?.data() as WishStateDoc | undefined;
     const paid = state?.status === 'bought';
 
     if (face.recipientUid === uid) {
+      // Reading your own buyer space is denied by design. If it could not be read, keep the wish:
+      // deleting a present that might already be paid is worse than leaving it for an admin.
+      if (!stateSnap) return;
       if (!paid) {
         batch.delete(doc(firestore, 'groups', groupId, 'wishes', wish.id, 'private', 'state'));
         batch.delete(wish.ref);
@@ -347,7 +392,7 @@ export async function deleteGroupCascade(groupId: string, requesterUid: string):
    */
   const [members, wishes] = await Promise.all([
     getDocs(collection(firestore, 'groups', groupId, 'members')),
-    getDocs(collection(firestore, 'groups', groupId, 'wishes')),
+    visibleWishDocs(firestore, groupId, requesterUid, group),
   ]);
 
   /**
@@ -359,7 +404,7 @@ export async function deleteGroupCascade(groupId: string, requesterUid: string):
    */
   const surpriseBuckets = await Promise.all(
     members.docs.map((member) =>
-      getDocs(collection(firestore, 'groups', groupId, 'recipientWishes', member.id, 'surprises')),
+      getDocs(collection(firestore, 'groups', groupId, 'recipientWishes', member.id, 'surprises')).catch(() => null),
     ),
   );
 
@@ -388,7 +433,7 @@ export async function deleteGroupCascade(groupId: string, requesterUid: string):
   );
   const surpriseComments = await Promise.all(
     surpriseBuckets.flatMap((bucket) =>
-      bucket.docs.map((surprise) =>
+      (bucket?.docs ?? []).map((surprise) =>
         getDocs(collection(firestore, `${surprise.ref.path}/comments`)).catch(() => null),
       ),
     ),
@@ -404,7 +449,7 @@ export async function deleteGroupCascade(groupId: string, requesterUid: string):
       wish.ref,
     ]),
     ...surpriseBuckets.flatMap((bucket) =>
-      bucket.docs.flatMap((surprise) => [
+      (bucket?.docs ?? []).flatMap((surprise) => [
         doc(firestore, `${surprise.ref.path}/private/state`),
         surprise.ref,
       ]),

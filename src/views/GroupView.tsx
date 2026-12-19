@@ -24,6 +24,8 @@ import { useAssociations } from '../lib/useAssociations';
 import { MemberPage } from './group/MemberPage';
 import { SecretRoom } from './group/SecretRoom';
 import { coordinationAvailable } from '../lib/coordination';
+import { canViewMemberList, wishListGate } from '../lib/drawGate';
+import { ListLock } from '../components/ListLock';
 import { RevealOverlay } from '../components/RevealOverlay';
 import { GroupRules } from '../components/GroupRules';
 import { GroupHeader } from '../components/GroupHeader';
@@ -200,11 +202,38 @@ export function GroupView({
     .map((member) => member.uid)
     .sort()
     .join(',');
+  const viewerUid = user?.uid ?? '';
+  /**
+   * Which other lists the viewer may see: all of them outside draw groups, none before the draw,
+   * and only the assigned recipient's afterwards (`lib/drawGate.ts`).
+   */
+  const gate = useMemo(
+    () =>
+      wishListGate({
+        settings: group?.settings ?? null,
+        viewerUid,
+        assignments: group?.assignments,
+      }),
+    [group?.settings, group?.assignments, viewerUid],
+  );
+  /**
+   * In a draw group Firestore only lets the viewer query their own list and the assigned
+   * recipient's, so the feed carries those recipients instead of asking for the whole collection.
+   */
+  const listRecipients = useMemo(() => {
+    if (gate.kind === 'open') return undefined;
+    if (!viewerUid) return [];
+    return gate.kind === 'locked' ? [viewerUid] : [viewerUid, gate.recipientUid];
+  }, [gate, viewerUid]);
   useEffect(() => {
     setWishesLoaded(false);
     const feed = subscribeWishes(
       groupId,
-      { viewerUid: user?.uid ?? '', memberUids: memberKey ? memberKey.split(',') : [] },
+      {
+        viewerUid: user?.uid ?? '',
+        memberUids: memberKey ? memberKey.split(',') : [],
+        listRecipients,
+      },
       (next) => {
         setWishes(next);
         setWishesLoaded(true);
@@ -222,7 +251,7 @@ export function GroupView({
       wishFeed.current = null;
       feed.unsubscribe();
     };
-  }, [groupId, eagerWishStates, memberKey, user?.uid]);
+  }, [groupId, eagerWishStates, memberKey, user?.uid, listRecipients]);
   const watchWish = useCallback((wishId: string) => wishFeed.current?.watch(wishId), []);
 
   const viewerUidForHidden = user?.uid ?? '';
@@ -237,7 +266,6 @@ export function GroupView({
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const viewerUid = user?.uid ?? '';
   const namesByUid = useMemo(
     () => new Map(members.map((member) => [member.uid, member.displayName])),
     [members],
@@ -460,6 +488,29 @@ export function GroupView({
       ? pageMember
       : null;
   if (memberUid) {
+    /** A list the draw gate does not grant is replaced by the reason, never by an empty list. */
+    if (pageMember && !canViewMemberList(gate, viewerUid, pageMember.uid)) {
+      const assignedName =
+        gate.kind === 'assigned'
+          ? members.find((member) => member.uid === gate.recipientUid)?.displayName
+          : undefined;
+      return (
+        <div className="mx-auto w-full max-w-5xl space-y-4">
+          <button
+            type="button"
+            onClick={() => navigate(`/g/${groupId}/wishes`)}
+            className="-ml-2 flex items-center gap-1 rounded-lg px-2 py-1 text-sm text-muted hover:text-secondary"
+          >
+            ← {t('member.back')}
+          </button>
+          {gate.kind === 'locked' ? (
+            <ListLock reason="untilDraw" />
+          ) : (
+            <ListLock reason="notAssigned" name={assignedName} />
+          )}
+        </div>
+      );
+    }
     if (roomMember) {
       return (
         <>
@@ -563,6 +614,7 @@ export function GroupView({
             role={role}
             customImages={customImages}
             hiddenForMe={hiddenForMe}
+            gate={gate}
             onWatchWish={watchWish}
             onError={(message) => setToast({ message, tone: 'error' })}
             onInfo={(message) => setToast({ message, tone: 'info' })}

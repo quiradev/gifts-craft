@@ -75,9 +75,9 @@ export const es: Record<keyof typeof en, string> = {
     'Entra con Google para ver la invitación y unirte. Volverás a esta página después.',
   'invite.confirm.title': '¿Unirte a {group}?',
   'invite.confirm.body':
-    'Entrarás como {user}. Verás las listas de deseos de todos, y la tuya estará ahí para los demás.',
+    'Entrarás como {user}. Tendrás tu lista de deseos y verás las que permita el modo del grupo.',
   'invite.confirm.bodyNoName':
-    'Verás las listas de deseos de todos, y la tuya estará ahí para los demás.',
+    'Tendrás tu lista de deseos y verás las que permita el modo del grupo.',
   'invite.join': 'Unirme al grupo',
   'invite.joining': 'Uniéndome…',
   'invite.decline': 'Ahora no',
@@ -242,6 +242,14 @@ export const es: Record<keyof typeof en, string> = {
   'wishes.filter.all': 'Todas',
   'wishes.filter.noneInCategory': 'Nada en «{category}».',
   'wishes.openMine': 'Ver mi lista',
+  'wishes.lock.untilDraw.title': 'Listas bloqueadas hasta el sorteo',
+  'wishes.lock.untilDraw.body':
+    'Todavía no se ha hecho el sorteo. Puedes preparar tu lista, pero hasta que se sortee no se ven las listas de los demás ni se puede reservar nada.',
+  'wishes.lock.notAssigned.title': 'Esta lista no te toca',
+  'wishes.lock.notAssigned.body':
+    'En un amigo invisible solo puedes ver la lista de la persona que te asigne el sorteo.',
+  'wishes.lock.notAssigned.bodyNamed':
+    'En un amigo invisible solo puedes ver la lista de {name}, que es quien te ha tocado en el sorteo.',
   'member.title': '{name}',
   'group.back': 'Volver al grupo',
   'member.back': 'Volver a las listas',
