@@ -113,7 +113,7 @@ export function WishCard({
     <article
       ref={cardRef}
       className={`rounded-2xl border ${foreignReservation ? 'border-dashed' : ''} ${
-        byOther ? 'border-tertiary/60 bg-tertiary/10' : 'border-border bg-surface'
+        byOther ? 'border-tertiary bg-tertiary/20' : 'border-border bg-surface'
       }`}
     >
       <button

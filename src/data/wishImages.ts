@@ -1,4 +1,4 @@
-import { doc, deleteDoc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, deleteDoc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
 import { db } from '../firebase';
 import { wishDocPath } from '../lib/wishes';
@@ -37,6 +37,41 @@ export async function readWishImage(groupId: string, wish: WishRef): Promise<str
     // back to the initials, which is exactly what a wish without a photo looks like.
     return null;
   }
+}
+
+/**
+ * Watches the stored photo so a card can show it the moment it lands.
+ *
+ * `getDoc` once was not enough during a save: the wish document gets the `media` marker before
+ * the photo document exists (create writes both in sequence, and an edit writes the marker in
+ * one call and the photo in another), so the single read came back empty and the card stayed on
+ * initials until some unrelated snapshot happened. A listener answers the initial read *and*
+ * fires when the photo arrives, changes or is removed.
+ */
+export function subscribeWishImage(
+  groupId: string,
+  wish: WishRef,
+  onImage: (src: string | null) => void,
+): () => void {
+  if (!db) {
+    onImage(null);
+    return () => undefined;
+  }
+  return onSnapshot(
+    wishImageRef(db, groupId, wish),
+    (snapshot) => {
+      if (!snapshot.exists()) {
+        onImage(null);
+        return;
+      }
+      const data = snapshot.data() as { dataUrl?: unknown };
+      onImage(typeof data.dataUrl === 'string' && data.dataUrl ? data.dataUrl : null);
+    },
+    () => {
+      // A ruleset without the `media` branch answers `permission-denied`: treat it as "no photo".
+      onImage(null);
+    },
+  );
 }
 
 export async function saveWishImage(groupId: string, wish: WishRef, dataUrl: string): Promise<void> {

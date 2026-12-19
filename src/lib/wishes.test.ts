@@ -582,6 +582,8 @@ describe('where a wish picture comes from', () => {
   it('paints the link image when there is no photo of its own', () => {
     expect(wishImageSrc({ imageUrl: 'https://shop.example/a.jpg' }, null)).toBe('https://shop.example/a.jpg');
     expect(wishImageSrc({ imageUrl: null }, null)).toBeNull();
+    // A photo that was removed leaves `imageUrl` empty; a cached data URL must not resurrect it.
+    expect(wishImageSrc({ imageUrl: null }, 'data:image/jpeg;base64,abc')).toBeNull();
   });
 
   it('never paints the marker as a URL', () => {

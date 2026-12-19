@@ -8,6 +8,7 @@ import { ImageLightbox } from '../../components/ImageLightbox';
 import { coordinationAvailable } from '../../lib/coordination';
 import { useRoomCount } from '../../lib/useRoomCount';
 import type { ViewerRole, Wish } from '../../lib/wishes';
+import { wishImageSrc } from '../../lib/wishes';
 import type { GroupSettings } from '../../lib/settings';
 import type { Member } from '../../data/groups';
 import { updateMemberAvoid } from '../../data/groupAdmin';
@@ -39,6 +40,7 @@ export function MemberPage({
   namesByUid,
   settings,
   role,
+  giversByRecipient,
   customImages = {},
   hiddenForMe = 0,
   onWatchWish,
@@ -55,6 +57,8 @@ export function MemberPage({
   namesByUid: Map<string, string>;
   settings: GroupSettings;
   role: ViewerRole;
+  /** `recipient → the members the draw gave them`, for the visibility picker. */
+  giversByRecipient?: Record<string, string[]>;
   /** Photos picked off a phone, by wish id — the same map the board holds (see `GroupView`). */
   customImages?: Record<string, string>;
   /** The count of what is hidden from *the viewer*, only drawn on their own page. */
@@ -400,9 +404,11 @@ export function MemberPage({
         groupId={groupId}
         viewerUid={viewerUid}
         members={members}
+        giversByRecipient={giversByRecipient}
         settings={settings}
         wish={edited}
         role={role}
+        customImage={customImages[edited?.id ?? ''] ?? null}
         onError={onError}
         onSaved={() => onInfo?.(t('wishForm.edited'))}
         onDeleted={() => onInfo?.(t('wishForm.deleted'))}
@@ -414,6 +420,7 @@ export function MemberPage({
         groupId={groupId}
         viewerUid={viewerUid}
         members={members}
+        giversByRecipient={giversByRecipient}
         settings={settings}
         defaultRecipientUid={member.uid}
         role={role}
@@ -432,6 +439,7 @@ export function MemberPage({
         viewerName={viewerName}
         namesByUid={namesByUid}
         role={role}
+        imageSrc={live ? wishImageSrc(live, customImages[live.id]) : null}
         onError={onError}
         onEdit={(next) => {
           setOpened(null);

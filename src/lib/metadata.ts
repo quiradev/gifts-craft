@@ -12,6 +12,8 @@ export type WishMetadata = {
   storeName: string | null;
   priceCents: number | null;
   url: string;
+  /** True when the store blocked the reader and only what the URL itself says was filled in. */
+  partial?: boolean;
 };
 
 export type MetadataResult =
@@ -35,6 +37,42 @@ export function normalizeUrl(raw: string): string | null {
   }
 }
 
+const AMAZON_HOST = /^(?:[a-z0-9-]+\.)*amazon\.[a-z]{2,3}(?:\.[a-z]{2})?$/i;
+
+export function isAmazonUrl(raw: string): boolean {
+  try {
+    return AMAZON_HOST.test(new URL(raw).host.replace(/^www\./i, ''));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The ASIN of an Amazon product link.
+ *
+ * Amazon blocks the public reader (Microlink answers HTTP 400 `EPROXYNEEDED` for every regional
+ * domain), but the product's cover lives on a predictable URL built from its ASIN, and the store
+ * name comes from the host. That is enough to keep "read link" useful on the shops people paste
+ * most — with the title typed by hand, which `partial` in the result says out loud.
+ */
+export function amazonAsin(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    const fromPath = url.pathname.match(
+      /\/(?:dp|gp\/product|gp\/aw\/d|gp\/offer-listing)\/([A-Z0-9]{10})(?:[/?#]|$)/i,
+    );
+    const fromQuery = url.searchParams.get('asin')?.match(/^([A-Z0-9]{10})$/i);
+    const asin = (fromPath?.[1] ?? fromQuery?.[1] ?? '').toUpperCase();
+    return asin || null;
+  } catch {
+    return null;
+  }
+}
+
+export function amazonImageUrl(asin: string): string {
+  return `https://m.media-amazon.com/images/P/${asin}.01._SCLZZZZZZZ_.jpg`;
+}
+
 export function storeNameFromUrl(url: string): string | null {
   try {
     const host = new URL(url).host.replace(/^www\./, '');
@@ -50,7 +88,13 @@ export function storeNameFromUrl(url: string): string | null {
       'decathlon.es': 'Decathlon',
       'ikea.com': 'IKEA',
     };
-    return known[host] ?? host;
+    if (known[host]) return known[host];
+    const amazon = host.match(/^(?:[a-z0-9-]+\.)*(amazon\.[a-z]{2,3}(?:\.[a-z]{2})?)$/i);
+    if (amazon) {
+      const tld = amazon[1]?.toLowerCase() ?? 'amazon.com';
+      return tld === 'amazon.com' ? 'Amazon' : `Amazon.${tld.slice('amazon.'.length)}`;
+    }
+    return host;
   } catch {
     return null;
   }
@@ -111,6 +155,24 @@ export async function fetchMetadata(rawUrl: string, options: { timeoutMs?: numbe
   const { timeoutMs = 8000 } = options;
   const url = normalizeUrl(rawUrl);
   if (!url) return { ok: false, reason: 'invalid_url' };
+
+  // The free reader refuses marketplaces that need a regional proxy — Amazon (every TLD),
+  // PcComponentes and other big shops answer HTTP 400 `EPROXYNEEDED`. For Amazon we still have
+  // the store name and the cover image from the ASIN, so answer without calling the API at all.
+  if (isAmazonUrl(url)) {
+    const asin = amazonAsin(url);
+    return {
+      ok: true,
+      data: {
+        title: '',
+        imageUrl: asin ? amazonImageUrl(asin) : null,
+        storeName: storeNameFromUrl(url) ?? 'Amazon',
+        priceCents: null,
+        url,
+        partial: true,
+      },
+    };
+  }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);

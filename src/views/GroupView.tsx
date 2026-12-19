@@ -8,7 +8,7 @@ import { subscribeWishes } from '../data/wishes';
 import type { WishFeed } from '../data/wishes';
 import { WISH_IMAGE_REF, needsEveryWishState, redactFor } from '../lib/wishes';
 import { canSeeGiftPrice, giversByRecipient, redactGiftPrice } from '../lib/audience';
-import { readWishImage } from '../data/wishImages';
+import { subscribeWishImage } from '../data/wishImages';
 import { subscribeHiddenCount } from '../data/hiddenWishes';
 import type { Wish } from '../lib/wishes';
 import { navigate } from '../app/router';
@@ -122,7 +122,7 @@ export function GroupView({
    * (`data/hiddenWishes.ts`). One document, one listener, and nothing else leaves the buyer space.
    */
   const [hiddenForMe, setHiddenForMe] = useState(0);
-  const fetchedImages = useRef(new Map<string, number>());
+  const photoSubs = useRef(new Map<string, { signature: string; unsubscribe: () => void }>());
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showReveal, setShowReveal] = useState(false);
@@ -274,27 +274,65 @@ export function GroupView({
 
   /**
    * `imageUrl == 'media'` is a pointer, not a URL: the picture lives in its own document under the
-   * wish and is read here, once, so a list of twenty photos does not carry twenty data URLs in
-   * every snapshot. A wish without one never asks.
+   * wish. A listener per such wish keeps the card in step with the save, because the marker is
+   * written before the photo document exists (an edit writes the wish, then the photo) and a
+   * one-shot read came back empty and left the card on initials forever.
    *
-   * A read that comes back empty is **retried once**. It remembers the wish as fetched *before*
-   * knowing the answer, so one transient failure (a 429, a lost connection, a rules release that
-   * landed a second late) left that card showing initials for the rest of the session while the
-   * sheet — which reads the same document when it opens — showed the photo. Two attempts, then it
-   * gives up: a card is not worth a retry loop.
+   * The effect is keyed by the signature of the wishes that actually carry the marker, so ordinary
+   * snapshots of the board do not tear down and reopen a listener (and re-read) twenty photos.
    */
   useEffect(() => {
-    for (const wish of visibleWishes) {
-      if (wish.imageUrl !== WISH_IMAGE_REF) continue;
-      const attempts = fetchedImages.current.get(wish.id) ?? 0;
-      if (attempts >= 2) continue;
-      fetchedImages.current.set(wish.id, attempts + 1);
-      void readWishImage(groupId, wish).then((src) => {
-        if (!src) return;
-        setCustomImages((current) => ({ ...current, [wish.id]: src }));
+    const media = visibleWishes.filter((wish) => wish.imageUrl === WISH_IMAGE_REF);
+    const desired = new Map(
+      media.map((wish) => [
+        wish.id,
+        {
+          wish,
+          signature: `${wish.id}:${wish.recipientUid}:${wish.createdByUid}:${wish.type ?? ''}`,
+        },
+      ]),
+    );
+
+    for (const [id, entry] of [...photoSubs.current]) {
+      const want = desired.get(id);
+      if (want && want.signature === entry.signature) continue;
+      entry.unsubscribe();
+      photoSubs.current.delete(id);
+      if (!want) {
+        setCustomImages((current) => {
+          if (!(id in current)) return current;
+          const next = { ...current };
+          delete next[id];
+          return next;
+        });
+      }
+    }
+
+    for (const [id, { wish, signature }] of desired) {
+      if (photoSubs.current.has(id)) continue;
+      const unsubscribe = subscribeWishImage(groupId, wish, (src) => {
+        setCustomImages((current) => {
+          if (src) {
+            if (current[id] === src) return current;
+            return { ...current, [id]: src };
+          }
+          if (!(id in current)) return current;
+          const next = { ...current };
+          delete next[id];
+          return next;
+        });
       });
+      photoSubs.current.set(id, { signature, unsubscribe });
     }
   }, [groupId, visibleWishes]);
+
+  useEffect(
+    () => () => {
+      for (const entry of photoSubs.current.values()) entry.unsubscribe();
+      photoSubs.current.clear();
+    },
+    [],
+  );
 
   const drawnAtMillis = group?.assignmentsDrawnAt?.toMillis() ?? 0;
   const recipientUid = group?.assignments?.[viewerUid]?.[0] ?? null;
@@ -458,6 +496,7 @@ export function GroupView({
             namesByUid={namesByUid}
             settings={group.settings}
             role={role}
+            giversByRecipient={giversFor}
             customImages={customImages}
             hiddenForMe={hiddenForMe}
             onWatchWish={watchWish}

@@ -117,7 +117,7 @@ export function wishImageSrc(
 ): string | null {
   if (isWishSymbolUrl(wish.imageUrl)) return null;
   if (wish.imageUrl === WISH_IMAGE_REF) return custom ?? null;
-  return wish.imageUrl ?? custom ?? null;
+  return wish.imageUrl ?? null;
 }
 
 

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { domainOf } from './metadata';
+import {
+  amazonAsin,
+  amazonImageUrl,
+  domainOf,
+  fetchMetadata,
+  isAmazonUrl,
+  storeNameFromUrl,
+} from './metadata';
 
 describe('the domain of a link', () => {
   it('reads the host without the www', () => {
@@ -22,5 +29,46 @@ describe('the domain of a link', () => {
     expect(domainOf('Amazon.es')).toBeNull();
     expect(domainOf('javascript:alert(1)')).toBeNull();
     expect(domainOf('   ')).toBeNull();
+  });
+});
+
+describe('Amazon links, which the reader refuses', () => {
+  it('recognises the regional hosts, .eu included', () => {
+    expect(isAmazonUrl('https://www.amazon.es/dp/B08N5WRWNW')).toBe(true);
+    expect(isAmazonUrl('https://www.amazon.co.uk/dp/B08N5WRWNW')).toBe(true);
+    expect(isAmazonUrl('https://amazon.fr/dp/B08N5WRWNW')).toBe(true);
+    expect(isAmazonUrl('https://www.amazon.eu/dp/B08N5WRWNW')).toBe(true);
+    expect(isAmazonUrl('https://www.notamazon.es/dp/B08N5WRWNW')).toBe(false);
+  });
+
+  it('reads the ASIN from every product URL shape', () => {
+    expect(amazonAsin('https://www.amazon.es/dp/B08N5WRWNW?tag=x')).toBe('B08N5WRWNW');
+    expect(amazonAsin('https://www.amazon.de/gp/product/b08n5wrwnw/ref=ppx')).toBe('B08N5WRWNW');
+    expect(amazonAsin('https://www.amazon.fr/gp/aw/d/B08N5WRWNW')).toBe('B08N5WRWNW');
+    expect(amazonAsin('https://www.amazon.it/dp/B08N5WRWNW/ref=sr_1_1')).toBe('B08N5WRWNW');
+    expect(amazonAsin('https://www.amazon.es/s?k=cosa')).toBeNull();
+  });
+
+  it('builds the cover URL from the ASIN', () => {
+    expect(amazonImageUrl('B08N5WRWNW')).toBe(
+      'https://m.media-amazon.com/images/P/B08N5WRWNW.01._SCLZZZZZZZ_.jpg',
+    );
+  });
+
+  it('names the shop from the host', () => {
+    expect(storeNameFromUrl('https://www.amazon.es/dp/B08N5WRWNW')).toBe('Amazon.es');
+    expect(storeNameFromUrl('https://www.amazon.co.uk/dp/B08N5WRWNW')).toBe('Amazon.co.uk');
+    expect(storeNameFromUrl('https://www.amazon.eu/dp/B08N5WRWNW')).toBe('Amazon.eu');
+    expect(storeNameFromUrl('https://www.amazon.com/dp/B08N5WRWNW')).toBe('Amazon');
+  });
+
+  it('answers an Amazon link without calling the reader', async () => {
+    const result = await fetchMetadata('https://www.amazon.es/dp/B08N5WRWNW?tag=abc');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.storeName).toBe('Amazon.es');
+    expect(result.data.imageUrl).toContain('/images/P/B08N5WRWNW.');
+    expect(result.data.url).toBe('https://www.amazon.es/dp/B08N5WRWNW');
+    expect(result.data.partial).toBe(true);
   });
 });

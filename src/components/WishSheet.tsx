@@ -163,6 +163,8 @@ export function WishSheet({
   );
 
   const editing = wish !== null;
+  /** A gift already bought keeps its price: notes and the rest stay editable, the ticket does not move. */
+  const priceLocked = wish?.state?.status === 'bought';
   /**
    * Writing in somebody else's list is no longer the privilege of a mode: an **idea** is allowed
    * even under `strict_list`, because it never appears in that person's list. What `strict_list`
@@ -278,17 +280,24 @@ export function WishSheet({
     const result = await fetchMetadata(url);
     setReading(false);
     if (!result.ok) {
-      setNote(t('wishForm.metadataFailed'));
+      const reasonKey =
+        result.reason === 'rate_limited'
+          ? 'wishForm.metadataRateLimited'
+          : result.reason === 'invalid_url'
+            ? 'wishForm.metadataInvalid'
+            : 'wishForm.metadataFailed';
+      setNote(t(reasonKey));
       return;
     }
-    if (!title.trim()) setTitle(result.data.title);
+    if (!title.trim() && result.data.title) setTitle(result.data.title);
     // The link fills the picture only when nobody chose one: a photo from the phone, an emoji and
     // an icon are decisions, and reading a link afterwards must not throw them away.
-    if (!picked && !symbol && !cleared && !photo) {
+    if (!picked && !symbol && !cleared && !photo && result.data.imageUrl) {
       setImageUrl(result.data.imageUrl);
     }
-    setStoreName(result.data.storeName);
+    if (result.data.storeName) setStoreName(result.data.storeName);
     setUrl(result.data.url);
+    setNote(result.data.partial ? t('wishForm.metadataPartial') : null);
   };
 
   /**
@@ -399,7 +408,7 @@ export function WishSheet({
           if (picked) await saveWishImage(groupId, wish, picked);
           else if (dropped) await deleteWishImage(groupId, wish);
           const edit = priceEdit({ typed: price, visible: wish.state !== null });
-          if (edit.write) await updateWishPrice({ groupId, wish, priceCents: edit.cents });
+          if (edit.write && !priceLocked) await updateWishPrice({ groupId, wish, priceCents: edit.cents });
         }
       } else {
         const wishId = await createWish(groupId, {
@@ -871,10 +880,15 @@ export function WishSheet({
                 onChange={(event) => setPrice(event.target.value)}
                 inputMode="decimal"
                 placeholder="39,90"
-                className={`numeric mt-1 ${inputClass}`}
+                disabled={priceLocked}
+                className={`numeric mt-1 ${inputClass} disabled:opacity-60`}
               />
               <span className="mt-1 block text-xs font-normal text-muted">
-                {wish?.state ? t('wishForm.priceEditable') : t('wishForm.priceUnknown')}
+                {priceLocked
+                  ? t('wishForm.priceLocked')
+                  : wish?.state
+                    ? t('wishForm.priceEditable')
+                    : t('wishForm.priceUnknown')}
               </span>
             </label>
           ) : null}
