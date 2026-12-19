@@ -31,7 +31,7 @@ el orden de construcción. No toca código ni datos.
 | Opción | Qué es | Veredicto |
 |---|---|---|
 | **A. Cuentas reales Email/Password + cambio de sesión** | El panel crea cuentas de prueba de verdad (con una app secundaria de Firebase), las guarda en un registro de Firestore y «entrar como» hace `signOut` + `signInWithEmailAndPassword`. | **Recomendada para el modo demo dentro de la app.** Es la única que prueba la app entera de verdad — reglas, App Check, ceguera, reparto, compras — sin backend nuevo. |
-| B. Emulador local de Firebase (Auth + Firestore) | `emulators:start` con proyecto demo, script que siembra usuarios y grupos y la app apuntando a los emuladores por variables de entorno. | **Complemento, no el modo demo.** Perfecto para que trabajen los agentes y para experimentos masivos (cero cuota, cero datos reales, se borra todo), pero no es la app publicada ni la cuenta del dueño, y exige Java y cablear los emuladores en `src/firebase.ts`. |
+| B. Emulador local de Firebase (Auth + Firestore) | `emulators:start` con proyecto demo, script que siembra usuarios y grupos y la app apuntando a los emuladores por variables de entorno. | **Recomendada para el día a día (T93).** Prueba las reglas de verdad, con cero cuota y cero datos reales, y no ensucia la medición; no es la app publicada ni prueba App Check/Google real. Ver §3.1. |
 | C. Modo demo con datos falsos en el cliente (otra capa de datos en `localStorage`) | Un `subscribe*/CRUD` paralelo que finge usuarios y grupos. | **Descartada para QA.** Duplica `src/data/*` y **nunca** ejercita las reglas ni la ceguera: es justo donde aparecieron los fallos reales (T12, T37, T49, T83). Podría tener sentido como *escaparate* comercial algún día, no para probar la app. |
 | D. Tokens personalizados con Cloud Functions (Admin SDK) | Una función `callable` que acuña un token para cualquier uid (suplantación «de verdad»). | **Descartada.** Rompe «sin backend propio» y pide plan Blaze; además la suplantación salta las reglas de Auth normal. No compensa para un panel de pruebas. |
 | E. Script de siembra con la cuenta de servicio | `scripts/demo-seed.mjs` con `~/.config/giftscraft/deploy-key.json` creando usuarios y datos por Admin SDK. | **Complemento útil** (sobre todo para **limpiar** cuentas de Auth por prefijo de correo y para sembrar volumen), pero el Admin SDK **salta las reglas**: lo que escribe no prueba los flujos de la app. |
@@ -102,6 +102,47 @@ technicians/{uid}                        # T20: quién es técnico. Ninguna escr
    - **La ceguera del destinatario no se toca.** El modo demo no abre ninguna lectura nueva sobre
      los grupos reales.
 
+### 3.1. Modo local con emuladores de Firebase (T93) — recomendado para el día a día
+
+Sí se puede, y para «probar sin que cuenten las estadísticas» es la vía más directa: los
+**emuladores locales de Firebase** (Auth + Firestore) son Firebase de verdad ejecutándose en tu
+ordenador, con el mismo `firestore.rules`, sin tocar el proyecto `giftscraft-c7c9e` ni sumar una
+sola lectura a las 50 000/día. El repo ya los usa: `firebase.json` tiene los puertos (Auth 9099,
+Firestore 8080, UI 4000) y `scripts/verify-rules.mjs` corre contra ellos con `RULES_EMULATOR=1`.
+Lo que falta es que **la app** apunte a ellos.
+
+- **Arranque:** `npx -y firebase-tools@15 emulators:start --only auth,firestore --project demo-giftscraft`.
+  Necesita Java 11+ (en ULTRON, instalar un JDK 21; en este contenedor está en
+  `/opt/data/tools/jdk-21.0.13.1+2-jre`). No hace falta Docker: el CLI ya trae los emuladores y la
+  UI en `http://localhost:4000` sirve de panel de administración (ver usuarios de Auth, editar
+  documentos, crear datos a mano). Docker solo sería una forma de no instalar Java.
+- **La app:** en `src/firebase.ts`, si `import.meta.env.DEV && VITE_USE_EMULATORS === '1'`, llamar a
+  `connectAuthEmulator(auth, 'http://127.0.0.1:9099')` y
+  `connectFirestoreEmulator(db, '127.0.0.1', 8080)` **antes** de cualquier operación, y no
+  inicializar App Check. La variable vive en `.env.local` (ya está en `.gitignore`: `.env.*`), así
+  que el bundle publicado nunca puede apuntar al emulador. El proyecto sale como `demo-giftscraft`
+  (los proyectos `demo-*` funcionan sin credenciales).
+- **Entrar:** el emulador de Auth **no soporta el popup de Google**. Para el modo local se añade al
+  login un formulario Email/Password (solo con la bandera puesta) y, si se quiere, una lista de
+  «entrar como» con los usuarios sembrados. Crear usuarios: seed con Admin SDK apuntando al
+  emulador, la propia UI de Auth en `:4000`, o el botón de crear cuenta.
+- **Datos de ejemplo:** `scripts/demo-seed.mjs` (o la UI) crea N usuarios y grupos, deseos,
+  reservas, sorteo… La forma más fiel es un seed que use el **SDK cliente** autenticándose como
+  cada usuario (así las reglas se aplican igual que en producción) o, más rápido, Admin SDK por
+  datos. El emulador se borra al pararse; si se quiere conservar entre sesiones:
+  `--import ./demo-data --export-on-exit=./demo-data` (carpeta fuera de git).
+- **Qué prueba y qué no:** prueba **todo lo de las reglas** (ceguera, reparto, compras, deudas,
+  salidas, roles, eventos) y toda la interfaz; **no** prueba App Check, el login de Google real, el
+  service worker/aviso de versión de los hosts ni la latencia de red. Para eso sigue estando el
+  paseo en el móvil con el bundle publicado.
+- **Coste en el proyecto real:** **cero** lecturas, escrituras y cuentas de Auth. La medición de
+  T88/T89 queda limpia. Es también la opción que evita acumular cuentas demo en Authentication y no
+  necesita reglas de «técnico»: nadie más alcanza `localhost`.
+
+Por eso el orden recomendado cambia: **primero T93 (local, barato y sin estadísticas)**, y el modo
+demo dentro de la app publicada (T92) solo si hace falta probar la app real con Google y App Check
+en la misma sesión.
+
 ## 4. Pantallas y piezas (cuando se construya)
 
 | Pieza | Dónde | Qué hace |
@@ -117,10 +158,10 @@ technicians/{uid}                        # T20: quién es técnico. Ninguna escr
 
 ## 5. Decisiones que necesita el dueño antes de construir
 
-1. **Dónde vive la demo.** Recomendación: en el proyecto de verdad, con el registro de técnicos y
-   aislamiento por `memberUids` (los grupos demo no aparecen a nadie más, siempre que el uid real no
-   entre en ellos). Alternativa más conservadora: un segundo proyecto Firebase solo para demo, o el
-   emulador local; ninguna prueba App Check ni los hosts reales.
+1. **Dónde vive la demo.** Recomendación: **el modo local con emuladores (T93)** para el trabajo
+   diario —cero estadísticas, cero cuentas acumuladas, mismas reglas—; el panel dentro de la app
+   publicada (T92) queda como opcional para probar el bundle real con Google y App Check. El
+   proyecto de verdad solo sería necesario si se quiere enseñar una demo a distancia.
 2. **¿Se guarda la contraseña de las cuentas demo en el registro de Firestore?** Recomendación: sí,
    solo legible por el técnico; son cuentas sin privilegios. Si no, solo en el dispositivo.
 3. **¿Quién es técnico?** Solo el uid del dueño, creado a mano en la consola
@@ -170,6 +211,8 @@ puede leer el registro: lo prueba `verify:rules`, no la interfaz.
 
 ## 8. Relación con otras tarjetas
 
+- **T93 (modo local con emuladores)** — la vía recomendada para probar sin tocar producción; usa
+  los mismos puertos y el mismo script de reglas que `verify:rules`.
 - **T20 (modo técnico)** — dueña del registro `technicians/{uid}`, de la lectura entre grupos y de
   la decisión de que el panel viaje en el bundle. T92 la reutiliza; no la sustituye.
 - **T88 / T89 (medición y caché)** — cualquier uso del modo demo suma lecturas y escrituras; no
