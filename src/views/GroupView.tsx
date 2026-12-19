@@ -226,6 +226,10 @@ export function GroupView({
     return gate.kind === 'locked' ? [viewerUid] : [viewerUid, gate.recipientUid];
   }, [gate, viewerUid]);
   useEffect(() => {
+    // Wait for the group: before it loads `gate` is `open`, and asking for the whole collection
+    // in a draw group is exactly the query the rules deny. The listener starts once the settings
+    // and assignments are known.
+    if (!loaded || !group) return;
     setWishesLoaded(false);
     const feed = subscribeWishes(
       groupId,
@@ -251,7 +255,7 @@ export function GroupView({
       wishFeed.current = null;
       feed.unsubscribe();
     };
-  }, [groupId, eagerWishStates, memberKey, user?.uid, listRecipients]);
+  }, [groupId, loaded, group, eagerWishStates, memberKey, user?.uid, listRecipients]);
   const watchWish = useCallback((wishId: string) => wishFeed.current?.watch(wishId), []);
 
   const viewerUidForHidden = user?.uid ?? '';
