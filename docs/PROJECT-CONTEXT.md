@@ -18,6 +18,7 @@ con listeners en tiempo real (`onSnapshot`).
 | `docs/DATA-MODEL.md` | Colecciones Firestore, índices, reglas de seguridad y reparto público/secreto. |
 | `docs/RULES-ENGINE.md` | Presets, matriz de reglas, algoritmo de sorteo con exclusiones, calculadora de cuotas. |
 | `docs/GIFT-REVEAL-MODE.md` | El modo «abrir regalos»: congelación del grupo, estado `reveal/state`, pantalla compartida, el juego de adivinar y la navegación del grupo (T65–T68, especificado, no construido). |
+| `docs/DEMO-MODE.md` | Modo demo del desarrollador: panel para crear usuarios de prueba, meterlos en grupos y cambiar de sesión (T92, analizado, no construido). |
 
 ## Convenciones no negociables
 
