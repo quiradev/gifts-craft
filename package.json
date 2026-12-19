@@ -16,7 +16,8 @@
     "test:watch": "vitest",
     "lint": "tsc --noEmit",
     "tokens": "npx -y -p @google/design.md designmd export --format css-tailwind DESIGN.md > src/styles/theme.css",
-    "verify:rules": "node scripts/verify-rules.mjs"
+    "verify:rules": "node scripts/verify-rules.mjs",
+    "demo:emulators": "npx -y firebase-tools@15 emulators:start --only auth,firestore --project demo-giftscraft"
   },
   "dependencies": {
     "@fontsource/bricolage-grotesque": "^5.3.1",

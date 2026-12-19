@@ -7,6 +7,7 @@ import { authErrorKey } from '../auth/errors';
 import { missingConfigVars } from '../firebase';
 import { AppError, isMemberOf, joinGroupByCode, resolveInvite } from '../data/groups';
 import { navigate } from '../app/router';
+import { EmulatorLogin } from './EmulatorLogin';
 import {
   clearPendingInvite,
   isPlausibleInviteCode,
@@ -27,7 +28,7 @@ type Invite = { groupId: string; groupName: string };
  */
 export function JoinInvite({ code }: { code: string }) {
   const { t } = useI18n();
-  const { user, signIn, loading, error: authError, configured } = useAuth();
+  const { user, signIn, loading, error: authError, configured, emulator } = useAuth();
   const plausible = isPlausibleInviteCode(code);
   const [phase, setPhase] = useState<Phase>(plausible ? 'checking' : 'invalid');
   const [invite, setInvite] = useState<Invite | null>(null);
@@ -129,21 +130,27 @@ export function JoinInvite({ code }: { code: string }) {
           </span>
           <div className="space-y-2">
             <h1 className="font-display text-2xl font-bold">{t('invite.landing.title')}</h1>
-            <p className="text-balance text-muted">{t('invite.landing.body')}</p>
+            {emulator ? null : (
+              <p className="text-balance text-muted">{t('invite.landing.body')}</p>
+            )}
           </div>
 
           <p className="numeric rounded-xl bg-neutral px-3 py-2 text-sm tracking-[0.2em] text-muted">
             {t('invite.code', { code })}
           </p>
 
-          <button
-            type="button"
-            onClick={() => void signIn()}
-            disabled={loading || !configured}
-            className="touch-target w-full rounded-xl bg-primary px-4 py-3 font-semibold text-surface transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {loading ? t('state.loading') : t('action.signIn')}
-          </button>
+          {emulator ? (
+            <EmulatorLogin />
+          ) : (
+            <button
+              type="button"
+              onClick={() => void signIn()}
+              disabled={loading || !configured}
+              className="touch-target w-full rounded-xl bg-primary px-4 py-3 font-semibold text-surface transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {loading ? t('state.loading') : t('action.signIn')}
+            </button>
+          )}
 
           {!configured ? (
             <p className="rounded-xl border border-border px-4 py-3 text-left text-sm text-muted">

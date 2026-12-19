@@ -15,6 +15,19 @@ export const en = {
   'login.legal': 'We only store the name, email and photo your Google account shares.',
   'login.missingConfig': 'Firebase config incomplete. Fill these in .env: {vars}',
 
+  'login.demo.body':
+    'Local demo: this app talks to the Firebase emulators on this machine. Nothing here reaches the real project.',
+  'login.demo.email': 'Email',
+  'login.demo.password': 'Password',
+  'login.demo.name': 'Name',
+  'login.demo.signIn': 'Sign in',
+  'login.demo.signUp': 'Create test account',
+  'login.demo.toSignUp': 'I need a new test account',
+  'login.demo.toSignIn': 'I already have a test account',
+  'login.demo.saved': 'Test accounts on this device',
+  'login.demo.use': 'Sign in as {name}',
+  'login.demo.passwordHint': 'At least 6 characters.',
+
   'home.title': 'Your groups',
   'home.empty.title': 'No groups yet',
   'home.empty.body': 'Create one for the next birthday, or join with the code a friend sent you.',
@@ -97,6 +110,10 @@ export const en = {
   'error.authTimeout': 'Firebase did not answer. Check your connection and that Authentication is set up.',
   'error.network': 'No connection to Firebase.',
   'error.popupBlocked': 'The browser blocked the sign-in window. Allow pop-ups for this site.',
+  'error.emailInvalid': 'That email address does not look right.',
+  'error.emailCredentials': 'Email or password does not match a test account.',
+  'error.emailInUse': 'There is already a test account with that email.',
+  'error.passwordWeak': 'The password needs at least 6 characters.',
 
   'tab.wishes': 'Wishes',
   'tab.draw': 'Draw',

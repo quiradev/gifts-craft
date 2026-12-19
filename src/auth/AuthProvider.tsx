@@ -2,13 +2,16 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 import {
   GoogleAuthProvider,
+  createUserWithEmailAndPassword,
   onAuthStateChanged,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
   signOut as fbSignOut,
+  updateProfile,
 } from 'firebase/auth';
 import type { User } from 'firebase/auth';
-import { auth, isFirebaseConfigured } from '../firebase';
+import { auth, isEmulatorMode, isFirebaseConfigured } from '../firebase';
 import { ensureUserDoc } from '../data/users';
 import { POPUP_FALLBACK_CODES } from './errors';
 
@@ -17,7 +20,13 @@ type AuthValue = {
   loading: boolean;
   error: string | null;
   configured: boolean;
+  /** Modo local con emuladores (T93): el login es Email/Password, no Google. */
+  emulator: boolean;
   signIn: () => Promise<void>;
+  /** Solo en modo local: entrar con una cuenta de prueba. Lanza un FirebaseError si falla. */
+  signInWithEmail: (email: string, password: string) => Promise<void>;
+  /** Solo en modo local: crear una cuenta de prueba y dejar la sesión abierta como ella. */
+  registerWithEmail: (email: string, password: string, displayName: string) => Promise<void>;
   signOut: () => Promise<void>;
 };
 
@@ -106,9 +115,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
+  const signInWithEmail = useCallback(async (email: string, password: string) => {
+    if (!auth) throw new Error('auth/not-configured');
+    setError(null);
+    await signInWithEmailAndPassword(auth, email.trim(), password);
+  }, []);
+
+  const registerWithEmail = useCallback(
+    async (email: string, password: string, displayName: string) => {
+      if (!auth) throw new Error('auth/not-configured');
+      setError(null);
+      const created = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      const name = displayName.trim() || email.trim().split('@')[0] || '';
+      if (name) await updateProfile(created.user, { displayName: name });
+      // onAuthStateChanged may already have mirrored the profile before the name was set.
+      await ensureUserDoc(created.user).catch(() => undefined);
+    },
+    [],
+  );
+
   const value = useMemo<AuthValue>(
-    () => ({ user, loading, error, configured: isFirebaseConfigured, signIn, signOut }),
-    [user, loading, error, signIn, signOut],
+    () => ({
+      user,
+      loading,
+      error,
+      configured: isFirebaseConfigured,
+      emulator: isEmulatorMode,
+      signIn,
+      signInWithEmail,
+      registerWithEmail,
+      signOut,
+    }),
+    [user, loading, error, signIn, signInWithEmail, registerWithEmail, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

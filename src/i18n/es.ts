@@ -17,6 +17,19 @@ export const es: Record<keyof typeof en, string> = {
   'login.legal': 'Solo guardamos el nombre, el email y la foto que comparte tu cuenta de Google.',
   'login.missingConfig': 'Config de Firebase incompleta. Rellena en .env: {vars}',
 
+  'login.demo.body':
+    'Modo local: la app habla con los emuladores de Firebase de esta máquina. Nada de esto llega al proyecto real.',
+  'login.demo.email': 'Email',
+  'login.demo.password': 'Contraseña',
+  'login.demo.name': 'Nombre',
+  'login.demo.signIn': 'Entrar',
+  'login.demo.signUp': 'Crear cuenta de prueba',
+  'login.demo.toSignUp': 'Necesito una cuenta de prueba nueva',
+  'login.demo.toSignIn': 'Ya tengo una cuenta de prueba',
+  'login.demo.saved': 'Cuentas de prueba en este dispositivo',
+  'login.demo.use': 'Entrar como {name}',
+  'login.demo.passwordHint': 'Mínimo 6 caracteres.',
+
   'home.title': 'Tus grupos',
   'home.empty.title': 'Aún no tienes grupos',
   'home.empty.body':
@@ -102,6 +115,10 @@ export const es: Record<keyof typeof en, string> = {
   'error.authTimeout': 'Firebase no ha respondido. Revisa la conexión y que Authentication esté configurado.',
   'error.network': 'Sin conexión con Firebase.',
   'error.popupBlocked': 'El navegador ha bloqueado la ventana de acceso. Permite ventanas emergentes.',
+  'error.emailInvalid': 'Ese email no parece válido.',
+  'error.emailCredentials': 'El email o la contraseña no corresponden a ninguna cuenta de prueba.',
+  'error.emailInUse': 'Ya existe una cuenta de prueba con ese email.',
+  'error.passwordWeak': 'La contraseña necesita al menos 6 caracteres.',
 
   'tab.wishes': 'Deseos',
   'tab.draw': 'Sorteo',

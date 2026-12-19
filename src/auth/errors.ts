@@ -17,6 +17,13 @@ const AUTH_ERROR_KEYS: Record<string, TranslationKey> = {
   'auth/timeout': 'error.authTimeout',
   'auth/not-configured': 'error.authNotConfigured',
   'auth/popup-blocked': 'error.popupBlocked',
+  'auth/invalid-email': 'error.emailInvalid',
+  'auth/missing-password': 'error.emailCredentials',
+  'auth/user-not-found': 'error.emailCredentials',
+  'auth/wrong-password': 'error.emailCredentials',
+  'auth/invalid-credential': 'error.emailCredentials',
+  'auth/email-already-in-use': 'error.emailInUse',
+  'auth/weak-password': 'error.passwordWeak',
 };
 
 export function authErrorKey(code: string | null | undefined): TranslationKey | null {

@@ -102,46 +102,38 @@ technicians/{uid}                        # T20: quién es técnico. Ninguna escr
    - **La ceguera del destinatario no se toca.** El modo demo no abre ninguna lectura nueva sobre
      los grupos reales.
 
-### 3.1. Modo local con emuladores de Firebase (T93) — recomendado para el día a día
+### 3.1. Modo local con emuladores de Firebase (T93) — hecho
 
 Sí se puede, y para «probar sin que cuenten las estadísticas» es la vía más directa: los
 **emuladores locales de Firebase** (Auth + Firestore) son Firebase de verdad ejecutándose en tu
 ordenador, con el mismo `firestore.rules`, sin tocar el proyecto `giftscraft-c7c9e` ni sumar una
-sola lectura a las 50 000/día. El repo ya los usa: `firebase.json` tiene los puertos (Auth 9099,
-Firestore 8080, UI 4000) y `scripts/verify-rules.mjs` corre contra ellos con `RULES_EMULATOR=1`.
-Lo que falta es que **la app** apunte a ellos.
+sola lectura a las 50 000/día. Ya está construido:
 
-- **Arranque:** `npx -y firebase-tools@15 emulators:start --only auth,firestore --project demo-giftscraft`.
-  Necesita Java 11+ (en ULTRON, instalar un JDK 21; en este contenedor está en
-  `/opt/data/tools/jdk-21.0.13.1+2-jre`). No hace falta Docker: el CLI ya trae los emuladores y la
-  UI en `http://localhost:4000` sirve de panel de administración (ver usuarios de Auth, editar
-  documentos, crear datos a mano). Docker solo sería una forma de no instalar Java.
-- **La app:** en `src/firebase.ts`, si `import.meta.env.DEV && VITE_USE_EMULATORS === '1'`, llamar a
-  `connectAuthEmulator(auth, 'http://127.0.0.1:9099')` y
-  `connectFirestoreEmulator(db, '127.0.0.1', 8080)` **antes** de cualquier operación, y no
-  inicializar App Check. La variable vive en `.env.local` (ya está en `.gitignore`: `.env.*`), así
-  que el bundle publicado nunca puede apuntar al emulador. El proyecto sale como `demo-giftscraft`
-  (los proyectos `demo-*` funcionan sin credenciales).
-- **Entrar:** el emulador de Auth **no soporta el popup de Google**. Para el modo local se añade al
-  login un formulario Email/Password (solo con la bandera puesta) y, si se quiere, una lista de
-  «entrar como» con los usuarios sembrados. Crear usuarios: seed con Admin SDK apuntando al
-  emulador, la propia UI de Auth en `:4000`, o el botón de crear cuenta.
-- **Datos de ejemplo:** `scripts/demo-seed.mjs` (o la UI) crea N usuarios y grupos, deseos,
-  reservas, sorteo… La forma más fiel es un seed que use el **SDK cliente** autenticándose como
-  cada usuario (así las reglas se aplican igual que en producción) o, más rápido, Admin SDK por
-  datos. El emulador se borra al pararse; si se quiere conservar entre sesiones:
-  `--import ./demo-data --export-on-exit=./demo-data` (carpeta fuera de git).
-- **Qué prueba y qué no:** prueba **todo lo de las reglas** (ceguera, reparto, compras, deudas,
-  salidas, roles, eventos) y toda la interfaz; **no** prueba App Check, el login de Google real, el
-  service worker/aviso de versión de los hosts ni la latencia de red. Para eso sigue estando el
-  paseo en el móvil con el bundle publicado.
-- **Coste en el proyecto real:** **cero** lecturas, escrituras y cuentas de Auth. La medición de
-  T88/T89 queda limpia. Es también la opción que evita acumular cuentas demo en Authentication y no
-  necesita reglas de «técnico»: nadie más alcanza `localhost`.
+1. En ULTRON (o en cualquier máquina), crea `.env.local` con `VITE_USE_EMULATORS=1` (está en
+   `.gitignore`; el bundle publicado nunca lleva la bandera).
+2. Arranca los emuladores: `npm run demo:emulators` (necesita Java 11+; en ULTRON un JDK 21). La
+   UI en `http://localhost:4000` hace de panel de administración.
+3. Arranca la app: `npm run dev -- --host`.
+4. En el ordenador, `http://localhost:5173`. **Desde el móvil en la misma Wi-Fi**,
+   `http://<IP-de-ULTRON>:5173`: la app deduce el host de la página y conecta con los emuladores en
+   `:9099` y `:8080` de esa misma máquina (los dos escuchan en `0.0.0.0` desde `firebase.json`; si
+   hace falta, `VITE_EMULATOR_HOST` lo fija).
+5. El login deja de ser Google y pasa a ser **Email/Password** (el emulador de Auth no soporta el
+   popup de Google), con «Necesito una cuenta de prueba nueva». Las cuentas creadas se recuerdan en
+   ese dispositivo (`localStorage`) para volver a ellas con un toque tras cerrar sesión. Las
+   invitaciones (`#/join/CODE`) también muestran ese login.
+6. Opcional para un túnel o proxy inverso que sirva app y emuladores bajo el mismo origen HTTPS:
+   `VITE_EMULATOR_ORIGIN=auto` en la build (Auth por `window.location.origin` y Firestore con
+   `initializeFirestore({ host, ssl: true })`; el proxy enruta
+   `/identitytoolkit.googleapis.com` → 9099 y `/google.firestore.v1.Firestore` → 8080). Verificado
+   con `cloudflared tunnel --url`; la URL es efímera y pública, así que solo para una demo puntual.
 
-Por eso el orden recomendado cambia: **primero T93 (local, barato y sin estadísticas)**, y el modo
-demo dentro de la app publicada (T92) solo si hace falta probar la app real con Google y App Check
-en la misma sesión.
+- **Qué prueba y qué no:** prueba todo lo de las reglas (ceguera, reparto, compras, deudas,
+  salidas, roles, eventos) y toda la interfaz; no prueba App Check, el login de Google real, el
+  service worker/aviso de versión de los hosts ni la latencia de red. Eso se sigue mirando en el
+  móvil con el bundle publicado.
+- **Coste en el proyecto real:** cero lecturas, escrituras y cuentas de Auth. La medición de
+  T88/T89 queda limpia.
 
 ## 4. Pantallas y piezas (cuando se construya)
 
