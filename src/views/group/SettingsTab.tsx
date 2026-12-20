@@ -1,8 +1,16 @@
 import { useEffect, useState } from 'react';
 import { useI18n } from '../../i18n';
 import type { TranslationKey } from '../../i18n';
-import { estimateBudget, normalizeSettings, validateSettings } from '../../lib/settings';
-import type { BudgetScope, GroupSettings, GameMode } from '../../lib/settings';
+import {
+  GIFT_SYSTEMS,
+  applyPreset,
+  changeGiftSystem,
+  estimateBudget,
+  normalizeSettings,
+  presetSystem,
+  validateSettings,
+} from '../../lib/settings';
+import type { BudgetScope, GroupSettings, GameMode, Topology } from '../../lib/settings';
 import { formatMoney } from '../../lib/money';
 import { updateGroupName, updateGroupSettings, deleteGroupCascade } from '../../data/groupAdmin';
 import type { Group, Member } from '../../data/groups';
@@ -17,6 +25,24 @@ const PRESET_LABEL: Record<GameMode, TranslationKey> = {
   custom: 'preset.custom',
   birthday_pot: 'preset.birthday_pot',
   blind_bag: 'preset.blind_bag',
+};
+
+const PRESET_ORDER: GameMode[] = ['secret_santa', 'all_to_all', 'birthday_pot', 'blind_bag', 'custom'];
+
+const SYSTEM_LABEL: Record<Topology, TranslationKey> = {
+  one_to_one: 'system.one_to_one',
+  all_to_all: 'system.all_to_all',
+  many_to_one: 'system.many_to_one',
+  directed: 'system.directed',
+  unassigned: 'system.unassigned',
+};
+
+const SYSTEM_HINT: Record<Topology, TranslationKey> = {
+  one_to_one: 'system.one_to_one.hint',
+  all_to_all: 'system.all_to_all.hint',
+  many_to_one: 'system.many_to_one.hint',
+  directed: 'system.directed.hint',
+  unassigned: 'system.unassigned.hint',
 };
 
 function amountModeFor(
@@ -194,6 +220,7 @@ export function SettingsTab({
 
   const patch = (changes: Partial<GroupSettings>) => setSettings((current) => ({ ...current, ...changes }));
   const issues = validateSettings(settings, Math.max(group.memberCount, 1));
+  const oneToOne = settings.topology === 'one_to_one';
 
   const save = async () => {
     setBusy(true);
@@ -239,11 +266,12 @@ export function SettingsTab({
           <p className="text-sm font-semibold">{t('settings.mode')}</p>
           <p className="mt-1 text-xs text-muted">{t('settings.modeHint')}</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            {(['secret_santa', 'all_to_all', 'custom'] as GameMode[]).map((mode) => (
+            {PRESET_ORDER.map((mode) => (
               <button
                 key={mode}
                 type="button"
-                onClick={() => setSettings((current) => normalizeSettings({ ...current, mode }))}
+                aria-pressed={settings.mode === mode}
+                onClick={() => setSettings((current) => applyPreset(current, mode))}
                 className={`touch-target rounded-full px-4 text-sm font-semibold ${
                   settings.mode === mode ? 'bg-secondary text-neutral' : 'border border-border text-muted'
                 }`}
@@ -251,6 +279,43 @@ export function SettingsTab({
                 {t(PRESET_LABEL[mode])}
               </button>
             ))}
+          </div>
+        </div>
+
+        {/* The gift system is the topology, shown under the name people use. A preset fixes it;
+            choosing another one is what turns the preset into Custom. */}
+        <div className="rounded-2xl border border-border bg-surface p-4">
+          <p className="text-sm font-semibold">{t('settings.system')}</p>
+          <p className="mt-1 text-xs text-muted">{t('settings.systemHint')}</p>
+          <p className="mt-2 text-xs text-muted">
+            {settings.mode === 'custom'
+              ? t('settings.system.free')
+              : t('settings.system.lockedBy', { preset: t(PRESET_LABEL[settings.mode]) })}
+          </p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {GIFT_SYSTEMS.map((topology) => {
+              const selected = settings.topology === topology;
+              const lockedByPreset = settings.mode !== 'custom' && presetSystem(settings.mode) === topology;
+              return (
+                <button
+                  key={topology}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() =>
+                    setSettings((current) => {
+                      if (lockedByPreset) return current;
+                      return changeGiftSystem(current, topology);
+                    })
+                  }
+                  className={`touch-target rounded-xl border p-3 text-left ${
+                    selected ? 'border-primary bg-primary-soft' : 'border-border text-muted'
+                  }`}
+                >
+                  <span className="block text-sm font-semibold text-foreground">{t(SYSTEM_LABEL[topology])}</span>
+                  <span className="mt-1 block text-xs text-muted">{t(SYSTEM_HINT[topology])}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -275,12 +340,12 @@ export function SettingsTab({
           <Toggle
             label={t('settings.coordination')}
             hint={
-              settings.mode === 'secret_santa'
+              oneToOne
                 ? t('settings.coordinationDisabledHint')
                 : t('settings.coordinationHint')
             }
-            checked={settings.mode !== 'secret_santa' && settings.enableCoordination}
-            disabled={settings.mode === 'secret_santa'}
+            checked={!oneToOne && settings.enableCoordination}
+            disabled={oneToOne}
             onChange={(checked) =>
               patch({
                 enableCoordination: checked,
@@ -291,8 +356,8 @@ export function SettingsTab({
           <Toggle
             label={t('settings.secretAliases')}
             hint={t('settings.secretAliasesHint')}
-            checked={settings.mode !== 'secret_santa' && settings.enableCoordination && settings.allowSecretAliases}
-            disabled={settings.mode === 'secret_santa' || !settings.enableCoordination}
+            checked={!oneToOne && settings.enableCoordination && settings.allowSecretAliases}
+            disabled={oneToOne || !settings.enableCoordination}
             onChange={(checked) => patch({ allowSecretAliases: checked })}
           />
         </div>
@@ -306,8 +371,9 @@ export function SettingsTab({
           />
           <Toggle
             label={t('settings.collaborations')}
-            hint={t('settings.collaborationsHint')}
-            checked={settings.allowCollaborations}
+            hint={oneToOne ? t('settings.collaborationsDisabledOneToOne') : t('settings.collaborationsHint')}
+            checked={!oneToOne && settings.allowCollaborations}
+            disabled={oneToOne}
             onChange={(checked) => patch({ allowCollaborations: checked })}
           />
         </div>
@@ -459,15 +525,17 @@ export function SettingsTab({
           </div>
         </section>
 
-        <div className="space-y-3 rounded-2xl border border-border bg-surface p-4">
-          <p className="text-sm font-semibold">{t('settings.collaborations')}</p>
-          <p className="text-xs text-muted">{t('settings.maxCollaboratorsHint')}</p>
-          <NumberField
-            label={t('settings.maxCollaborators')}
-            value={settings.maxCollaboratorsPerGift}
-            onChange={(value) => patch({ maxCollaboratorsPerGift: value })}
-          />
-        </div>
+        {!oneToOne && settings.allowCollaborations ? (
+          <div className="space-y-3 rounded-2xl border border-border bg-surface p-4">
+            <p className="text-sm font-semibold">{t('settings.collaborations')}</p>
+            <p className="text-xs text-muted">{t('settings.maxCollaboratorsHint')}</p>
+            <NumberField
+              label={t('settings.maxCollaborators')}
+              value={settings.maxCollaboratorsPerGift}
+              onChange={(value) => patch({ maxCollaboratorsPerGift: value })}
+            />
+          </div>
+        ) : null}
 
         <div className="space-y-3 rounded-2xl border border-border bg-surface p-4">
           <p className="text-sm font-semibold">{t('settings.visibility')}</p>

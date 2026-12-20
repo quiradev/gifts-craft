@@ -63,14 +63,22 @@ describe('exact money helpers', () => {
   });
 
   it('validates group constraints against active unique participants only', () => {
-    const result = calculateFinancialBalances({
+    const participants = [{ uid: 'ana', active: true }, { uid: 'gone', active: false }, { uid: 'ana', active: true }];
+    // A draw needs two people; gift pooling only exists outside one-to-one.
+    const santa = calculateFinancialBalances({
       groupId: 'g1',
-      settings: { ...DEFAULT_PRESETS.secret_santa, enableMoneyTracking: true, allowCollaborations: true, maxCollaboratorsPerGift: 2 },
-      participants: [{ uid: 'ana', active: true }, { uid: 'gone', active: false }, { uid: 'ana', active: true }],
+      settings: { ...DEFAULT_PRESETS.secret_santa, enableMoneyTracking: true },
+      participants,
       gifts: [],
     });
-    expect(result.issues).toContain('too_few_members');
-    expect(result.issues).toContain('collaborators_exceed_members');
+    expect(santa.issues).toContain('too_few_members');
+    const pooled = calculateFinancialBalances({
+      groupId: 'g1',
+      settings: { ...DEFAULT_PRESETS.custom, enableMoneyTracking: true, allowCollaborations: true, maxCollaboratorsPerGift: 2 },
+      participants,
+      gifts: [],
+    });
+    expect(pooled.issues).toContain('collaborators_exceed_members');
   });
 
   it('accumulates two bought gifts once and separates the reserved commitment', () => {

@@ -454,7 +454,25 @@ export const en = {
   'settings.name': 'Group name',
   'settings.mode': 'Preset',
   'settings.modeHint':
-    'Switching preset changes the kind of gift exchange; it does not wipe what you already tuned — your limits stay as they are (Secret Santa fixes one gift per person).',
+    'Pick a starting point: the preset fixes the gift system and the rest of the structure (your amounts are kept). If you then change the gift system, the preset becomes Custom.',
+  'settings.system': 'Gift system',
+  'settings.systemHint':
+    'Who gives to whom. The preset fixes it; pick another one and the preset becomes Custom.',
+  'settings.system.lockedBy':
+    'Fixed by the “{preset}” preset. Pick another system and the preset becomes Custom.',
+  'settings.system.free': 'Set by hand: the preset is Custom.',
+  'system.one_to_one': 'One to one',
+  'system.one_to_one.hint': 'Each person gives to one and receives from one (draw).',
+  'system.all_to_all': 'All to all',
+  'system.all_to_all.hint': 'Everyone gives to everyone else.',
+  'system.many_to_one': 'All to one',
+  'system.many_to_one.hint': 'Everyone chips in for one person (shared pot).',
+  'system.directed': 'Custom (directed)',
+  'system.directed.hint': 'Directed edges: teams, associations and one-to-all gifts.',
+  'system.unassigned': 'No pairing (blind bag)',
+  'system.unassigned.hint': 'Everyone gives what they want, no draw and no fixed recipient.',
+  'settings.collaborationsDisabledOneToOne':
+    'In one-to-one only the assigned person sees and buys the gift: there is no gift pooling.',
   'settings.money': 'Money tracking',
   'settings.moneyHint': 'Enables prices, split shares and the paid check.',
   'settings.associations': 'Subgroups and associations',

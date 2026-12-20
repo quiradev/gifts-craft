@@ -196,6 +196,78 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
+/**
+ * The gift systems the settings screen offers (the stored `topology`), in display order.
+ * `directed` is the free one ("Personalizado"): directed edges, teams and associations.
+ */
+export const GIFT_SYSTEMS: readonly Topology[] = [
+  'one_to_one',
+  'all_to_all',
+  'many_to_one',
+  'directed',
+  'unassigned',
+];
+
+/** The preset that teaches the defaults of each gift system. */
+export const SYSTEM_PRESET: Record<Topology, GameMode> = {
+  one_to_one: 'secret_santa',
+  all_to_all: 'all_to_all',
+  many_to_one: 'birthday_pot',
+  directed: 'custom',
+  unassigned: 'blind_bag',
+};
+
+/** Which gift system a preset fixes. `custom` is the free one (directed by default). */
+export function presetSystem(mode: GameMode): Topology {
+  switch (mode) {
+    case 'secret_santa':
+      return 'one_to_one';
+    case 'all_to_all':
+      return 'all_to_all';
+    case 'birthday_pot':
+      return 'many_to_one';
+    case 'blind_bag':
+      return 'unassigned';
+    case 'custom':
+    default:
+      return 'directed';
+  }
+}
+
+/** Money the group already typed survives a preset change: the preset decides the structure. */
+function withCurrentMoney(base: GroupSettings, current: GroupSettings): Partial<GroupSettings> {
+  return {
+    ...base,
+    enableMoneyTracking: current.enableMoneyTracking,
+    minBudgetCents: current.minBudgetCents,
+    maxBudgetCents: current.maxBudgetCents,
+    budgetMode: current.budgetMode,
+    maxSpendPerGiverCents: current.maxSpendPerGiverCents,
+  };
+}
+
+/**
+ * Load a preset: its structural defaults replace the current ones (system, gift count, teams,
+ * coordination, wishlist mode), while the amounts the group already typed are kept.
+ */
+export function applyPreset(current: GroupSettings, mode: GameMode): GroupSettings {
+  return normalizeSettings(withCurrentMoney(DEFAULT_PRESETS[mode], current));
+}
+
+/**
+ * Pick a gift system by hand. The preset stops describing the group — it becomes `custom`
+ * ("Personalizado") — while the system brings its own coherent defaults (collaborations,
+ * coordination, gift count, budget scope) and the typed amounts stay.
+ */
+export function changeGiftSystem(current: GroupSettings, topology: Topology): GroupSettings {
+  const base = DEFAULT_PRESETS[SYSTEM_PRESET[topology]];
+  return normalizeSettings({
+    ...withCurrentMoney(base, current),
+    topology,
+    mode: 'custom',
+  });
+}
+
 const BUDGET_SCOPES: readonly BudgetScope[] = ['gift', 'person', 'recipient'];
 const ACCOUNTING_SCOPES: readonly AccountingScope[] = [
   'per_gift', 'per_relation', 'per_giver', 'per_recipient', 'per_relation_fixed',
@@ -255,6 +327,12 @@ export function normalizeSettings(input: Partial<GroupSettings>): GroupSettings 
   // coordinación no hay dónde usarlo.
   if (typeof settings.enableCoordination !== 'boolean') settings.enableCoordination = base.enableCoordination;
   if (settings.mode === 'secret_santa') settings.enableCoordination = false;
+  // Uno a uno: solo la persona asignada ve la lista del destinatario, así que no hay compra en
+  // conjunto ni sala de coordinación que ofrecer. Se fuerza off aunque el mapa lo diga.
+  if (settings.topology === 'one_to_one') {
+    settings.allowCollaborations = false;
+    settings.enableCoordination = false;
+  }
   if (typeof settings.allowSecretAliases !== 'boolean') settings.allowSecretAliases = base.allowSecretAliases;
   if (!settings.enableCoordination) settings.allowSecretAliases = false;
   if (!input.participantUnit || !PARTICIPANT_UNITS.includes(input.participantUnit)) {

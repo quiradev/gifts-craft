@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PRESETS,
+  GIFT_SYSTEMS,
   MAX_GIFTS_PER_GIVER,
+  applyPreset,
+  changeGiftSystem,
   estimateBudget,
   isBudgetFlexible,
   normalizeSettings,
+  presetSystem,
   validateSettings,
 } from './settings';
 import type { GroupSettings } from './settings';
@@ -58,6 +62,67 @@ describe('financial schema v2 compatibility', () => {
   it.each([0, -1, 1.5, 101])('rejects invalid active participant count %s before normalization', (count) => {
     const settings = { ...DEFAULT_PRESETS.custom, activeParticipantCount: count };
     expect(validateSettings(settings, 4).issues.map(({ code }) => code)).toContain('active_participant_count_invalid');
+  });
+});
+
+describe('gift systems and presets', () => {
+  it('maps every preset to the system it fixes', () => {
+    expect(presetSystem('secret_santa')).toBe('one_to_one');
+    expect(presetSystem('all_to_all')).toBe('all_to_all');
+    expect(presetSystem('birthday_pot')).toBe('many_to_one');
+    expect(presetSystem('blind_bag')).toBe('unassigned');
+    expect(presetSystem('custom')).toBe('directed');
+    expect(GIFT_SYSTEMS).toContain(presetSystem('secret_santa'));
+  });
+
+  it('a preset brings its structure and keeps the amounts already typed', () => {
+    const current = { ...DEFAULT_PRESETS.all_to_all, minBudgetCents: 1500, maxBudgetCents: 2500 };
+    const next = applyPreset(current, 'secret_santa');
+    expect(next).toMatchObject({
+      mode: 'secret_santa',
+      topology: 'one_to_one',
+      maxGifts: 1,
+      allowCollaborations: false,
+      enableCoordination: false,
+      minBudgetCents: 1500,
+      maxBudgetCents: 2500,
+    });
+  });
+
+  it('choosing another gift system turns the preset into Custom', () => {
+    const santa = applyPreset(DEFAULT_PRESETS.all_to_all, 'secret_santa');
+    const next = changeGiftSystem(santa, 'all_to_all');
+    expect(next.mode).toBe('custom');
+    expect(next.topology).toBe('all_to_all');
+    expect(next.allowCollaborations).toBe(true);
+    expect(next.maxBudgetCents).toBe(santa.maxBudgetCents);
+  });
+
+  it('one-to-one never offers gift pooling or a coordination room, even from stored settings', () => {
+    const stored = normalizeSettings({
+      ...DEFAULT_PRESETS.secret_santa,
+      allowCollaborations: true,
+      maxCollaboratorsPerGift: 4,
+      enableCoordination: true,
+      allowSecretAliases: true,
+    });
+    expect(stored.allowCollaborations).toBe(false);
+    expect(stored.maxCollaboratorsPerGift).toBe(1);
+    expect(stored.enableCoordination).toBe(false);
+    expect(stored.allowSecretAliases).toBe(false);
+
+    const sameInCustom = normalizeSettings({
+      ...DEFAULT_PRESETS.custom,
+      topology: 'one_to_one',
+      allowCollaborations: true,
+    });
+    expect(sameInCustom.allowCollaborations).toBe(false);
+  });
+
+  it('the other systems keep gift pooling', () => {
+    const pooled = normalizeSettings({ ...DEFAULT_PRESETS.all_to_all, allowCollaborations: true });
+    expect(pooled.allowCollaborations).toBe(true);
+    expect(pooled.enableCoordination).toBe(true);
   });
 });
 

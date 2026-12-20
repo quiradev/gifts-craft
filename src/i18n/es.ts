@@ -458,7 +458,25 @@ export const es: Record<keyof typeof en, string> = {
   'settings.name': 'Nombre del grupo',
   'settings.mode': 'Preset',
   'settings.modeHint':
-    'Elegir otro preset cambia el tipo de grupo, no borra lo que ya habías ajustado: tus límites se quedan donde están (el amigo invisible fija un regalo por persona).',
+    'Elige un punto de partida: el preset fija el sistema de regalo y el resto de la estructura (se conservan tus importes). Si luego cambias el sistema de regalo, el preset pasa a Personalizado.',
+  'settings.system': 'Sistema de regalo',
+  'settings.systemHint':
+    'Quién regala a quién. Lo fija el preset; si eliges otro, el preset pasa a Personalizado.',
+  'settings.system.lockedBy':
+    'Lo fija el preset «{preset}». Si eliges otro sistema, el preset pasa a Personalizado.',
+  'settings.system.free': 'Elegido a mano: el preset es Personalizado.',
+  'system.one_to_one': 'Uno a uno',
+  'system.one_to_one.hint': 'Cada persona regala a una y recibe de una (sorteo).',
+  'system.all_to_all': 'Todos a todos',
+  'system.all_to_all.hint': 'Cada persona regala a todas las demás.',
+  'system.many_to_one': 'Todos a uno',
+  'system.many_to_one.hint': 'Entre todas regalan a una persona (bote común).',
+  'system.directed': 'Personalizado (dirigido)',
+  'system.directed.hint': 'Relaciones dirigidas: subgrupos, asociaciones y regalos de uno a todos.',
+  'system.unassigned': 'Sin reparto (bolsa ciega)',
+  'system.unassigned.hint': 'Cada cual regala lo que quiere, sin sorteo ni destinatario fijo.',
+  'settings.collaborationsDisabledOneToOne':
+    'En uno a uno solo la persona asignada ve y compra el regalo: no hay compra en conjunto.',
   'settings.money': 'Control de dinero',
   'settings.moneyHint': 'Activa precios, reparto de cuotas y el check de pagado.',
   'settings.associations': 'Subgrupos y asociaciones',
