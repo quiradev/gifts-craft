@@ -174,6 +174,90 @@ export function drawAssignments(
   return { ok: false, reason: 'unsatisfiable', blocked: [] };
 }
 
+export type TeamUnit = { id: string; memberUids: string[] };
+
+export type TeamDiagnosis = {
+  ok: boolean;
+  missing: string[];
+  duplicate: string[];
+  empty: string[];
+  tooFewTeams: boolean;
+};
+
+/**
+ * Reparto válido de colectivos para el sorteo: cada miembro en exactamente un colectivo, ningún
+ * colectivo vacío y al menos tres colectivos. Con dos, cada colectivo tendría una única pareja
+ * posible y el sorteo dejaría de ser aleatorio (elegiría la pareja, no la sortearía).
+ */
+export function diagnoseTeams(teams: TeamUnit[], members: string[]): TeamDiagnosis {
+  const counts = new Map<string, number>();
+  for (const team of teams) {
+    for (const uid of team.memberUids) counts.set(uid, (counts.get(uid) ?? 0) + 1);
+  }
+  const missing = members.filter((uid) => !counts.has(uid));
+  const duplicate = [...counts.entries()].filter(([, count]) => count > 1).map(([uid]) => uid);
+  const empty = teams.filter((team) => team.memberUids.length === 0).map((team) => team.id);
+  const tooFewTeams = teams.length < 3;
+  return {
+    ok: missing.length === 0 && duplicate.length === 0 && empty.length === 0 && !tooFewTeams,
+    missing,
+    duplicate,
+    empty,
+    tooFewTeams,
+  };
+}
+
+export type TeamDrawResult =
+  | { ok: true; assignments: Record<string, string[]> }
+  | { ok: false; reason: 'teams_invalid' | 'team_draw_impossible'; blocked: string[] };
+
+/**
+ * Amigo invisible por colectivos: el sorteo empareja colectivos (un ciclo entre ellos) y cada
+ * miembro de un colectivo recibe como destinatarios a todos los miembros del colectivo que le
+ * tocó a su colectivo. Las exclusiones entre personas se traducen a exclusiones entre sus
+ * colectivos; las de dentro del mismo colectivo se ignoran.
+ */
+export function drawTeamAssignments(
+  teams: TeamUnit[],
+  members: string[],
+  exclusions: Exclusion[],
+  options: { attempts?: number; seed?: number } = {},
+): TeamDrawResult {
+  if (!diagnoseTeams(teams, members).ok) {
+    return { ok: false, reason: 'teams_invalid', blocked: [] };
+  }
+  const teamOf = new Map<string, string>();
+  for (const team of teams) for (const uid of team.memberUids) teamOf.set(uid, team.id);
+  const teamIds = teams.map((team) => team.id);
+  const teamExclusions: Exclusion[] = [];
+  const seen = new Set<string>();
+  for (const { uidA, uidB } of exclusions) {
+    const teamA = teamOf.get(uidA);
+    const teamB = teamOf.get(uidB);
+    if (!teamA || !teamB || teamA === teamB) continue;
+    const key = pairKey(teamA, teamB);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    teamExclusions.push({ uidA: teamA, uidB: teamB });
+  }
+  const result = drawAssignments(teamIds, teamExclusions, options);
+  if (!result.ok) {
+    return {
+      ok: false,
+      reason: 'team_draw_impossible',
+      blocked: result.blocked.length > 0 ? result.blocked : teamIds,
+    };
+  }
+  const membersOf = new Map(teams.map((team) => [team.id, team.memberUids]));
+  const assignments: Record<string, string[]> = {};
+  for (const team of teams) {
+    const targetId = result.assignments[team.id]?.[0];
+    const recipients = targetId ? (membersOf.get(targetId) ?? []) : [];
+    for (const uid of team.memberUids) assignments[uid] = [...recipients];
+  }
+  return { ok: true, assignments };
+}
+
 /** Re-validate a stored draw: no self-assignment, exclusions honoured, full coverage. */
 export function validateAssignments(
   members: string[],

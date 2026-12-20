@@ -1,97 +1,74 @@
-# Presets, sistema de regalo y amigo invisible por equipos
+# Presets, sistema de regalo y amigo invisible por colectivos
 
-Propuesta de diseño · **2026-12-20** · estado: **parcialmente construida** (la configuración de
-preset y sistema de regalo ya está; el amigo invisible por equipos y «uno a todos» quedan
-pendientes de confirmar).
+Especificación y estado · **2026-12-20** · **construido** (salvo «uno a todos» como sistema de
+primera clase, que se cubre con Personalizado dirigido).
 
-## 1. El problema
+## 1. Vocabulario (el mismo en toda la app)
 
-Hasta ahora `settings.mode` mezclaba dos cosas:
-
-- el **preset** (Amigo invisible, Reyes, Bote de cumpleaños, Bolsa ciega, Personalizado), que es
-  un punto de partida con unos valores por defecto; y
-- el **sistema de regalo** (`settings.topology`: quién regala a quién), que no se veía en la
-  pantalla de reglas y solo se deducía del preset.
-
-Eso dejaba tres incoherencias visibles:
-
-1. Un Amigo invisible (uno a uno) permitía activar «Regalos conjuntos» y «Compradores por
-   regalo», pero en uno a uno solo la persona asignada puede ver la lista del destinatario y
-   comprarla: nadie más puede unirse. Era un interruptor muerto que además ofrecía «comprar en
-   conjunto» en la ficha.
-2. La pantalla de **Subgrupos y asociaciones** solo aparecía en `directed`, así que un Amigo
-   invisible no podía agrupar personas (parejas, tríos) ni coordinar una compra entre ellas.
-3. Faltaba un sistema «uno a todos» explícito.
-
-## 2. Qué se ha construido ya
-
-- **Preset**: chips con los cinco presets (Amigo invisible, Regalo de Reyes, Bote de
-  cumpleaños, Bolsa ciega, Personalizado). Elegir uno carga su estructura (sistema de regalo,
-  regalos por persona, equipos, coordinación, modo de lista) y **conserva los importes** que el
-  grupo ya había escrito.
-- **Sistema de regalo** (`settings.topology`) visible y editable: Uno a uno, Todos a todos,
-  Todos a uno, Personalizado (dirigido) y Sin reparto (bolsa ciega). El preset fija el sistema
-  y lo explica en pantalla; **si se elige otro sistema, el preset pasa a Personalizado**
-  (`applyPreset` / `changeGiftSystem` en `src/lib/settings.ts`).
-- **Uno a uno coherente**: en `topology === 'one_to_one'` el cliente fuerza
-  `allowCollaborations = false`, `maxCollaboratorsPerGift = 1`, `enableCoordination = false`
-  y `allowSecretAliases = false` (también al leer reglas guardadas). En la pantalla, «Regalos
-  conjuntos» y la sala de coordinación salen desactivados con el motivo, y desaparece la
-  tarjeta de compradores por regalo. La ficha del deseo deja de ofrecer «comprar con más
-  gente»; reservar/comprado sigue sirviendo a la persona asignada para llevar su propia cuenta
-  (con `maxGifts = 1`, ya no puede coger dos regalos).
-
-## 3. Amigo invisible por equipos (propuesta, pendiente de confirmar)
-
-**Idea.** Si el grupo activa «regalos en conjunto» dentro de un Amigo invisible, el sorteo
-pasa a ser **por equipos**: el admin reparte a las personas en parejas/tríos (o del tamaño que
-quiera) y el sorteo empareja equipos, no individuos. Cada equipo coordina su regalo en su sala
-común.
-
-**Reglas propuestas** (las respuestas recomendadas que quedaron sin contestar):
-
-| Punto | Propuesta |
+| Término | Qué es |
 |---|---|
-| Tamaño de equipo | Libre; un equipo no puede quedar vacío. Los miembros sin equipo bloquean el sorteo con aviso. |
-| Unidades del sorteo | Equipos. El sorteo es un ciclo entre equipos (cada equipo regala a otro y recibe de otro). |
-| Mínimo de equipos | **3**. Con 2 el intercambio es A↔B y todos saben a quién dan y de quién reciben: se avisa y se pide otro reparto. |
-| Qué regala un equipo | Un regalo para **cada miembro** del equipo que le toca; el coste se reparte entre los miembros del equipo que regala (modo cartera o equitativo, como en `spendMode`). |
-| Listas | Cada persona mantiene su lista. Todos los miembros de un equipo ven las listas de todos los miembros del equipo asignado (y solo las de ellos). |
-| Compra | La ficha del deseo se comporta como en Reyes: reserva compartida entre los miembros del equipo, comentarios y sala común del equipo. |
-| Exclusiones | Vetos **entre equipos** (se traducen a todos los pares de uids de ambos equipos), con la misma regla de «cada equipo necesita al menos dos equipos posibles». |
-| Sorteo / reparto | Se reutiliza el motor de asociaciones (`src/lib/associations.ts`, `drawAssociations` con `targetsPerGiver = 1`, ciclo cerrado) sobre los ids de equipo; el resultado se guarda como `assignments` uid→uids (cada miembro del equipo emisor apunta a todos los del receptor) para que las reglas de deseos y precios actuales sigan valiendo sin tocarlas. |
+| **Preset** | Punto de partida con nombre: Amigo invisible, Regalo de Reyes, Bote de cumpleaños, Bolsa ciega, Personalizado. Fija la estructura. |
+| **Sistema de regalo** | Quién regala a quién (`settings.topology`): Uno a uno, Todos a todos, Todos a uno, Personalizado (dirigido), Sin reparto (bolsa ciega). |
+| **Colectivo** | Grupo de personas que actúan como una unidad en el sorteo (`groups/{gid}/teams`). Es el antiguo «subgrupo/equipo»; en la interfaz se llama **colectivo** en todas partes (sustituido también en las claves de textos de «subgrupo»). |
+| **Asociación** | Enlace dirigido entre colectivos (solo en Personalizado dirigido). |
+| **Regalos colectivos** | Interruptor de la configuración. En Amigo invisible (uno a uno) activa el **amigo invisible por colectivos**. En otros sistemas permite compartir el coste de un regalo. |
 
-**Datos nuevos necesarios:** `groups/{gid}/teams` ya existe
-(`{name, memberUids, spendMode}`), y `assignments` ya es un mapa uid → lista de uids. Falta un
-campo de reglas/ajustes que distinga «sorteo por equipos» (por ejemplo
-`settings.participantUnit = 'subgroup'` con un `teams` unido a `enableAssociations`), la
-pantalla de equipos fuera de `directed`, y la adaptación de `drawGate`/`audience` para que el
-destinatario sea todo el equipo cuando toca. Antes de las reglas hay que comprobar el techo de
-1.000 expresiones del documento `groups/{gid}` (ver `docs/TASKS.md`, T83).
+## 2. Preset y sistema de regalo (construido)
 
-## 4. «Uno a todos» (propuesta, pendiente de confirmar)
+- El preset fija el sistema de regalo y el resto de la estructura; **conserva los importes** que
+  el grupo ya escribió (`applyPreset`).
+- El **sistema de regalo** se ve y se elige en la pantalla de reglas. Si el preset no es
+  Personalizado, se muestra como fijado por el preset; **elegir otro sistema convierte el preset
+  en Personalizado** (`changeGiftSystem`).
+- En uno a uno sin regalos colectivos: `allowCollaborations=false`, `maxCollaboratorsPerGift=1`,
+  sin sala de coordinación ni alias, `maxGifts=1` (forzado también al leer configuraciones
+  antiguas guardadas).
+- **«Uno a todos»** (una persona regala a todas las demás) **no** es un sistema aparte: hoy se
+  cubre con **Personalizado (dirigido)** y relaciones manuales. «Todos a uno» sí es un sistema
+  (bote común, preset Bote de cumpleaños). Si se quiere «uno a todos» como sistema de primera
+  clase haría falta un `topology` nuevo con emisor fijo.
 
-Se interpreta como **una persona (la elige el admin) regala a todas las demás**. No existe hoy
-en el modelo: `Topology` solo tiene `one_to_one`, `all_to_all`, `many_to_one`, `directed` y
-`unassigned`. Opciones:
+## 3. Amigo invisible por colectivos (construido)
 
-- añadir `one_to_many` a `Topology` y a `settingsValid` de `firestore.rules`, con el emisor
-  guardado en `assignments` (él → todos los demás) y sin sorteo; o
-- dejarlo como caso de **Personalizado (dirigido)** con relaciones manuales, sin topology
-  nuevo.
+Se activa con **Regalos colectivos** en un grupo uno a uno (`settings.participantUnit = 'subgroup'`).
+En la pantalla de reglas aparece **«Qué regala cada colectivo»** con dos opciones:
 
-Recomendación: la segunda mientras «uno a todos» no se use en la práctica; si se quiere como
-sistema de primera clase, hacer la primera y cubrir lectura de listas, precios y gastos en
-`audience.ts`, `expenses.ts` y `visibleTabs`.
+1. **Un regalo a cada miembro** (`teamGiftMode = 'per_member'`, por defecto): cada miembro del
+   colectivo asignado recibe su regalo; el colectivo emisor ve todas sus listas y reparte el coste.
+2. **Un regalo colectivo único (un present)** (`teamGiftMode = 'collective'`): un solo regalo
+   para todo el colectivo asignado; sus listas sirven de ideas y el coste se reparte entre los
+   miembros del colectivo emisor.
 
-## 5. Preguntas abiertas para el dueño
+**Reglas del reparto** (en `DrawTab` y `lib/draw.ts`):
 
-1. ¿El amigo invisible por equipos entra cuando se activa «regalos en conjunto» en Amigo
-   invisible (propuesta), o como preset/sistema aparte?
-2. ¿Equipo regala un regalo a cada miembro del equipo asignado (propuesta) o un único regalo
-   colectivo por equipo?
-3. ¿Vale con 2 equipos o mínimo 3?
-4. ¿«Uno a todos» es una persona elegida por el admin regalando a todas (propuesta) o se cubre
-   con Personalizado?
-5. En uno a uno, ¿se deja reservar/comprado como seguimiento personal (propuesta) o se quita
-   del todo el estado reservado?
+- El admin crea los colectivos (parejas, tríos…) y reparte a **todos** los miembros: cada uno en
+  exactamente un colectivo; ningún colectivo vacío.
+- **Mínimo 3 colectivos**: con 2, cada colectivo tendría una única pareja posible (A↔B) y el
+  sorteo dejaría de ser aleatorio: sería elegir la pareja. La interfaz lo explica en la tarjeta
+  y deshabilita el botón hasta que haya 3.
+- El sorteo empareja **colectivos** en un ciclo (`drawTeamAssignments`); las exclusiones entre
+  personas se traducen a exclusiones entre sus colectivos.
+- La asignación de cada miembro apunta a todos los miembros del colectivo que le tocó a su
+  colectivo; así las reglas de visibilidad de listas y de compra siguen valiendo tal cual.
+- La revelación y la tarjeta «Tu asignación» dicen si toca «un regalo a cada miembro» o «un
+  present colectivo»; la lista de deseos muestra el aviso del present colectivo cuando toca.
+
+## 4. El sorteo es secreto también para el creador y los admins (construido)
+
+- Las asignaciones **no viven en el documento del grupo** (que lee cualquier miembro), sino en
+  `groups/{gid}/assignments/{giverUid}`.
+- Reglas: **solo el destinatario (el que regala) lee su documento**; crear/actualizar/borrar es
+  de admins/creador (quien sortea), pero **leer las de otros no**. Ni el creador ni un admin
+  pueden leer la asignación de otro. Verificado en `verify-rules` (incluye que un admin no
+  puede leer la de otro miembro y que el dueño no puede leer la de nadie más que la suya).
+- La tabla «Tabla completa (solo admins)» desaparece de la interfaz.
+- `assignmentsId` en el grupo ata las asignaciones al sorteo vigente: un sorteo nuevo o la
+  salida de un miembro lo vacía y las asignaciones viejas quedan invalidadas sin tocarlas.
+- Límite honesto: sin backend, el navegador de quien pulsa «Hacer el sorteo» calcula el
+  emparejamiento; lo que garantizan el diseño y las reglas es que después **no** se puede
+  consultar quién regala a quién desde la app ni por la API (cada uno ve solo lo suyo).
+
+## 5. Pendiente de decisión
+
+Nada bloqueante. Si algún grupo quiere un sistema «uno a todos» con emisor fijo, se decide si se
+añade `one_to_many` a `Topology` o se sigue cubriendo con Personalizado dirigido.

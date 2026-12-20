@@ -45,7 +45,7 @@ export function LeaveGroupCard({
   /** El único caso en el que salir no se puede ofrecer: el grupo se quedaría sin nadie y sin admin. */
   const alone = wouldLeaveGroupUngoverned(group, viewerUid, members.length);
   /** El sorteo nombraba a quien se va: sale invalidado y habrá que repetirlo. */
-  const drawInvalidated = Object.keys(group.assignments ?? {}).length > 0;
+  const drawInvalidated = Boolean(group.assignmentsDrawnAt || group.assignmentsId);
 
   const leave = async () => {
     setLeaving(true);

@@ -21,6 +21,7 @@ import { validateAssignments } from '../lib/draw';
 import { wishListGate } from '../lib/drawGate';
 import { settingFieldsDetail } from '../lib/events';
 import { logEvent } from './events';
+import { getMyRecipients, makeDrawId } from './assignments';
 import type { Exclusion, Group } from './groups';
 import { AppError } from './groups';
 
@@ -47,12 +48,14 @@ async function visibleWishDocs(
   firestore: ReturnType<typeof requireDb>,
   groupId: string,
   viewerUid: string,
-  group: Pick<Group, 'settings' | 'assignments'>,
+  group: Pick<Group, 'settings' | 'assignmentsId'>,
 ) {
+  // Solo la asignación propia es legible: las asignaciones de los demás (admin incluido) no.
+  const myRecipients = await getMyRecipients(firestore, groupId, viewerUid, group.assignmentsId);
   const gate = wishListGate({
     settings: group.settings,
     viewerUid,
-    assignments: group.assignments,
+    assignments: { [viewerUid]: myRecipients },
   });
   if (gate.kind === 'open') {
     return getDocs(collection(firestore, 'groups', groupId, 'wishes'));
@@ -180,12 +183,23 @@ export async function saveAssignments(
   const firestore = requireDb();
   const check = validateAssignments(memberUids, assignments, exclusions);
   if (!check.ok) throw new AppError('collision');
-  await updateDoc(doc(firestore, 'groups', groupId), {
-    assignments,
+  const drawId = Object.keys(assignments).length === 0 ? '' : makeDrawId();
+  const batch = writeBatch(firestore);
+  // Cada asignación va a su propio documento, legible solo por su destinatario: ni el creador
+  // ni los admins pueden leer las de los demás. El `drawId` las ata al sorteo vigente.
+  for (const uid of memberUids) {
+    batch.set(doc(firestore, 'groups', groupId, 'assignments', uid), {
+      recipients: assignments[uid] ?? [],
+      drawId: drawId || makeDrawId(),
+    });
+  }
+  batch.update(doc(firestore, 'groups', groupId), {
+    assignmentsId: drawId,
     assignmentsDrawnAt: serverTimestamp(),
     assignmentsRevealedAt: null,
     updatedAt: serverTimestamp(),
   });
+  await batch.commit();
   // An empty table is the draw being invalidated (a member left, the rules changed): the log says
   // which of the two happened instead of one vague "the draw changed".
   await logEvent(groupId, {
@@ -295,9 +309,11 @@ export async function leaveGroup(
     memberUids: arrayRemove(uid),
     memberCount: increment(-1),
     adminUids: arrayRemove(uid),
-    // El sorteo nombraba a quien se va: deja de valer, y el grupo vuelve a sortear.
-    assignments: {},
+    // El sorteo nombraba a quien se va: deja de valer, y el grupo vuelve a sortear. Vaciar el id
+    // invalida las asignaciones de todos sin necesidad de leerlas ni borrarlas.
+    assignmentsDrawnAt: null,
     assignmentsRevealedAt: null,
+    assignmentsId: '',
     updatedAt: serverTimestamp(),
   });
 
@@ -336,6 +352,9 @@ export async function removeMember(groupId: string, victimUid: string, actorUid:
     memberUids: arrayRemove(victimUid),
     memberCount: increment(-1),
     adminUids: arrayRemove(victimUid),
+    assignmentsDrawnAt: null,
+    assignmentsRevealedAt: null,
+    assignmentsId: '',
     updatedAt: serverTimestamp(),
   });
   // The victim cannot read this: by the time the batch lands they are out, and the log is only for
@@ -440,6 +459,13 @@ export async function deleteGroupCascade(groupId: string, requesterUid: string):
   );
 
   const refs = [
+    // Las asignaciones del sorteo son secretas, pero el admin puede borrarlas sin leerlas: sus
+    // ids son los uids de los miembros (y del creador), no hace falta consultarlas.
+    ...(group.assignmentsId
+      ? [...new Set([...(group.memberUids ?? []), group.ownerUid])].map((uid) =>
+          doc(firestore, 'groups', groupId, 'assignments', uid),
+        )
+      : []),
     ...hiddenCounters.docs.map((counter) => counter.ref),
     ...roomMessages.flatMap((snapshot) => (snapshot?.docs ?? []).map((message) => message.ref)),
     ...wishComments.flatMap((snapshot) => (snapshot?.docs ?? []).map((comment) => comment.ref)),

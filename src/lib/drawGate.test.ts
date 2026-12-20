@@ -37,7 +37,7 @@ describe('wish list gate in draw groups', () => {
 
   it('after the draw, opens only the assigned recipient and the viewer’s own list', () => {
     const gate = wishListGate({ settings: secretSanta, viewerUid: 'ana', assignments });
-    expect(gate).toEqual({ kind: 'assigned', recipientUid: 'bruno' });
+    expect(gate).toEqual({ kind: 'assigned', recipientUid: 'bruno', recipientUids: ['bruno'] });
     expect(canViewMemberList(gate, 'ana', 'ana')).toBe(true);
     expect(canViewMemberList(gate, 'ana', 'bruno')).toBe(true);
     expect(canViewMemberList(gate, 'ana', 'carla')).toBe(false);

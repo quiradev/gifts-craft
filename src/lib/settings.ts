@@ -12,6 +12,12 @@ export type SplitMode = 'even' | 'wallet' | 'custom';
 export type VisibilityMode = 'visual' | 'hidden';
 export type WishlistMode = 'strict_list' | 'flexible' | 'free_ideas';
 /**
+ * Qué regala un colectivo al colectivo que le toca en el amigo invisible por colectivos:
+ *  - `per_member`  un regalo para cada miembro del colectivo asignado (sus listas, una a una);
+ *  - `collective`  un único regalo colectivo (un present) para todo el colectivo asignado.
+ */
+export type TeamGiftMode = 'per_member' | 'collective';
+/**
  * What the amount in `maxBudgetCents` is measured against — the anchor of the money rule:
  *
  *  - `gift`      the price of one present (5 € per gift);
@@ -79,6 +85,8 @@ export type GroupSettings = {
    * (`Comprador #1`, `Comprador #2`…). Depende de `enableCoordination`.
    */
   allowSecretAliases: boolean;
+  /** Solo en amigo invisible por colectivos; fuera de él se fuerza `per_member`. */
+  teamGiftMode: TeamGiftMode;
   visibilityMode: VisibilityMode;
   wishlistMode: WishlistMode;
 };
@@ -111,6 +119,7 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     enableAssociations: false,
     enableCoordination: false,
     allowSecretAliases: false,
+    teamGiftMode: 'per_member',
     visibilityMode: 'hidden',
     wishlistMode: 'flexible',
   },
@@ -139,6 +148,7 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     enableAssociations: false,
     enableCoordination: true,
     allowSecretAliases: true,
+    teamGiftMode: 'per_member',
     visibilityMode: 'visual',
     wishlistMode: 'flexible',
   },
@@ -167,6 +177,7 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     enableAssociations: true,
     enableCoordination: true,
     allowSecretAliases: true,
+    teamGiftMode: 'per_member',
     visibilityMode: 'visual',
     wishlistMode: 'flexible',
   },
@@ -178,7 +189,7 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     minBudgetCents: null, budgetScope: 'recipient', budgetMode: 'flexible',
     maxSpendPerGiverCents: null, enableMoneyTracking: true, allowCollaborations: true,
     maxCollaboratorsPerGift: null, enableAssociations: false, enableCoordination: true,
-    allowSecretAliases: true, visibilityMode: 'visual', wishlistMode: 'flexible',
+    allowSecretAliases: true, teamGiftMode: 'per_member', visibilityMode: 'visual', wishlistMode: 'flexible',
   },
   blind_bag: {
     mode: 'blind_bag', topology: 'unassigned', participantUnit: 'individual',
@@ -188,7 +199,7 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     minBudgetCents: null, budgetScope: 'gift', budgetMode: 'flexible',
     maxSpendPerGiverCents: null, enableMoneyTracking: false, allowCollaborations: true,
     maxCollaboratorsPerGift: null, enableAssociations: false, enableCoordination: true,
-    allowSecretAliases: true, visibilityMode: 'visual', wishlistMode: 'free_ideas',
+    allowSecretAliases: true, teamGiftMode: 'per_member', visibilityMode: 'visual', wishlistMode: 'free_ideas',
   },
 };
 
@@ -278,6 +289,7 @@ const GIFT_COUNT_MODES: readonly GiftCountMode[] = ['exact', 'range', 'unlimited
 const GIFT_COUNT_UNITS: readonly GiftCountUnit[] = ['per_subgroup', 'per_recipient_member'];
 const SUBGROUP_MULTIPLIERS: readonly SubgroupMultiplier[] = ['per_emitter_member', 'per_recipient_member'];
 const PARTICIPANT_UNITS: readonly ParticipantUnit[] = ['individual', 'subgroup'];
+const TEAM_GIFT_MODES: readonly TeamGiftMode[] = ['per_member', 'collective'];
 const SPLIT_MODES: readonly SplitMode[] = ['even', 'wallet', 'custom'];
 const GAME_MODES: readonly GameMode[] = ['secret_santa', 'all_to_all', 'custom', 'birthday_pot', 'blind_bag'];
 /** Same ceiling `firestore.rules` enforces: a gift count outside it is refused on save. */
@@ -326,17 +338,28 @@ export function normalizeSettings(input: Partial<GroupSettings>): GroupSettings 
   // off aunque el mapa guardado diga lo contrario. El alias personalizado cuelga de la sala: sin
   // coordinación no hay dónde usarlo.
   if (typeof settings.enableCoordination !== 'boolean') settings.enableCoordination = base.enableCoordination;
-  if (settings.mode === 'secret_santa') settings.enableCoordination = false;
-  // Uno a uno: solo la persona asignada ve la lista del destinatario, así que no hay compra en
-  // conjunto ni sala de coordinación que ofrecer. Se fuerza off aunque el mapa lo diga.
-  if (settings.topology === 'one_to_one') {
-    settings.allowCollaborations = false;
+  // Uno a uno sin colectivos: solo la persona asignada ve la lista, así que no hay sala de
+  // coordinación que ofrecer. Con «regalos colectivos» el colectivo coordina y sí la hay.
+  if (settings.topology === 'one_to_one' && !settings.allowCollaborations) {
     settings.enableCoordination = false;
   }
   if (typeof settings.allowSecretAliases !== 'boolean') settings.allowSecretAliases = base.allowSecretAliases;
   if (!settings.enableCoordination) settings.allowSecretAliases = false;
   if (!input.participantUnit || !PARTICIPANT_UNITS.includes(input.participantUnit)) {
     settings.participantUnit = base.participantUnit;
+  }
+  /**
+   * Amigo invisible por colectivos = uno a uno + regalos colectivos. El participante mínimo es el
+   * colectivo (`subgroup`); sin regalos colectivos vuelve a ser persona a persona.
+   */
+  const teamDraw = settings.topology === 'one_to_one' && settings.allowCollaborations;
+  if (settings.topology === 'one_to_one') {
+    settings.participantUnit = teamDraw ? 'subgroup' : 'individual';
+  }
+  // El tipo de regalo entre colectivos solo existe en el sorteo por colectivos; fuera se queda
+  // en «un regalo a cada miembro».
+  if (!TEAM_GIFT_MODES.includes(settings.teamGiftMode) || !teamDraw) {
+    settings.teamGiftMode = 'per_member';
   }
   if (!input.amountMode || !AMOUNT_MODES.includes(input.amountMode)) {
     settings.amountMode = settings.maxBudgetCents === null && settings.minBudgetCents === null ? 'open' : 'range';
@@ -384,8 +407,18 @@ export function normalizeSettings(input: Partial<GroupSettings>): GroupSettings 
   } else if (settings.maxCollaboratorsPerGift !== null) {
     settings.maxCollaboratorsPerGift = clamp(Math.round(settings.maxCollaboratorsPerGift), 1, 20);
   }
-  if (settings.mode === 'secret_santa') {
+  if (settings.mode === 'secret_santa' && !teamDraw) {
     settings.maxGifts = 1;
+  }
+  if (teamDraw && settings.mode === 'secret_santa' && settings.maxGifts === 1) {
+    settings.maxGifts = null;
+    settings.minGifts = null;
+    settings.giftCountMode = 'unlimited';
+  }
+  // En el sorteo por colectivos cada miembro puede comprar varios regalos (los del colectivo
+  // asignado) y repartirlos entre los suyos: el tope de uno por persona es del reparto individual.
+  if (teamDraw && settings.maxCollaboratorsPerGift === 1) {
+    settings.maxCollaboratorsPerGift = null;
   }
   settings.maxGifts = normaliseGifts(settings.maxGifts);
   settings.minGifts = normaliseGifts(settings.minGifts);

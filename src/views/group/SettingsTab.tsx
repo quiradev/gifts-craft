@@ -340,12 +340,12 @@ export function SettingsTab({
           <Toggle
             label={t('settings.coordination')}
             hint={
-              oneToOne
+              oneToOne && !settings.allowCollaborations
                 ? t('settings.coordinationDisabledHint')
                 : t('settings.coordinationHint')
             }
-            checked={!oneToOne && settings.enableCoordination}
-            disabled={oneToOne}
+            checked={(!oneToOne || settings.allowCollaborations) && settings.enableCoordination}
+            disabled={oneToOne && !settings.allowCollaborations}
             onChange={(checked) =>
               patch({
                 enableCoordination: checked,
@@ -356,8 +356,12 @@ export function SettingsTab({
           <Toggle
             label={t('settings.secretAliases')}
             hint={t('settings.secretAliasesHint')}
-            checked={!oneToOne && settings.enableCoordination && settings.allowSecretAliases}
-            disabled={oneToOne || !settings.enableCoordination}
+            checked={
+              (!oneToOne || settings.allowCollaborations) &&
+              settings.enableCoordination &&
+              settings.allowSecretAliases
+            }
+            disabled={(oneToOne && !settings.allowCollaborations) || !settings.enableCoordination}
             onChange={(checked) => patch({ allowSecretAliases: checked })}
           />
         </div>
@@ -371,12 +375,50 @@ export function SettingsTab({
           />
           <Toggle
             label={t('settings.collaborations')}
-            hint={oneToOne ? t('settings.collaborationsDisabledOneToOne') : t('settings.collaborationsHint')}
-            checked={!oneToOne && settings.allowCollaborations}
-            disabled={oneToOne}
-            onChange={(checked) => patch({ allowCollaborations: checked })}
+            hint={oneToOne ? t('settings.collectivesHint') : t('settings.collaborationsHint')}
+            checked={settings.allowCollaborations}
+            onChange={(checked) =>
+              patch(
+                oneToOne
+                  ? {
+                      allowCollaborations: checked,
+                      enableCoordination: checked,
+                      ...(checked
+                        ? { maxCollaboratorsPerGift: null, maxGifts: null, minGifts: null, giftCountMode: 'unlimited' }
+                        : { allowSecretAliases: false }),
+                    }
+                  : { allowCollaborations: checked },
+              )
+            }
           />
         </div>
+
+        {oneToOne && settings.allowCollaborations ? (
+          <div className="rounded-2xl border border-border bg-surface p-4">
+            <p className="text-sm font-semibold">{t('settings.teamGiftMode')}</p>
+            <p className="mt-1 text-xs text-muted">{t('settings.teamGiftModeHint')}</p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              {(['per_member', 'collective'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={settings.teamGiftMode === mode}
+                  onClick={() => patch({ teamGiftMode: mode })}
+                  className={`touch-target rounded-xl border p-3 text-left ${
+                    settings.teamGiftMode === mode ? 'border-primary bg-primary-soft' : 'border-border text-muted'
+                  }`}
+                >
+                  <span className="block text-sm font-semibold text-foreground">
+                    {t(mode === 'per_member' ? 'settings.teamGiftMode.perMember' : 'settings.teamGiftMode.collective')}
+                  </span>
+                  <span className="mt-1 block text-xs text-muted">
+                    {t(mode === 'per_member' ? 'settings.teamGiftMode.perMemberHint' : 'settings.teamGiftMode.collectiveHint')}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
         <section className="space-y-4 rounded-2xl border border-border bg-surface p-4">
           <p className="text-sm font-semibold">{t('settings.rulesPreview')}</p>
@@ -525,7 +567,7 @@ export function SettingsTab({
           </div>
         </section>
 
-        {!oneToOne && settings.allowCollaborations ? (
+        {settings.allowCollaborations ? (
           <div className="space-y-3 rounded-2xl border border-border bg-surface p-4">
             <p className="text-sm font-semibold">{t('settings.collaborations')}</p>
             <p className="text-xs text-muted">{t('settings.maxCollaboratorsHint')}</p>

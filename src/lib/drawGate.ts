@@ -12,7 +12,7 @@ import type { GroupSettings } from './settings';
 export type WishListGate =
   | { kind: 'open' }
   | { kind: 'locked' }
-  | { kind: 'assigned'; recipientUid: string };
+  | { kind: 'assigned'; recipientUid: string; recipientUids: string[] };
 
 /** Whether the group's pairing comes from a draw (Secret Santa, or any one-to-one group). */
 export function drawGatesLists(
@@ -33,16 +33,17 @@ export function wishListGate(input: {
   assignments?: Record<string, readonly string[]> | null;
 }): WishListGate {
   if (!drawGatesLists(input.settings)) return { kind: 'open' };
-  const recipientUid = input.viewerUid ? input.assignments?.[input.viewerUid]?.[0] : undefined;
+  const recipientUids = input.viewerUid ? [...(input.assignments?.[input.viewerUid] ?? [])] : [];
+  const recipientUid = recipientUids[0];
   if (!recipientUid) return { kind: 'locked' };
-  return { kind: 'assigned', recipientUid };
+  return { kind: 'assigned', recipientUid, recipientUids };
 }
 
 /** Whether `memberUid`'s wish list may be shown to the viewer under this gate. */
 export function canViewMemberList(gate: WishListGate, viewerUid: string, memberUid: string): boolean {
   if (gate.kind === 'open') return true;
   if (memberUid === viewerUid) return true;
-  return gate.kind === 'assigned' && gate.recipientUid === memberUid;
+  return gate.kind === 'assigned' && gate.recipientUids.includes(memberUid);
 }
 
 /** The other members whose lists the viewer may see: everyone, the assigned one, or nobody. */

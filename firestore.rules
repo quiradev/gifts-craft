@@ -147,10 +147,12 @@ service cloud.firestore {
       return groupData(gid).get('settings', {}).get(key, fallback);
     }
 
-    // ── reparto (sorteo 1:1) ────────────────────────────────────────────────────
-    // En Amigo invisible (o cualquier grupo uno a uno) el emparejamiento sale del sorteo que
-    // vive en `groups/{gid}.assignments`. Antes del sorteo nadie ha visto la lista de otro; después,
-    // cada miembro solo lee la de la persona que le tocó (docs/MODES-AND-VISIBILITY.md §5.2).
+    // ── reparto (sorteo) ────────────────────────────────────────────────────────
+    // El emparejamiento es secreto incluso para el creador y los admins: no vive en el documento
+    // del grupo (que lee todo miembro), sino en `groups/{gid}/assignments/{giverUid}`, que solo
+    // puede leer su destinatario. `drawId` amarra la asignación al sorteo vigente: si el grupo
+    // cambia `assignmentsId` (salida de un miembro, sorteo nuevo), las asignaciones viejas dejan
+    // de valer sin necesidad de leerlas ni borrarlas.
     // El cliente acompaña con consultas `where('recipientUid','==', ...)` para que Firestore pueda
     // demostrar la regla en `list` (las reglas no filtran documentos).
     function drawGated(gid) {
@@ -159,8 +161,16 @@ service cloud.firestore {
         || s.get('topology', 'directed') == 'one_to_one';
     }
 
-    function assignedRecipients(gid) {
-      return groupData(gid).get('assignments', {}).get(uid(), []);
+    function assignmentRef(gid, giverUid) {
+      return /databases/$(database)/documents/groups/$(gid)/assignments/$(giverUid);
+    }
+
+    function myRecipients(gid) {
+      let ref = assignmentRef(gid, uid());
+      return exists(ref)
+        && get(ref).data.get('drawId', '') == groupData(gid).get('assignmentsId', '')
+        ? get(ref).data.get('recipients', [])
+        : [];
     }
 
     // Quien puede leer la lista de `rid`: su dueño, y en un grupo sin sorteo, cualquier miembro.
@@ -171,7 +181,7 @@ service cloud.firestore {
         || s.get('topology', 'directed') == 'one_to_one';
       return !gated
         || rid == uid()
-        || rid in g.get('assignments', {}).get(uid(), []);
+        || rid in myRecipients(gid);
     }
 
     // Quien puede tocar el espacio de compra de un regalo para `rid`: en un sorteo solo quien
@@ -182,7 +192,7 @@ service cloud.firestore {
       let gated = s.get('mode', 'custom') == 'secret_santa'
         || s.get('topology', 'directed') == 'one_to_one';
       return !gated
-        || rid in g.get('assignments', {}).get(uid(), []);
+        || rid in myRecipients(gid);
     }
 
     // ── settings shape ────────────────────────────────────────────────────────
@@ -222,6 +232,7 @@ service cloud.firestore {
         && s.get('allowCollaborations', false) is bool
         && s.get('enableCoordination', false) is bool
         && s.get('allowSecretAliases', false) is bool
+        && s.get('teamGiftMode', 'per_member') in ['per_member', 'collective']
         && optionalCents(s.get('maxBudgetCents', null))
         && optionalCents(s.get('minBudgetCents', null))
         && optionalCents(s.get('maxSpendPerGiverCents', null))
@@ -503,13 +514,12 @@ service cloud.firestore {
         // the wish and price branches below, so a malformed one would not fail anywhere near here.
         && settingsValid();
 
-      // Owner and admins may rewrite the rule matrix, exclusions and the draw. The draw's
-      // timestamp and reveal marker belong here too: `saveAssignments` writes all four fields,
-      // and without them the write fell through the whitelist to the expression ceiling.
+      // Owner and admins may rewrite the rule matrix, exclusions and the draw markers. The draw
+      // itself lives in the secret `assignments/{uid}` subcollection, never here.
       allow update: if isAdmin(gid)
         && changedKeys().hasOnly([
-             'settings', 'exclusions', 'assignments', 'assignmentsDrawnAt', 'assignmentsRevealedAt', 'adminUids',
-             'name', 'inviteCode', 'updatedAt',
+             'settings', 'exclusions', 'assignmentsDrawnAt', 'assignmentsRevealedAt', 'assignmentsId',
+             'adminUids', 'name', 'inviteCode', 'updatedAt',
            ])
         && settingsValid();
 
@@ -546,12 +556,12 @@ service cloud.firestore {
       // an admin leaving a group with no creator inside must name a successor in the same write set
       // — the `members` branch below is the only place that allows it.
       //
-      // The draw is a plan, not a fact: an assignment table naming somebody who left is invalid, so
-      // this branch may *empty* it (never rewrite it) and the group draws again.
+      // The draw is a plan, not a fact: assignments naming somebody who left are invalid, so
+      // this branch clears the draw marker (never writes a new draw) and the group draws again.
       allow update: if signedIn()
         && changedKeys().hasOnly([
              'memberUids', 'memberCount', 'adminUids', 'updatedAt',
-             'assignments', 'assignmentsDrawnAt', 'assignmentsRevealedAt',
+             'assignmentsDrawnAt', 'assignmentsRevealedAt', 'assignmentsId',
            ])
         && exists(memberRef(gid, uid()))
         && resource.data.memberUids.hasAll([uid()])
@@ -569,8 +579,7 @@ service cloud.firestore {
         && (request.resource.data.adminUids.size() <= resource.data.adminUids.size()
             || (resource.data.ownerUid == uid()
               && request.resource.data.adminUids.size() <= resource.data.adminUids.size() + 1))
-        && (!request.resource.data.keys().hasAny(['assignments'])
-            || request.resource.data.assignments == {})
+        && request.resource.data.get('assignmentsId', '') == ''
         && (request.resource.data.memberUids.hasAll([resource.data.ownerUid])
             || request.resource.data.adminUids.size() >= 1);
 
@@ -582,7 +591,7 @@ service cloud.firestore {
       allow update: if isAdmin(gid)
         && changedKeys().hasOnly([
              'memberUids', 'memberCount', 'adminUids', 'updatedAt',
-             'assignments', 'assignmentsDrawnAt', 'assignmentsRevealedAt',
+             'assignmentsDrawnAt', 'assignmentsRevealedAt', 'assignmentsId',
            ])
         && resource.data.memberUids.size() == request.resource.data.memberUids.size() + 1
         && resource.data.memberUids.removeAll(request.resource.data.memberUids).size() == 1
@@ -592,10 +601,28 @@ service cloud.firestore {
         // `adminUids` may only shed a name here: promoting someone is a different branch.
         && request.resource.data.adminUids.size() <= resource.data.adminUids.size()
         && request.resource.data.memberCount == resource.data.memberCount - 1
-        && (!request.resource.data.keys().hasAny(['assignments'])
-            || request.resource.data.assignments == {});
+        && request.resource.data.get('assignmentsId', '') == '';
 
       allow delete: if governs(gid);
+    }
+
+    // ── asignaciones del sorteo (secretas) ─────────────────────────────────────
+    // Solo el destinatario de la asignación (el que regala) lee su documento; ni el creador ni
+    // los admins pueden leer las de los demás. Escribirlas es del admin (es quien sortea) y
+    // borrarlas también; leerlas no. Un sorteo nuevo escribe un `drawId` nuevo en el grupo y en
+    // cada asignación, de modo que las viejas quedan invalidadas sin tocarlas.
+    match /groups/{gid}/assignments/{giverUid} {
+      allow read: if signedIn() && uid() == giverUid;
+
+      allow create, update: if isAdmin(gid)
+        && request.resource.data.keys().hasOnly(['recipients', 'drawId'])
+        && request.resource.data.recipients is list
+        && request.resource.data.recipients.size() <= 100
+        && request.resource.data.drawId is string
+        && request.resource.data.drawId.size() > 0
+        && request.resource.data.drawId.size() <= 64;
+
+      allow delete: if isAdmin(gid);
     }
 
     // ── members ────────────────────────────────────────────────────────────────
@@ -755,7 +782,7 @@ service cloud.firestore {
       // groups without a draw or for the person the draw assigned to the caller.
       allow read: if isMember(gid) && resource.data.recipientUid == uid();
       allow read: if isMember(gid) && !drawGated(gid);
-      allow read: if isMember(gid) && resource.data.recipientUid in assignedRecipients(gid);
+      allow read: if isMember(gid) && resource.data.recipientUid in myRecipients(gid);
 
       allow create: if isMember(gid)
         && request.resource.data.createdByUid == uid()

@@ -52,6 +52,7 @@ export function ExpensesTab({
   wishes,
   viewerUid,
   isAdmin,
+  myRecipients,
   loading,
   error,
 }: {
@@ -60,14 +61,17 @@ export function ExpensesTab({
   wishes: Wish[];
   viewerUid: string;
   isAdmin: boolean;
+  /** Solo se conoce la asignación propia: las ajenas son secretas. */
+  myRecipients: string[];
   loading: boolean;
   error: string | null;
 }) {
   const { t } = useI18n();
   const membersByUid = useMemo(() => new Map(members.map((member) => [member.uid, member.displayName])), [members]);
-  const relations = useMemo<FinancialRelation[]>(() => Object.entries(group.assignments ?? {}).flatMap(
-    ([fromUid, toUids]) => toUids.map((recipientUid) => ({ fromUid, recipientUid })),
-  ), [group.assignments]);
+  const relations = useMemo<FinancialRelation[]>(
+    () => (viewerUid ? myRecipients.map((recipientUid) => ({ fromUid: viewerUid, recipientUid })) : []),
+    [viewerUid, myRecipients],
+  );
   const summary = useMemo(() => summarizeExpenses({
     groupId: group.id,
     settings: group.settings,

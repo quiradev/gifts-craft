@@ -32,7 +32,12 @@ export type Group = {
   memberCount: number;
   settings: GroupSettings;
   exclusions: Exclusion[];
-  assignments: Record<string, string[]>;
+  /**
+   * Identificador del sorteo vigente. Las asignaciones viven en
+   * `groups/{gid}/assignments/{giverUid}` (solo las lee su destinatario); este id ata cada
+   * asignación al sorteo actual y vaciarlo invalida todas sin tocarlas.
+   */
+  assignmentsId: string;
   assignmentsDrawnAt: Timestamp | null;
   assignmentsRevealedAt: Timestamp | null;
   createdAt: Timestamp | null;
@@ -108,6 +113,7 @@ function hydrateGroup(id: string, data: Record<string, unknown>): Group {
     id,
     ...(data as unknown as Omit<Group, 'id'>),
     settings: normalizeSettings((data.settings ?? {}) as Partial<GroupSettings>),
+    assignmentsId: typeof data.assignmentsId === 'string' ? data.assignmentsId : '',
   };
 }
 

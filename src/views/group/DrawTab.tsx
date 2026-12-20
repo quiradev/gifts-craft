@@ -1,18 +1,20 @@
 import { useState } from 'react';
 import { useI18n } from '../../i18n';
-import { drawAssignments } from '../../lib/draw';
+import { diagnoseTeams, drawAssignments, drawTeamAssignments } from '../../lib/draw';
 import { canExcludePair, exclusionsFor, forcedMembers, isExcluded } from '../../lib/exclusions';
 import { saveAssignments, setExclusions, toggleExclusion } from '../../data/groupAdmin';
 import type { Exclusion, Group, Member } from '../../data/groups';
+import type { Team } from '../../lib/associations';
 import { Icon } from '../../components/Icon';
 
 /**
  * Draw and veto matrix. Presets create the group; this screen is where the owner keeps
  * shaping it — the exclusions are stored on the group and the draw reads them live.
  *
- * Exclusions are edited per person: tap a member to open their list and tick who they cannot
- * be paired with. Chips that would leave somebody with a single possible partner are disabled —
- * a draw with one possible partner is not a draw, it is picking for them.
+ * With "Regalos colectivos" on in a one-to-one group the draw works over **colectivos**
+ * (`teams`): the admin splits people into collectives (pairs, trios…) and the draw pairs
+ * collectives. The assignment itself is written to the secret `assignments/{uid}` documents, so
+ * neither the owner nor an admin can see who gives to whom.
  */
 export function DrawTab({
   group,
@@ -20,6 +22,11 @@ export function DrawTab({
   viewerUid,
   isAdmin,
   isOwner,
+  myRecipients,
+  teams,
+  onCreateTeam,
+  onUpdateTeam,
+  onDeleteTeam,
   onError,
   onInfo,
 }: {
@@ -28,6 +35,12 @@ export function DrawTab({
   viewerUid: string;
   isAdmin: boolean;
   isOwner: boolean;
+  /** Lo que el sorteo me asignó: solo lo lee su destinatario. */
+  myRecipients: string[];
+  teams: Team[];
+  onCreateTeam: (team: Omit<Team, 'id'>) => Promise<void>;
+  onUpdateTeam: (id: string, team: Partial<Omit<Team, 'id'>>) => Promise<void>;
+  onDeleteTeam: (id: string) => void;
   onError: (message: string) => void;
   onInfo: (message: string) => void;
 }) {
@@ -35,15 +48,36 @@ export function DrawTab({
   const [openUid, setOpenUid] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState<string[]>([]);
+  const [newTeamName, setNewTeamName] = useState('');
 
   const namesByUid = new Map(members.map((member) => [member.uid, member.displayName]));
   const memberUids = members.map((member) => member.uid);
   const exclusions: Exclusion[] = group.exclusions ?? [];
-  const assigned = group.assignments?.[viewerUid] ?? [];
-  const forced = forcedMembers(memberUids, exclusions);
+  const teamMode =
+    group.settings.topology === 'one_to_one' &&
+    group.settings.allowCollaborations &&
+    group.settings.participantUnit === 'subgroup';
+  const teamPresent = teamMode && group.settings.teamGiftMode === 'collective';
+  const teamDiagnosis = diagnoseTeams(teams, memberUids);
+  const teamOf = (uid: string) => teams.find((team) => team.memberUids.includes(uid)) ?? null;
+  const assigned = myRecipients;
+  const forced = teamMode ? [] : forcedMembers(memberUids, exclusions);
   const nameOf = (uid: string) => namesByUid.get(uid) ?? uid;
+  const teamName = (id: string) => teams.find((team) => team.id === id)?.name || t('draw.teams.unnamed');
   const oneOption = (uids: string[]) =>
     uids.map((uid) => t('exclusions.oneOption', { name: nameOf(uid) })).join(' · ');
+  const teamIssues: string[] = [];
+  if (teamMode) {
+    if (teamDiagnosis.missing.length > 0) {
+      teamIssues.push(t('draw.teams.missing', { names: teamDiagnosis.missing.map(nameOf).join(', ') }));
+    }
+    if (teamDiagnosis.duplicate.length > 0) {
+      teamIssues.push(t('draw.teams.duplicate', { names: teamDiagnosis.duplicate.map(nameOf).join(', ') }));
+    }
+  }
+
+  const ownTeam = teamOf(viewerUid);
+  const targetTeam = assigned[0] ? teamOf(assigned[0]) : null;
 
   const togglePair = async (a: string, b: string) => {
     if (!isAdmin) return;
@@ -51,6 +85,18 @@ export function DrawTab({
     if (!removing && !canExcludePair(memberUids, exclusions, a, b).allowed) return;
     try {
       await setExclusions(group.id, toggleExclusion(exclusions, a, b, viewerUid));
+    } catch {
+      onError(t('error.generic'));
+    }
+  };
+
+  const createColectivo = async () => {
+    const name = newTeamName.trim();
+    if (!name || !isAdmin) return;
+    try {
+      await onCreateTeam({ name: name.slice(0, 40), memberUids: [], spendMode: 'even' });
+      setNewTeamName('');
+      onInfo(t('draw.teams.created'));
     } catch {
       onError(t('error.generic'));
     }
@@ -68,6 +114,31 @@ export function DrawTab({
     setBusy(true);
     setBlocked([]);
     try {
+      if (teamMode) {
+        if (!teamDiagnosis.ok) {
+          onError(t('draw.teams.empty'));
+          return;
+        }
+        const teamResult = drawTeamAssignments(teams, memberUids, exclusions, {
+          attempts: 60,
+          seed: Math.floor(Math.random() * 1_000_000),
+        });
+        if (!teamResult.ok) {
+          setBlocked(teamResult.blocked);
+          onError(
+            t('draw.impossible', {
+              names: teamResult.blocked.length > 0
+                ? teamResult.blocked.map(teamName).join(', ')
+                : '—',
+            }),
+          );
+          return;
+        }
+        await saveAssignments(group.id, teamResult.assignments, memberUids, exclusions, viewerUid);
+        onInfo(t('draw.done', { count: teams.length, attempts: 1 }));
+        return;
+      }
+
       const result = drawAssignments(memberUids, exclusions, {
         attempts: 60,
         seed: Math.floor(Math.random() * 1_000_000),
@@ -101,7 +172,24 @@ export function DrawTab({
 
       <section className="rounded-2xl border border-border bg-surface p-4">
         <p className="text-sm font-semibold">{t('draw.mine')}</p>
-        {assigned.length > 0 && assigned[0] ? (
+        {teamMode ? (
+          <>
+            <p className="mt-1 text-lg">
+              {t('draw.teams.yours', { name: ownTeam?.name || t('draw.teams.unassigned') })}
+            </p>
+            <p className="mt-1 text-sm text-muted">
+              {targetTeam
+                ? t(teamPresent ? 'draw.teams.youGiveToPresent' : 'draw.teams.youGiveTo', {
+                    team: ownTeam?.name || t('draw.teams.unnamed'),
+                    target: targetTeam.name || t('draw.teams.unnamed'),
+                  })
+                : t('draw.teams.notDrawn')}
+            </p>
+            <p className="mt-1 text-xs text-muted">
+              {t(teamPresent ? 'draw.teams.presentHint' : 'draw.teams.perMemberHint')}
+            </p>
+          </>
+        ) : assigned.length > 0 && assigned[0] ? (
           <p className="mt-1 text-lg">{t('draw.yours', { name: nameOf(assigned[0]) })}</p>
         ) : (
           <p className="mt-1 text-sm text-muted">{t('draw.notDrawn')}</p>
@@ -116,6 +204,115 @@ export function DrawTab({
         ) : null}
         {!isOwner ? <p className="mt-2 text-xs text-muted">{t('draw.ownerOnly')}</p> : null}
       </section>
+
+      {teamMode ? (
+        <section className="space-y-3 rounded-2xl border border-border bg-surface p-4">
+          <div>
+            <p className="text-sm font-semibold">{t('draw.teams.title')}</p>
+            <p className="text-xs text-muted">{t('draw.teams.hint')}</p>
+            <p className="mt-1 text-xs text-muted">{t('draw.teams.minHint')}</p>
+          </div>
+
+          {teamIssues.map((issue) => (
+            <p key={issue} role="status" className="rounded-xl bg-primary-soft px-3 py-2 text-xs text-warning">
+              {issue}
+            </p>
+          ))}
+          {teamDiagnosis.tooFewTeams && teams.length > 0 ? (
+            <p role="status" className="rounded-xl bg-primary-soft px-3 py-2 text-xs text-warning">
+              {t('draw.teams.empty')}
+            </p>
+          ) : null}
+
+          <ul className="space-y-2">
+            {teams.map((team) => {
+              const unassigned = members.filter((member) => !teamOf(member.uid));
+              return (
+                <li key={team.id} className="rounded-2xl border border-border p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="min-w-0 truncate text-sm font-semibold">
+                      {team.name || t('draw.teams.unnamed')}
+                      <span className="ml-1.5 text-xs font-normal text-muted">
+                        {t('draw.teams.memberCount', { count: team.memberUids.length })}
+                      </span>
+                    </p>
+                    {isAdmin ? (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteTeam(team.id)}
+                        className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted"
+                      >
+                        {t('draw.teams.delete')}
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {team.memberUids.length === 0 ? (
+                      <span className="text-xs text-muted">{t('draw.teams.noMembersYet')}</span>
+                    ) : null}
+                    {team.memberUids.map((uid) => (
+                      <button
+                        key={uid}
+                        type="button"
+                        disabled={!isAdmin}
+                        aria-label={isAdmin ? t('draw.teams.removeMember', { name: nameOf(uid) }) : nameOf(uid)}
+                        onClick={() =>
+                          void onUpdateTeam(team.id, {
+                            memberUids: team.memberUids.filter((item) => item !== uid),
+                          })
+                        }
+                        className="flex min-h-9 items-center gap-1 rounded-full bg-secondary px-3 text-xs text-neutral disabled:opacity-100"
+                      >
+                        {nameOf(uid)}
+                        {isAdmin ? <Icon name="close" size={14} /> : null}
+                      </button>
+                    ))}
+                  </div>
+                  {isAdmin && unassigned.length > 0 ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {unassigned.map((member) => (
+                        <button
+                          key={member.uid}
+                          type="button"
+                          onClick={() =>
+                            void onUpdateTeam(team.id, {
+                              memberUids: [...team.memberUids, member.uid],
+                            })
+                          }
+                          className="flex min-h-9 items-center gap-1 rounded-full border border-border px-3 text-xs text-secondary"
+                        >
+                          <Icon name="add" size={14} />
+                          {member.displayName}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+
+          {isAdmin ? (
+            <div className="flex gap-2">
+              <input
+                value={newTeamName}
+                onChange={(event) => setNewTeamName(event.target.value)}
+                placeholder={t('draw.teams.name')}
+                maxLength={40}
+                className="touch-target min-w-0 flex-1 rounded-xl border border-border bg-surface px-3 text-sm focus:border-secondary focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={!newTeamName.trim()}
+                onClick={() => void createColectivo()}
+                className="touch-target shrink-0 rounded-xl border border-secondary px-3 text-sm font-semibold text-secondary disabled:opacity-40"
+              >
+                {t('draw.teams.new')}
+              </button>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       <section className="space-y-3 rounded-2xl border border-border bg-surface p-4">
         <div>
@@ -254,7 +451,7 @@ export function DrawTab({
         <div className="space-y-3">
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || (teamMode && !teamDiagnosis.ok)}
             onClick={() => void run()}
             className="touch-target w-full rounded-xl bg-primary px-4 py-3 font-semibold text-surface hover:bg-primary-hover disabled:opacity-50"
           >
@@ -269,22 +466,6 @@ export function DrawTab({
             </p>
           ) : null}
         </div>
-      ) : null}
-
-      {isOwner && Object.keys(group.assignments ?? {}).length > 0 ? (
-        <section className="rounded-2xl border border-border bg-surface p-4">
-          <p className="text-sm font-semibold">{t('draw.fullTable')}</p>
-          <ul className="mt-2 space-y-1 text-sm">
-            {Object.entries(group.assignments).map(([giver, targets]) => (
-              <li key={giver} className="flex items-center justify-between gap-2">
-                <span className="min-w-0 truncate">{namesByUid.get(giver) ?? giver}</span>
-                <span className="min-w-0 truncate text-muted">
-                  → {targets.map((uid) => namesByUid.get(uid) ?? uid).join(', ')}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
       ) : null}
     </div>
   );

@@ -133,6 +133,23 @@ export function WishesTab({
 
       {gate.kind === 'locked' ? <ListLock reason="untilDraw" /> : null}
 
+      {settings.topology === 'one_to_one' &&
+      settings.allowCollaborations &&
+      settings.participantUnit === 'subgroup' &&
+      settings.teamGiftMode === 'collective' &&
+      gate.kind === 'assigned' ? (
+        <div className="rounded-2xl border border-secondary/60 bg-secondary/10 p-4">
+          <p className="text-sm font-semibold">
+            {t('wishes.teamPresentBanner', {
+              names: gate.recipientUids
+                .map((uid) => namesByUid.get(uid) ?? '')
+                .filter(Boolean)
+                .join(', '),
+            })}
+          </p>
+        </div>
+      ) : null}
+
       {/* Dos vistas del mismo tablero, un botón para cambiar. En el móvil ocupa el ancho entero
           (dos mitades grandes para el pulgar); desde `sm` son dos píldoras del tamaño de su texto. */}
       <div

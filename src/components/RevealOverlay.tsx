@@ -75,14 +75,17 @@ function Confetti() {
 export function RevealOverlay({
   open,
   members,
-  recipient,
+  recipients,
+  present = false,
   wishes,
   onClose,
   onOpenList,
 }: {
   open: boolean;
   members: Member[];
-  recipient: Member | null;
+  recipients: Member[];
+  /** En amigo invisible por colectivos: `true` si el regalo es un present para todo el colectivo. */
+  present?: boolean;
   wishes: Wish[];
   onClose: () => void;
   onOpenList: () => void;
@@ -155,16 +158,26 @@ export function RevealOverlay({
               {t('reveal.onlyYou')}
             </p>
 
-            {recipient ? (
+            {recipients.length > 0 ? (
               <div className="flex flex-col items-center gap-3">
-                <Avatar member={recipient} size={88} />
+                <div className="flex flex-wrap justify-center gap-2">
+                  {recipients.map((member) => (
+                    <Avatar key={member.uid} member={member} size={recipients.length > 1 ? 56 : 88} />
+                  ))}
+                </div>
                 <p
                   ref={news}
                   tabIndex={-1}
                   aria-live="polite"
                   className="font-display text-2xl font-bold focus-visible:outline-none"
                 >
-                  {t('reveal.yours', { name: recipient.displayName })}
+                  {present
+                    ? t('reveal.yoursManyPresent', {
+                        names: recipients.map((member) => member.displayName).join(', '),
+                      })
+                    : recipients.length === 1
+                      ? t('reveal.yours', { name: recipients[0]?.displayName ?? '' })
+                      : t('reveal.yoursMany', { names: recipients.map((member) => member.displayName).join(', ') })}
                 </p>
               </div>
             ) : (

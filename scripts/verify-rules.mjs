@@ -2245,6 +2245,13 @@ async function main() {
     updateDoc(groupRef, settingsWith({ accountingScope: 'per-donor' })), { allow: false });
   await check('admin CANNOT store an unknown topology', () =>
     updateDoc(groupRef, settingsWith({ topology: 'star' })), { allow: false });
+  await check('admin CAN store the collective present mode in a team Secret Santa', () =>
+    updateDoc(groupRef, settingsWith({
+      mode: 'secret_santa', topology: 'one_to_one', allowCollaborations: true,
+      participantUnit: 'subgroup', teamGiftMode: 'collective', enableCoordination: true,
+    })), { allow: true });
+  await check('admin CANNOT store an unknown collective gift mode', () =>
+    updateDoc(groupRef, settingsWith({ teamGiftMode: 'surprise-me' })), { allow: false });
 
   await check('admin CANNOT pair an individual unit with a subgroup multiplier', () =>
     updateDoc(groupRef, settingsWith({ subgroupMultiplier: 'per_emitter_member' })), { allow: false });
@@ -2922,6 +2929,11 @@ async function main() {
     updatedAt: new Date(),
   });
   const seedDrawGroup = async (assignments) => {
+    // The secret assignments live in `assignments/{giverUid}`; the group only carries the draw
+    // marker. The admin-bypass seed writes both.
+    const drawId = Object.keys(assignments).length > 0
+      ? `d-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      : '';
     await seedRaw(`groups/${drawGroupId}`, {
       name: 'Sorteo gate',
       inviteCode: drawCode,
@@ -2931,11 +2943,15 @@ async function main() {
       memberCount: 3,
       settings: { mode: 'secret_santa', topology: 'one_to_one' },
       exclusions: [],
-      assignments,
+      assignmentsId: drawId,
+      assignmentsDrawnAt: new Date(),
       assignedAt: new Date(),
       createdAt: new Date(),
       updatedAt: new Date(),
     });
+    for (const [giver, recipients] of Object.entries(assignments)) {
+      await seedRaw(`groups/${drawGroupId}/assignments/${giver}`, { recipients, drawId });
+    }
     for (const [record, role] of [[owner, 'owner'], [member, 'member'], [other, 'member']]) {
       await seedRaw(`groups/${drawGroupId}/members/${record.uid}`, {
         uid: record.uid,
@@ -2972,26 +2988,43 @@ async function main() {
       await seedRaw(`groups/${drawGroupId}/wishes/${id}/private/state`, drawState(record.uid));
     }
   };
-  // The draw is saved in one write with its timestamp and reveal marker: the exact payload
-  // `saveAssignments` sends. Missing keys here used to spend the whole expression budget on the
-  // update branches and turn every draw into "No hemos podido completarlo".
+  // The draw is saved into the secret per-giver documents plus the draw markers on the group:
+  // the exact payload `saveAssignments` sends. Nobody — owner and admins included — can read
+  // somebody else's assignment; only the giver reads their own.
   await seedDrawGroup({});
   await signInAs(owner);
-  await check('the owner CAN save the draw with its timestamp and reveal marker', () =>
-    updateDoc(doc(db, 'groups', drawGroupId), {
-      assignments: { [owner.uid]: [member.uid], [member.uid]: [other.uid], [other.uid]: [owner.uid] },
+  const drawId = `draw-${Date.now().toString(36)}`;
+  const assignmentRef = (uid) => doc(db, 'groups', drawGroupId, 'assignments', uid);
+  await check('the owner CAN save the draw into the secret per-giver documents', async () => {
+    const batch = writeBatch(db);
+    batch.set(assignmentRef(owner.uid), { recipients: [member.uid], drawId });
+    batch.set(assignmentRef(member.uid), { recipients: [other.uid], drawId });
+    batch.set(assignmentRef(other.uid), { recipients: [owner.uid], drawId });
+    batch.update(doc(db, 'groups', drawGroupId), {
+      assignmentsId: drawId,
       assignmentsDrawnAt: serverTimestamp(),
       assignmentsRevealedAt: null,
       updatedAt: serverTimestamp(),
-    }), { allow: true });
+    });
+    await batch.commit();
+  }, { allow: true });
+  await check('the owner CAN read their own assignment', () => getDoc(assignmentRef(owner.uid)), { allow: true });
+  await check('the owner CANNOT read somebody else’s assignment', () =>
+    getDoc(assignmentRef(member.uid)), { allow: false });
+  await check('the draw cannot be smuggled back onto the group document', () =>
+    updateDoc(doc(db, 'groups', drawGroupId), { assignments: { [owner.uid]: [member.uid] } }), { allow: false });
   await signInAs(member);
-  await check('a plain member CANNOT save the draw', () =>
-    updateDoc(doc(db, 'groups', drawGroupId), {
-      assignments: { [member.uid]: [other.uid] },
-      assignmentsDrawnAt: serverTimestamp(),
-      assignmentsRevealedAt: null,
-      updatedAt: serverTimestamp(),
-    }), { allow: false });
+  await check('a plain member CANNOT save the draw', async () => {
+    const batch = writeBatch(db);
+    batch.set(assignmentRef(owner.uid), { recipients: [member.uid], drawId });
+    batch.update(doc(db, 'groups', drawGroupId), { assignmentsId: 'other' });
+    await batch.commit();
+  }, { allow: false });
+  await check('a plain member CAN read their own assignment', () => getDoc(assignmentRef(member.uid)), { allow: true });
+  await check('a plain member CANNOT read somebody else’s assignment', () =>
+    getDoc(assignmentRef(owner.uid)), { allow: false });
+  await check('an assignment cannot carry extra fields', () =>
+    setDoc(assignmentRef(member.uid), { recipients: [other.uid], drawId, note: 'x' }), { allow: false });
 
   await seedDrawGroup({});
   await signInAs(member);

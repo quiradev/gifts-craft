@@ -27,6 +27,7 @@ import { coordinationAvailable } from '../lib/coordination';
 import { canViewMemberList, wishListGate } from '../lib/drawGate';
 import { ListLock } from '../components/ListLock';
 import { RevealOverlay } from '../components/RevealOverlay';
+import { subscribeAssignment } from '../data/assignments';
 import { GroupRules } from '../components/GroupRules';
 import { GroupHeader } from '../components/GroupHeader';
 import { GroupTabs } from '../components/GroupTabs';
@@ -128,6 +129,8 @@ export function GroupView({
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showReveal, setShowReveal] = useState(false);
+  /** Lo que el sorteo me ha asignado; solo lo sé yo, ni el creador ni los admins leen esto. */
+  const [myRecipients, setMyRecipients] = useState<string[]>([]);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [removed, setRemoved] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'error' | 'info' } | null>(null);
@@ -203,6 +206,25 @@ export function GroupView({
     .sort()
     .join(',');
   const viewerUid = user?.uid ?? '';
+
+  /**
+   * Mi asignación vive en `groups/{gid}/assignments/{uid}` y solo yo puedo leerla. Se vuelve a
+   * suscribir cuando cambia el sorteo (`assignmentsId`) y se vacía si el sorteo ya no vale.
+   */
+  useEffect(() => {
+    if (!viewerUid || !group) {
+      setMyRecipients([]);
+      return;
+    }
+    return subscribeAssignment(
+      groupId,
+      viewerUid,
+      group.assignmentsId,
+      setMyRecipients,
+      () => setMyRecipients([]),
+    );
+  }, [groupId, viewerUid, group?.assignmentsId]);
+
   /**
    * Which other lists the viewer may see: all of them outside draw groups, none before the draw,
    * and only the assigned recipient's afterwards (`lib/drawGate.ts`).
@@ -212,9 +234,9 @@ export function GroupView({
       wishListGate({
         settings: group?.settings ?? null,
         viewerUid,
-        assignments: group?.assignments,
+        assignments: { [viewerUid]: myRecipients },
       }),
-    [group?.settings, group?.assignments, viewerUid],
+    [group?.settings, myRecipients, viewerUid],
   );
   /**
    * In a draw group Firestore only lets the viewer query their own list and the assigned
@@ -223,7 +245,7 @@ export function GroupView({
   const listRecipients = useMemo(() => {
     if (gate.kind === 'open') return undefined;
     if (!viewerUid) return [];
-    return gate.kind === 'locked' ? [viewerUid] : [viewerUid, gate.recipientUid];
+    return gate.kind === 'locked' ? [viewerUid] : [viewerUid, ...gate.recipientUids];
   }, [gate, viewerUid]);
   useEffect(() => {
     // Wait for the group: before it loads `gate` is `open`, and asking for the whole collection
@@ -284,7 +306,11 @@ export function GroupView({
    * (`docs/…`, `src/lib/audience.ts`). The state is hidden for the recipient and *nulled* for the
    * rest of the group: "reserved" stays readable, the amount does not.
    */
-  const giversFor = useMemo(() => giversByRecipient(group?.assignments), [group?.assignments]);
+  // Solo conozco mi propia asignación: es lo único que las reglas me dejan leer.
+  const giversFor = useMemo(
+    () => giversByRecipient({ [viewerUid]: myRecipients }),
+    [viewerUid, myRecipients],
+  );
   const viewerIsAdmin = useMemo(
     () => group?.ownerUid === viewerUid || members.some((member) => member.uid === viewerUid && member.role !== 'member'),
     [group?.ownerUid, members, viewerUid],
@@ -367,22 +393,23 @@ export function GroupView({
   );
 
   const drawnAtMillis = group?.assignmentsDrawnAt?.toMillis() ?? 0;
-  const recipientUid = group?.assignments?.[viewerUid]?.[0] ?? null;
-  const recipient = recipientUid ? (members.find((member) => member.uid === recipientUid) ?? null) : null;
-
+  const revealRecipients = useMemo(
+    () => members.filter((member) => myRecipients.includes(member.uid)),
+    [members, myRecipients],
+  );
   /**
    * The card is dealt once per member per draw. The key includes the draw timestamp, so
    * re-drawing brings the animation back for everybody — which is exactly when it should.
    */
   useEffect(() => {
-    if (!recipientUid || drawnAtMillis === 0) return;
+    if (myRecipients.length === 0 || drawnAtMillis === 0) return;
     try {
       if (window.localStorage.getItem(revealStorageKey(groupId, drawnAtMillis))) return;
     } catch {
       /* private mode: show it anyway */
     }
     setShowReveal(true);
-  }, [recipientUid, drawnAtMillis, groupId]);
+  }, [myRecipients.length, drawnAtMillis, groupId]);
 
   /**
    * The rules dialog is shown once per member and per rules version. If the draw reveal is
@@ -496,7 +523,10 @@ export function GroupView({
     if (pageMember && !canViewMemberList(gate, viewerUid, pageMember.uid)) {
       const assignedName =
         gate.kind === 'assigned'
-          ? members.find((member) => member.uid === gate.recipientUid)?.displayName
+          ? gate.recipientUids
+              .map((uid) => members.find((member) => member.uid === uid)?.displayName ?? '')
+              .filter(Boolean)
+              .join(', ')
           : undefined;
       return (
         <div className="mx-auto w-full max-w-5xl space-y-4">
@@ -632,6 +662,15 @@ export function GroupView({
             viewerUid={viewerUid}
             isAdmin={isAdmin}
             isOwner={role === 'owner'}
+            myRecipients={myRecipients}
+            teams={associationData.teams}
+            onCreateTeam={async (team) => {
+              await associationData.createTeam(team);
+            }}
+            onUpdateTeam={async (id, team) => {
+              await associationData.updateTeam(id, team);
+            }}
+            onDeleteTeam={(id) => void associationData.deleteTeam(id)}
             onError={(message) => setToast({ message, tone: 'error' })}
             onInfo={(message) => setToast({ message, tone: 'info' })}
           />
@@ -659,6 +698,7 @@ export function GroupView({
             wishes={visibleWishes}
             viewerUid={viewerUid}
             isAdmin={isAdmin}
+            myRecipients={myRecipients}
             loading={!wishesLoaded}
             error={loadError}
           />
@@ -763,8 +803,13 @@ export function GroupView({
       <RevealOverlay
         open={showReveal}
         members={members}
-        recipient={recipient}
-        wishes={visibleWishes.filter((wish) => wish.recipientUid === recipientUid)}
+        recipients={revealRecipients}
+        present={
+          group?.settings.topology === 'one_to_one' &&
+          group?.settings.allowCollaborations &&
+          group?.settings.teamGiftMode === 'collective'
+        }
+        wishes={visibleWishes.filter((wish) => myRecipients.includes(wish.recipientUid))}
         onClose={closeReveal}
         onOpenList={() => {
           closeReveal();

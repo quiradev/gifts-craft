@@ -98,31 +98,61 @@ describe('gift systems and presets', () => {
     expect(next.maxBudgetCents).toBe(santa.maxBudgetCents);
   });
 
-  it('one-to-one never offers gift pooling or a coordination room, even from stored settings', () => {
+  it('one-to-one without collective gifts offers no pooling and no coordination room', () => {
     const stored = normalizeSettings({
       ...DEFAULT_PRESETS.secret_santa,
-      allowCollaborations: true,
-      maxCollaboratorsPerGift: 4,
       enableCoordination: true,
       allowSecretAliases: true,
     });
     expect(stored.allowCollaborations).toBe(false);
-    expect(stored.maxCollaboratorsPerGift).toBe(1);
+    expect(stored.participantUnit).toBe('individual');
     expect(stored.enableCoordination).toBe(false);
     expect(stored.allowSecretAliases).toBe(false);
+    expect(stored.maxGifts).toBe(1);
+  });
+
+  it('one-to-one with collective gifts is the team draw: subgroup unit, pooling and room', () => {
+    const team = normalizeSettings({
+      ...DEFAULT_PRESETS.secret_santa,
+      allowCollaborations: true,
+      enableCoordination: true,
+      maxCollaboratorsPerGift: 1,
+    });
+    expect(team.allowCollaborations).toBe(true);
+    expect(team.participantUnit).toBe('subgroup');
+    expect(team.enableCoordination).toBe(true);
+    expect(team.maxCollaboratorsPerGift).toBeNull();
+    expect(team.maxGifts).toBeNull();
 
     const sameInCustom = normalizeSettings({
       ...DEFAULT_PRESETS.custom,
       topology: 'one_to_one',
       allowCollaborations: true,
     });
-    expect(sameInCustom.allowCollaborations).toBe(false);
+    expect(sameInCustom.participantUnit).toBe('subgroup');
   });
 
   it('the other systems keep gift pooling', () => {
     const pooled = normalizeSettings({ ...DEFAULT_PRESETS.all_to_all, allowCollaborations: true });
     expect(pooled.allowCollaborations).toBe(true);
     expect(pooled.enableCoordination).toBe(true);
+  });
+
+  it('team gift mode only exists in the team draw', () => {
+    const team = normalizeSettings({
+      ...DEFAULT_PRESETS.secret_santa,
+      allowCollaborations: true,
+      teamGiftMode: 'collective',
+    });
+    expect(team.teamGiftMode).toBe('collective');
+    const plain = normalizeSettings({ ...DEFAULT_PRESETS.secret_santa, teamGiftMode: 'collective' });
+    expect(plain.teamGiftMode).toBe('per_member');
+    const bogus = normalizeSettings({
+      ...DEFAULT_PRESETS.secret_santa,
+      allowCollaborations: true,
+      teamGiftMode: 'whatever' as never,
+    });
+    expect(bogus.teamGiftMode).toBe('per_member');
   });
 });
 

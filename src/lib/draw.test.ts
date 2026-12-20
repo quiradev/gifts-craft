@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeFeasibility, drawAssignments, validateAssignments } from './draw';
+import {
+  analyzeFeasibility,
+  diagnoseTeams,
+  drawAssignments,
+  drawTeamAssignments,
+  validateAssignments,
+} from './draw';
 
 describe('draw engine', () => {
   it('rejects a group of one', () => {
@@ -82,5 +88,72 @@ describe('draw engine', () => {
     const check = validateAssignments(members, { a: ['a'], b: ['a'], c: ['b'] }, []);
     expect(check.ok).toBe(false);
     expect(check.problems).toContain('self_assignment:a');
+  });
+});
+
+describe('team Secret Santa', () => {
+  const teams = [
+    { id: 't1', memberUids: ['ana', 'bruno'] },
+    { id: 't2', memberUids: ['pepe', 'dani'] },
+    { id: 't3', memberUids: ['eva'] },
+  ];
+  const members = ['ana', 'bruno', 'pepe', 'dani', 'eva'];
+
+  it('diagnoses missing, duplicated and too-few collectives', () => {
+    expect(diagnoseTeams(teams, members).ok).toBe(true);
+
+    const missing = diagnoseTeams(teams.slice(0, 2), members);
+    expect(missing.ok).toBe(false);
+    expect(missing.missing).toContain('eva');
+    expect(missing.tooFewTeams).toBe(true);
+
+    const duplicate = diagnoseTeams(
+      [...teams, { id: 't4', memberUids: ['ana'] }],
+      members,
+    );
+    expect(duplicate.ok).toBe(false);
+    expect(duplicate.duplicate).toEqual(['ana']);
+  });
+
+  it('pairs collectives and gives every member of a collective the whole target collective', () => {
+    const result = drawTeamAssignments(teams, members, [], { seed: 7 });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.assignments.ana).toEqual(result.assignments.bruno);
+    expect(result.assignments.pepe).toEqual(result.assignments.dani);
+    // Every giver receives a whole collective, never their own.
+    const byTeam = new Map(teams.map((team) => [team.id, team.memberUids]));
+    for (const team of teams) {
+      const targets = result.assignments[team.memberUids[0] ?? ''] ?? [];
+      const targetTeam = teams.find((candidate) => candidate.id !== team.id
+        && JSON.stringify(candidate.memberUids) === JSON.stringify(targets));
+      expect(targetTeam).toBeDefined();
+      expect(byTeam.get(targetTeam?.id ?? '')).toEqual(targets);
+    }
+    expect(validateAssignments(members, result.assignments, []).ok).toBe(true);
+  });
+
+  it('translates an exclusion between people into an exclusion between their collectives', () => {
+    // 4 collectives so an excluded pair still leaves two options per collective. ana (t1)
+    // cannot be paired with eva (t3): t1 and t3 must not give to each other.
+    const four = [...teams, { id: 't4', memberUids: ['luis'] }];
+    const all = [...members, 'luis'];
+    const exclusions = [{ uidA: 'ana', uidB: 'eva' }];
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const result = drawTeamAssignments(four, all, exclusions, { seed });
+      expect(result.ok).toBe(true);
+      if (!result.ok) continue;
+      expect(result.assignments.ana).not.toContain('eva');
+      expect(result.assignments.eva).not.toContain('ana');
+    }
+  });
+
+  it('refuses the draw with fewer than three collectives', () => {
+    const two = teams.slice(0, 2);
+    expect(diagnoseTeams(two, ['ana', 'bruno', 'pepe', 'dani'])).toMatchObject({ ok: false, tooFewTeams: true });
+    expect(drawTeamAssignments(two, ['ana', 'bruno', 'pepe', 'dani'], [], { seed: 1 })).toMatchObject({
+      ok: false,
+      reason: 'teams_invalid',
+    });
   });
 });
