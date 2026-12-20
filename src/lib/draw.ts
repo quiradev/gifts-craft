@@ -7,6 +7,8 @@
  * the graph is dense and we only forbid a handful of pairs.
  */
 
+import { possibleRecipients, requiredOptions } from './exclusions';
+
 export type Exclusion = { uidA: string; uidB: string };
 
 export type DrawResult =
@@ -17,6 +19,7 @@ export type DrawFailure =
   | 'too_few_members'
   | 'no_outgoing_edge'
   | 'no_incoming_edge'
+  | 'too_few_options'
   | 'unsatisfiable'
   | 'budget_exhausted';
 
@@ -83,6 +86,16 @@ export function analyzeFeasibility(
   const isolated = [...new Set([...noOut, ...noIn])];
   if (noOut.length > 0) return { ok: false, reason: 'no_outgoing_edge', isolated };
   if (noIn.length > 0) return { ok: false, reason: 'no_incoming_edge', isolated };
+
+  // Una sola pareja posible ya no es azar: el sorteo asignaría a esa persona de forma fija.
+  // (Con dos miembros el otro es la única pareja y eso sí es un ciclo de dos legal.)
+  if (members.length >= 2) {
+    const required = requiredOptions(members.length);
+    const thin = members.filter(
+      (uid) => possibleRecipients(members, exclusions, uid).length < required,
+    );
+    if (thin.length > 0) return { ok: false, reason: 'too_few_options', isolated: thin };
+  }
   return { ok: true, reason: null, isolated: [] };
 }
 

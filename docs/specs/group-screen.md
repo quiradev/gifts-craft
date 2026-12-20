@@ -167,12 +167,17 @@ picture.
 2. **Your card** section: `draw.yours` with the recipient's name in `text-lg`, or `draw.notDrawn`;
    below it `draw.drawnAt` with the local date, `draw.rerunWarning` once a draw exists and the
    viewer is an admin, and `draw.ownerOnly` for everyone who is not the owner.
-3. **Exclusions**: `settings.exclusionsTitle` + `settings.exclusionsHint`, member chips that are
-   tapped in pairs (a pair toggles an exclusion), the current pairs listed `A ✕ B` with a
-   `common.delete`, or `draw.blockedPairs` when there are none.
+3. **Exclusions**: `settings.exclusionsTitle` + `settings.exclusionsHint`, one row per member
+   (`exclusions.count` when they have vetoes) that expands into chips of the others
+   (`exclusions.forMember`): checked chips are current pairs, tapping toggles one. Chips that
+   `canExcludePair` refuses are disabled with `exclusions.whyBlocked` (adding them would leave
+   somebody with a single possible partner) and the open row explains it with
+   `exclusions.blockedNote`. A config that already strands somebody shows `exclusions.forced`.
+   Below, the current pairs are listed `A ✕ B` with a `common.delete`, or `draw.blockedPairs`
+   when there are none.
 4. **The draw button** — owner only, full width, `draw.run` or `draw.rerun` once drawn; re-running
    asks with `draw.rerunConfirm`. An impossible draw shows `draw.impossible` with the names caught
-   in the deadlock.
+   in the deadlock; a draw where somebody has only one possible partner shows `draw.forced`.
 5. **The full table** (`draw.fullTable`) — owner only, once assignments exist: giver → recipient(s).
 
 ### 2.6 Members tab (`MembersTab.tsx`)
@@ -355,8 +360,15 @@ compile; placeholders are `{name}`-style and are interpolated by the provider.
 | `draw.notDrawn` | The draw has not been run yet. | Todavía no se ha hecho el sorteo. |
 | `draw.drawnAt` | Drawn {when} | Sorteado {when} |
 | `draw.rerunWarning` | Running it again reshuffles everybody, including anyone who has already seen their card. | Si lo repites, cambia para todos, incluida la gente que ya ha visto su tarjeta. |
-| `settings.exclusionsTitle` | Pairs that cannot be drawn together | Parejas que no pueden tocarse en el sorteo |
-| `settings.exclusionsHint` | Tap two people to forbid that pairing (couples, siblings). The draw will respect it. | Toca a dos personas para vetar ese emparejamiento (parejas, hermanos). El sorteo lo respetará. |
+| `settings.exclusionsTitle` | Exclusions | Exclusiones |
+| `settings.exclusionsHint` | Tap a person and tick who they cannot be paired with (couples, siblings). Everyone needs at least two possible partners so the draw stays random. | Toca a una persona y marca con quién no puede regalarse (parejas, hermanos). Cada persona necesita al menos dos parejas posibles para que el sorteo siga siendo aleatorio. |
+| `exclusions.count` | {count} blocked | {count} veto(s) |
+| `exclusions.forMember` | Who {name} cannot be paired with | Con quién no se regala {name} |
+| `exclusions.oneOption` | {name} has only one possible partner | {name} solo tiene una pareja posible |
+| `exclusions.whyBlocked` | Not possible: {names} would be left without alternatives | No se puede: {names} se quedaría sin alternativas |
+| `exclusions.blockedNote` | Greyed out: that exclusion would leave someone with only one possible partner. | En gris: esa exclusión dejaría a alguien con una sola pareja posible. |
+| `exclusions.forced` | {list}. Remove an exclusion or the draw will stop being random. | {list}. Quita alguna exclusión o el sorteo dejará de ser aleatorio. |
+| `draw.forced` | Cannot draw: {list}. Remove an exclusion. | No se puede sortear: {list}. Quita alguna exclusión. |
 | `common.delete` | Delete | Borrar |
 | `draw.blockedPairs` | Blocked pairs: {count} | Parejas vetadas: {count} |
 | `common.saving` | Saving… | Guardando… |

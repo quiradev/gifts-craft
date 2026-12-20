@@ -64,6 +64,19 @@ describe('draw engine', () => {
     expect(first).toEqual(second);
   });
 
+  it('refuses a draw where somebody has only one possible partner', () => {
+    const members = ['a', 'b', 'c', 'd'];
+    const exclusions = [
+      { uidA: 'a', uidB: 'b' },
+      { uidA: 'a', uidB: 'c' },
+    ];
+    const diagnosis = analyzeFeasibility(members, exclusions);
+    expect(diagnosis.ok).toBe(false);
+    expect(diagnosis.reason).toBe('too_few_options');
+    expect(diagnosis.isolated).toEqual(['a']);
+    expect(drawAssignments(members, exclusions, { seed: 1 }).ok).toBe(false);
+  });
+
   it('flags a tampered assignment', () => {
     const members = ['a', 'b', 'c'];
     const check = validateAssignments(members, { a: ['a'], b: ['a'], c: ['b'] }, []);

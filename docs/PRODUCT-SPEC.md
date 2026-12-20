@@ -124,6 +124,12 @@ settings: {
 - Puede proponerlas el `owner`/`admin` (obligatorias) o cada usuario sobre sí mismo
   (`proposedBy`, requiere aprobación de admin si `exclusionApproval = 'admin'`).
 - Caso de uso típico: parejas, hermanos, convivientes.
+- **Cada persona conserva al menos dos parejas posibles** (con 2 miembros, el otro es la
+  única pareja y no se puede vetar nada). Con una sola pareja posible el sorteo deja de ser
+  aleatorio: sería elegirle pareja. La regla vive en `src/lib/exclusions.ts` y la comparten la
+  interfaz (deshabilita la opción y explica por qué) y el motor (`analyzeFeasibility` devuelve
+  `too_few_options` y se niega a sortear). En la interfaz se edita por persona: se toca a
+  alguien y se marcan sus vetos, no se eligen parejas a ciegas.
 - Validación previa al sorteo: si el grafo permitido no admite solución, se dice
   **qué** exclusiones la bloquean, no solo "imposible".
 
