@@ -503,10 +503,12 @@ service cloud.firestore {
         // the wish and price branches below, so a malformed one would not fail anywhere near here.
         && settingsValid();
 
-      // Owner and admins may rewrite the rule matrix, exclusions and assignments.
+      // Owner and admins may rewrite the rule matrix, exclusions and the draw. The draw's
+      // timestamp and reveal marker belong here too: `saveAssignments` writes all four fields,
+      // and without them the write fell through the whitelist to the expression ceiling.
       allow update: if isAdmin(gid)
         && changedKeys().hasOnly([
-             'settings', 'exclusions', 'assignments', 'adminUids',
+             'settings', 'exclusions', 'assignments', 'assignmentsDrawnAt', 'assignmentsRevealedAt', 'adminUids',
              'name', 'inviteCode', 'updatedAt',
            ])
         && settingsValid();

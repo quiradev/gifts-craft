@@ -5,7 +5,7 @@ import { WishThumb } from './WishThumb';
 import type { Member } from '../data/groups';
 import type { Wish } from '../lib/wishes';
 
-const REEL_MS = 2600;
+const REEL_MS = 1300;
 
 type Phase = 'reel' | 'card';
 
@@ -34,7 +34,7 @@ function Confetti() {
   // Deterministic-ish scatter so it looks deliberate rather than random noise.
   const bits = useMemo(
     () =>
-      Array.from({ length: 28 }, (_, index) => ({
+      Array.from({ length: 40 }, (_, index) => ({
         left: (index * 37) % 100,
         delay: (index % 7) * 0.12,
         drift: `${((index % 5) - 2) * 24}px`,
@@ -49,7 +49,7 @@ function Confetti() {
       {bits.map((bit, index) => (
         <span
           key={index}
-          className={`confetti-bit absolute top-0 h-2 w-1.5 rounded-sm ${bit.tone}`}
+          className={`confetti-bit absolute top-0 h-2.5 w-1.5 rounded-sm ${bit.tone}`}
           style={
             {
               left: `${bit.left}%`,
@@ -151,7 +151,6 @@ export function RevealOverlay({
           </div>
         ) : (
           <div className="card-pop relative space-y-4">
-            <Confetti />
             <p id={labelId} className="text-sm font-semibold uppercase tracking-wide text-muted">
               {t('reveal.onlyYou')}
             </p>
@@ -219,6 +218,9 @@ export function RevealOverlay({
           </div>
         )}
       </div>
+      {/* The confetti lives outside the card so it is not clipped by its rounded border and
+          falls across the whole screen instead of inside an 8px-tall chip. */}
+      {phase === 'card' ? <Confetti /> : null}
     </div>
   );
 }

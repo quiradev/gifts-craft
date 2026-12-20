@@ -92,14 +92,12 @@
 
 @keyframes gifts-pop {
   0% {
-    opacity: 0;
     transform: scale(0.9);
   }
   60% {
     transform: scale(1.03);
   }
   100% {
-    opacity: 1;
     transform: scale(1);
   }
 }
@@ -107,19 +105,21 @@
 @keyframes gifts-confetti {
   0% {
     opacity: 0;
-    transform: translate3d(0, -10%, 0) rotate(0deg);
+    transform: translate3d(0, -8vh, 0) rotate(0deg);
   }
   10% {
     opacity: 1;
   }
   100% {
     opacity: 0;
-    transform: translate3d(var(--drift, 0), 120%, 0) rotate(540deg);
+    /* Viewport units: percentage transforms are relative to the bit's own 8px height, which
+       kept the whole burst glued to the top edge of the card. */
+    transform: translate3d(var(--drift, 0px), 112vh, 0) rotate(540deg);
   }
 }
 
 @utility reel-track {
-  animation: gifts-reel 2.4s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+  animation: gifts-reel 1.3s cubic-bezier(0.15, 0.85, 0.25, 1) forwards;
 }
 
 @utility card-pop {
@@ -127,7 +127,10 @@
 }
 
 @utility confetti-bit {
-  animation: gifts-confetti var(--fall, 2.6s) linear var(--delay, 0s) forwards;
+  /* `both`: during the stagger delay the bit holds its 0% frame (invisible, above the screen);
+     with only `forwards` it sat visible in a row along the top edge until its turn came. */
+  opacity: 0;
+  animation: gifts-confetti var(--fall, 2.6s) linear var(--delay, 0s) both;
 }
 
 /* --- Moving between the group board and its settings screen -------------------------------

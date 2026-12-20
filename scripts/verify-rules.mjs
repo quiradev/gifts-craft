@@ -2972,6 +2972,27 @@ async function main() {
       await seedRaw(`groups/${drawGroupId}/wishes/${id}/private/state`, drawState(record.uid));
     }
   };
+  // The draw is saved in one write with its timestamp and reveal marker: the exact payload
+  // `saveAssignments` sends. Missing keys here used to spend the whole expression budget on the
+  // update branches and turn every draw into "No hemos podido completarlo".
+  await seedDrawGroup({});
+  await signInAs(owner);
+  await check('the owner CAN save the draw with its timestamp and reveal marker', () =>
+    updateDoc(doc(db, 'groups', drawGroupId), {
+      assignments: { [owner.uid]: [member.uid], [member.uid]: [other.uid], [other.uid]: [owner.uid] },
+      assignmentsDrawnAt: serverTimestamp(),
+      assignmentsRevealedAt: null,
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+  await signInAs(member);
+  await check('a plain member CANNOT save the draw', () =>
+    updateDoc(doc(db, 'groups', drawGroupId), {
+      assignments: { [member.uid]: [other.uid] },
+      assignmentsDrawnAt: serverTimestamp(),
+      assignmentsRevealedAt: null,
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+
   await seedDrawGroup({});
   await signInAs(member);
   const drawWishes = collection(db, 'groups', drawGroupId, 'wishes');
