@@ -1,13 +1,14 @@
 @theme {
-  --color-primary: #c93f22;
-  --color-primary-hover: #a83218;
-  --color-primary-soft: #fbe9e4;
-  --color-secondary: #1b2a2f;
-  --color-tertiary: #e8b44a;
-  --color-neutral: #fbf7f1;
-  --color-surface: #ffffff;
-  --color-border: #e4dcd1;
-  --color-muted: #6b6560;
+  /* Palette taken from the app icons: the bow red, the ink navy of the C block and its cream. */
+  --color-primary: #d7262e;
+  --color-primary-hover: #ae1a20;
+  --color-primary-soft: #fbe5e1;
+  --color-secondary: #2d3854;
+  --color-tertiary: #d4a85a;
+  --color-neutral: #faf4e8;
+  --color-surface: #fffdf8;
+  --color-border: #e6d9c4;
+  --color-muted: #6b6355;
   --color-success: #2f7d5a;
   --color-warning: #8f5600;
   --color-danger: #b3324b;

@@ -104,3 +104,45 @@ otra sesión). La **ventana base empieza cuando termine ese próximo tag**; no c
 ventana.
 
 **Este primer corte no vale como base:** se confirmó un despliegue menor de bugs dentro de la ventana, además de los commits de app (`f1d9d40`, `89e937a`, `993bfce` el 17 dic y `607f0ce` T90 el 18 dic a las 11:37 UTC). Además, con el modelo anterior los propios commits de documentación de este plan disparaban `deploy.yml` (cada push a `main` desplegaba). La ventana mezcla builds. Con el modelo nuevo (deploy por tag `v*`) la base definitiva se toma **entre dos releases**: los pushes a `main`/ramas no publican; solo un tag invalida o parte la ventana. Contar 24–48 h, idealmente 72 h, sin crear ningún tag, sin cambios de reglas ni pruebas.
+
+## 9. Corte final de la base — ventana limpia 19–23 dic (cierre T88)
+
+**Ventana:** 18 dic 13:45 UTC (fin del deploy `v2026.12.18.1`) → 23 dic 14:00 UTC (captura).
+**Build:** `v2026.12.18.1` (tag sobre `bdcd584`), único desplegado en toda la ventana.
+
+Comprobado con datos del repo y de producción, no supuesto:
+
+- Run `Deploy` `50307729048` (18 dic 13:44–13:45 UTC): `verify`, `pages`, `hosting` y `firestore` verdes. Ambos hosts sirven el mismo bundle `assets/index-vSKsQ-NQ.js` (lleva `paidByUid` de T86; no lleva las features del 20 dic).
+- **Cero tags `v*` y cero deploys después** del 18 dic: los runs del 19 y 20 dic son solo `CI` sobre `main`. Reglas sin republicar desde el 18.
+- El trabajo de T94–T100 (21 dic) está sin commitear en el árbol local: no está en producción ni afecta a la medición.
+
+**Capturas originales:** `docs/measurements/2026-12-23/` (`firestore-7d.jpg`, `firestore-24h.jpg`, `rules-7d.jpg`, `listeners-7d.jpg`). Fuente: Firebase Console → Firestore → Usage, 23 dic ~14:00 UTC (etiquetas del gráfico en hora local; el 23 es día parcial hasta la captura). Cifras leídas de la gráfica: aproximadas (±5–10 %).
+
+### 9.1 Firestore — operaciones por día
+
+| Ventana / día | Lecturas | Escrituras | Borrados | Notas |
+|---|---:|---:|---:|---|
+| Total 7 días (17–23 dic) | 31.000 | 2.800 | 415 | **No es base:** incluye 17–18 (limpieza de pruebas + deploy del 18) |
+| 17 dic (contaminado) | ~7.100 | ~1.600 | ~415 | Datos de prueba/limpieza del 16–17 |
+| 18 dic (contaminado) | ~5.700 | ~1.100 | 0 | Deploy `v2026.12.18.1` a las 13:43 UTC |
+| **19 dic** | **~5.750** | ~0 | 0 | Ventana limpia |
+| **20 dic** | **~3.900** | ~0 | 0 | Ventana limpia |
+| **21 dic** | **~2.600** | ~0 | 0 | Ventana limpia |
+| **22 dic** | **~4.800** | ~14 | 0 | Ventana limpia |
+| **23 dic** (hasta ~14:00 UTC) | **~1.400** | ~0 | 0 | Día parcial |
+| **Ventana limpia (19–23, ~4,6 días)** | **≈18.500 (≈4.000/día)** | **≈decenas (≤100 en total)** | **0** | Media diaria ≈ 8 % de la cuota gratuita (50.000 lecturas/día); pico diario ~5.750 (≈11,5 %) |
+
+Corte de 24 h (22 dic ~15:00 → 23 dic ~15:00): **2.300 lecturas, 14 escrituras, 0 borrados** (≈4,6 % de la cuota diaria de lecturas, <0,1 % de escrituras). Cuadra con el gráfico de 7 días: la cola del 22 + lo que va del 23.
+
+Perfil horario del 24 h: tres ráfagas de lectura (≈360, ≈830 sobre las 12:00 y ≈470 al final) y el resto casi plano; escrituras y borrados pegados a cero. Con la referencia de ~31 lecturas por apertura de un grupo de 6 miembros/12 deseos, 4.000 lecturas/día son ~130 aperturas diarias (menos con grupos mayores).
+
+### 9.2 Reglas y suscripciones
+
+- **Evaluaciones de reglas (7 días):** 39.000 autorizaciones, 3.100 rechazos, 75 errores. Las autorizaciones siguen el perfil de las lecturas (~11.000 el 17 → ~1.800 el 23). Rechazos (~1.800 + ~800) y casi todos los errores se concentran el 17–18; desde el 19 quedan pegados a cero → sin errores de permisos en uso normal.
+- **Suscripciones (7 días):** máximo 110 listeners instantáneos y 5 conexiones activas. Estable en 90–110 toda la semana, sin crecimiento entre días. Los listeners no se cobran por estar abiertos, solo por snapshot servido; encaja con ~20 listeners por sesión abierta. No hay señal de listeners duplicados o fugados.
+
+### 9.3 Conclusión
+
+**El consumo con el uso real actual es mínimo.** ~4.000 lecturas/día, ~14 escrituras/día y 0 borrados, sin picos anómalos desde que se limpió la contaminación del 16–18: ~8 % de la cuota gratuita diaria de lecturas y <1 % de escrituras/borrados. T88 queda cerrada con esta base; T89 (caché persistente) pasa a `ready` como optimización de reaperturas en caliente, no como urgencia.
+
+Pendiente fuera de la base: la limpieza de los usuarios/grupos de prueba `prueba` que quedaron en producción el 16 dic sigue sin hacerse; si se hace, anotar el día (aparecerá un evento pequeño de borrados, mantenimiento, no uso normal).

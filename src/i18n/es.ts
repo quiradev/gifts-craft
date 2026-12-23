@@ -14,21 +14,32 @@ export const es: Record<keyof typeof en, string> = {
   'login.title': 'GiftsCraft',
   'login.subtitle':
     'Listas, reservas y pagos compartidos para regalos en grupo. Nadie ve su propio regalo.',
-  'login.legal': 'Solo guardamos el nombre, el email y la foto que comparte tu cuenta de Google.',
+  'login.legal': 'Usamos el nombre, el email y la foto de tu cuenta de Google solo para identificar tu cuenta.',
+  'login.notice.title': 'Antes de entrar: qué hacemos con tus datos',
+  'login.notice.google':
+    'Tu cuenta de Google solo se usa para iniciar sesión e identificarte como usuario único.',
+  'login.notice.purpose': 'No utilizamos tus datos para ninguna otra finalidad.',
+  'login.notice.data':
+    'Solo se guardan los deseos que apuntes. El resto de datos (mensajes, comentarios, salas…) se cifrarán en una próxima actualización.',
   'login.missingConfig': 'Config de Firebase incompleta. Rellena en .env: {vars}',
 
   'login.demo.body':
     'Modo local: la app habla con los emuladores de Firebase de esta máquina. Nada de esto llega al proyecto real.',
-  'login.demo.email': 'Email',
-  'login.demo.password': 'Contraseña',
-  'login.demo.name': 'Nombre',
-  'login.demo.signIn': 'Entrar',
-  'login.demo.signUp': 'Crear cuenta de prueba',
-  'login.demo.toSignUp': 'Necesito una cuenta de prueba nueva',
-  'login.demo.toSignIn': 'Ya tengo una cuenta de prueba',
+  'login.demo.googleUnavailable':
+    'En la demo local Google no está disponible: entra con email y contraseña.',
   'login.demo.saved': 'Cuentas de prueba en este dispositivo',
   'login.demo.use': 'Entrar como {name}',
-  'login.demo.passwordHint': 'Mínimo 6 caracteres.',
+
+  'login.email.show': 'Entrar con email y contraseña',
+  'login.email.hide': 'Ocultar el acceso con email',
+  'login.email.email': 'Email',
+  'login.email.password': 'Contraseña',
+  'login.email.name': 'Nombre',
+  'login.email.signIn': 'Entrar',
+  'login.email.signUp': 'Crear cuenta',
+  'login.email.toSignUp': '¿No tienes cuenta? Crear cuenta',
+  'login.email.toSignIn': 'Ya tengo cuenta. Entrar',
+  'login.email.passwordHint': 'Mínimo 6 caracteres.',
 
   'home.title': 'Tus grupos',
   'home.empty.title': 'Aún no tienes grupos',
@@ -63,6 +74,32 @@ export const es: Record<keyof typeof en, string> = {
   'create.mode.all_to_all.hint': 'Cualquiera regala o aporta en cualquier regalo, como en Reyes.',
   'create.mode.custom': 'Personalizado',
   'create.mode.custom.hint': 'Empieza de cero y ajusta cada regla.',
+  'create.mode.birthday_pot.hint': 'Todo el grupo junta dinero para el regalo de una persona.',
+  'create.mode.blind_bag.hint': 'Una bolsa común de ideas: cada uno coge lo que quiere comprar.',
+  'create.step.mode': 'Modalidad',
+  'create.step.config': 'Configuración',
+  'create.step.summary': 'Resumen',
+  'create.back': 'Atrás',
+  'create.next': 'Continuar',
+  'create.moreInfo': 'Más información',
+  'create.chooseMode': '¿Qué tipo de grupo vais a crear?',
+  'create.options.secret_santa.title': '¿Cómo se sortea?',
+  'create.options.classic': 'Uno a uno',
+  'create.options.classicHint': 'Cada persona regala a otra, por sorteo individual.',
+  'create.options.teams': 'Por colectivos',
+  'create.options.teamsHint': 'Parejas, tríos o grupos regalan como bloque a otro colectivo.',
+  'create.options.custom.title': '¿Quién regala a quién?',
+  'create.options.topology.directed': 'Dirigido',
+  'create.options.topology.directedHint':
+    'Tú decides las relaciones o las sorteas entre personas y colectivos.',
+  'create.options.topology.all_to_all': 'Todos a todos',
+  'create.options.topology.all_to_allHint': 'Cualquiera puede regalar o aportar en cualquier regalo.',
+  'create.options.topology.many_to_one': 'Todos a uno',
+  'create.options.topology.many_to_oneHint': 'Todo el grupo se junta para el regalo de una persona.',
+  'create.options.topology.unassigned': 'Sin reparto',
+  'create.options.topology.unassignedHint': 'Bolsa común de ideas: quien quiera coge y compra.',
+  'create.summary.title': 'Todo listo',
+  'create.creating': 'Creando…',
   'create.rulesHint': 'Lo que elijas es solo el punto de partida: podrás cambiar todas las reglas después desde los ajustes del grupo.',
 
   'join.title': 'Unirse a un grupo',
@@ -107,7 +144,7 @@ export const es: Record<keyof typeof en, string> = {
   'error.nameRequired': 'Ponle un nombre al grupo.',
   'error.generic': 'No hemos podido completarlo. Inténtalo otra vez.',
   'error.authNotEnabled':
-    'Este proyecto de Firebase todavía no tiene habilitado el acceso con Google. Actívalo en Authentication → Sign-in method → Google.',
+    'Este proyecto de Firebase todavía no tiene habilitado el acceso con Google o con email y contraseña. Actívalos en Authentication → Sign-in method.',
   'error.authDomain':
     'Este dominio no está autorizado para iniciar sesión. Añádelo en Authentication → Settings → Authorized domains.',
   'error.authInvalidKey': 'La API key de Firebase de esta build no es válida para el proyecto.',
@@ -116,8 +153,8 @@ export const es: Record<keyof typeof en, string> = {
   'error.network': 'Sin conexión con Firebase.',
   'error.popupBlocked': 'El navegador ha bloqueado la ventana de acceso. Permite ventanas emergentes.',
   'error.emailInvalid': 'Ese email no parece válido.',
-  'error.emailCredentials': 'El email o la contraseña no corresponden a ninguna cuenta de prueba.',
-  'error.emailInUse': 'Ya existe una cuenta de prueba con ese email.',
+  'error.emailCredentials': 'El email o la contraseña no corresponden a ninguna cuenta.',
+  'error.emailInUse': 'Ya existe una cuenta con ese email.',
   'error.passwordWeak': 'La contraseña necesita al menos 6 caracteres.',
 
   'tab.wishes': 'Deseos',
@@ -125,9 +162,11 @@ export const es: Record<keyof typeof en, string> = {
   'tab.expenses': 'Gastos',
   'tab.members': 'Miembros',
   'tab.settings': 'Reglas',
-  'tab.associations': 'Colectivos y asociaciones',
+  'tab.associations': 'Reparto dirigido',
   'tab.nav': 'Secciones del grupo',
-  'associations.title': 'Colectivos y asociaciones',
+  'associations.title': 'Reparto dirigido',
+  'associations.subtitle':
+    'Los colectivos agrupan personas que regalan o reciben juntas; las asociaciones deciden quién regala a quién. El sorteo dirigido reparte entre estas unidades.',
   'associations.team': 'Colectivos',
   'associations.association': 'Asociaciones',
   'associations.even': 'Reparto igual',
@@ -162,7 +201,7 @@ export const es: Record<keyof typeof en, string> = {
   'associations.drawClosed': 'Una sola cadena',
   'associations.drawOpen': 'Las cadenas pueden partirse',
   'associations.drawRun': 'Sortear',
-  'associations.drawImpact': 'El sorteo trabaja sobre {count} unidades: personas y colectivos por igual.',
+  'associations.drawImpact': 'El sorteo trabaja sobre {count} unidades: los colectivos con miembros y las personas que no están en ninguno.',
   'associations.drawDone': '{count} asignaciones escritas.',
   'associations.drawFailed': 'Este sorteo no es posible ({reason}).',
   'associations.drawIsolated': 'No se le puede asignar destino a: {names}.',
@@ -198,6 +237,14 @@ export const es: Record<keyof typeof en, string> = {
   'expenses.mine.over': 'Te has pasado',
   'expenses.mine.usage': 'Uso del presupuesto: {percent}%',
   'expenses.mine.noBudget': 'El grupo no ha fijado un presupuesto; esto es tu propio registro.',
+  'expenses.progress.byRecipient': 'Tu gasto por persona',
+  'expenses.progress.recipientLabel': '{name}: {percent}% del presupuesto',
+  'expenses.progress.giftsMax': 'Regalos: {count} de {max}',
+  'expenses.progress.giftsMin': 'Regalos: {count} (mínimo {min})',
+  'expenses.progress.giftsOver': 'Has pasado el máximo de regalos',
+  'expenses.progress.giftsUnder': 'Aún no llegas al mínimo de regalos',
+  'expenses.progress.giftsLabel': 'Regalos: {percent}% del máximo',
+  'expenses.progress.othersBudget': 'Presupuesto por persona: {amount}',
   'expenses.mine.partial': 'Algunos de tus regalos no llevan precio, así que las cifras son parciales.',
   'expenses.mine.empty': 'Todavía no has reservado ni comprado nada.',
   'expenses.mine.gifts': 'Tus regalos',
@@ -215,6 +262,9 @@ export const es: Record<keyof typeof en, string> = {
   'expenses.debts.paid': 'Pagado',
   'expenses.debts.pending': 'Pendiente',
   'expenses.debts.empty': 'No tienes deudas pendientes.',
+  'expenses.debts.progress': 'pagado {paid} de {total}',
+  'expenses.debts.progressLabel': 'Deuda con {name}: {percent}% pagado',
+  'expenses.debts.pendingAmount': '{amount} pendiente',
   'expenses.others.spent': 'gastado {amount}',
   'expenses.others.committed': 'comprometido {amount}',
   'expenses.details': 'Desglose por regla',
@@ -285,8 +335,25 @@ export const es: Record<keyof typeof en, string> = {
   'wishes.emptyOthers': 'Todavía nadie ha añadido nada para {name}.',
   'wishes.forName': 'Para {name}',
   'wishes.addedBy': 'Añadido por {name}',
-  'wishes.teamPresentBanner':
-    'Vuestro colectivo regala un present colectivo único a {names}: estas listas os sirven de ideas. Acordad un solo regalo y repartid su coste.',
+  'wishes.teamCard.ownTeam': 'Tu colectivo',
+  'wishes.teamCard.givesTo': 'Regaláis a',
+  'wishes.teamCard.pending':
+    'El sorteo decidirá a qué colectivo regaláis. Hasta entonces no verás las listas de los demás.',
+  'wishes.teamCard.perMember':
+    'Vuestro colectivo regala a {team}: cada uno a una persona concreta. Tú regalas a {names} y solo ves su lista.',
+  'wishes.teamCard.present':
+    'Vuestro colectivo regala un único regalo para todo {team}, como una bolsa ciega: sus listas os sirven de ideas. Acordad cuál y pagadlo entre los miembros de vuestro colectivo.',
+  'wishes.targetCollective': 'Listas de {team}',
+  'wishes.targetCollectiveHint': 'vuestro colectivo asignado · {count} miembro(s)',
+  'wishes.targetCollectiveHintOne': 'tu persona asignada · {count} lista(s)',
+  'wishes.teamRoom': 'Sala del colectivo',
+  'wishes.teamRoomHint': 'Hablad entre los miembros de vuestro colectivo sin que lo vea el colectivo asignado.',
+  'wishes.directed.title': 'Tu reparto dirigido',
+  'wishes.directed.teamGivesTo': '{team} regala a {targets}',
+  'wishes.directed.selfGivesTo': 'Tú regalas a {targets}',
+  'wishes.directed.none':
+    'Tu colectivo todavía no tiene ninguna asociación en el reparto dirigido.',
+  'wishes.directed.open': 'Ver reparto dirigido',
   'wishes.hiddenCount': 'Deseos ocultos: {count}',
   'wishes.hiddenHint':
     'Son sorpresas que alguien del grupo está preparando para ti. No puedes ver ni siquiera sus nombres.',
@@ -477,17 +544,20 @@ export const es: Record<keyof typeof en, string> = {
   'system.directed.hint': 'Relaciones dirigidas: colectivos, asociaciones y regalos de uno a todos.',
   'system.unassigned': 'Sin reparto (bolsa ciega)',
   'system.unassigned.hint': 'Cada cual regala lo que quiere, sin sorteo ni destinatario fijo.',
+  'settings.teamsDraw': 'Sorteo por colectivos',
+  'settings.system.teamNote':
+    'Con el sorteo por colectivos activo, el reparto es entre colectivos y no entre personas: el sorteo individual no se usa.',
   'settings.collectivesHint':
     'Amigo invisible por colectivos: agrupa a las personas en parejas, tríos… y el sorteo empareja colectivos. Cada colectivo regala a otro y sus miembros coordinan y reparten el coste.',
-  'settings.teamGiftMode': 'Qué regala cada colectivo',
+  'settings.teamGiftMode': 'Cómo regaláis los colectivos',
   'settings.teamGiftModeHint':
-    'Elige si el colectivo asignado recibe un regalo para cada miembro o un único regalo colectivo (un present) para todo el colectivo.',
-  'settings.teamGiftMode.perMember': 'Un regalo a cada miembro',
+    'Elige si cada persona regala a una persona concreta del colectivo asignado (uno a uno) o si todo el colectivo regala un único regalo al colectivo entero (bolsa ciega).',
+  'settings.teamGiftMode.perMember': 'Uno a uno entre colectivos',
   'settings.teamGiftMode.perMemberHint':
-    'Veréis las listas de todos los miembros del colectivo asignado y compraréis un regalo para cada uno; el coste se reparte entre los miembros de vuestro colectivo.',
-  'settings.teamGiftMode.collective': 'Un regalo colectivo único (un present)',
+    'Cada persona de tu colectivo regala a una persona concreta del colectivo asignado y ve solo su lista; si los equipos tienen tamaños distintos, el reparto lo compensa para que todos reciban.',
+  'settings.teamGiftMode.collective': 'Un regalo para todo el colectivo (bolsa ciega)',
   'settings.teamGiftMode.collectiveHint':
-    'Un solo regalo para todo el colectivo asignado: sus listas os sirven de ideas y lo pagáis entre los miembros de vuestro colectivo.',
+    'Un único regalo para todo el colectivo asignado: sus listas os sirven de ideas y lo pagáis entre los miembros de vuestro colectivo.',
   'settings.coordinationDisabledHint':
     'No disponible en uno a uno sin colectivos: solo la persona asignada ve y compra el regalo.',
   'settings.money': 'Control de dinero',
@@ -581,6 +651,10 @@ export const es: Record<keyof typeof en, string> = {
   'rules.mode.blind_bag': 'Bolsa ciega: se añaden regalos sin asignar destinatario de antemano.',
   'rules.scope.cycle': 'Verás la lista de la persona que te toque, y ninguna otra.',
   'rules.scope.all': 'Verás las listas de todos los miembros.',
+  'rules.scope.teams':
+    'El sorteo es entre colectivos: tu colectivo regala a otro colectivo y veis las listas de todos sus miembros.',
+  'rules.scope.directed':
+    'El reparto es dirigido: las asociaciones deciden quién regala a quién, entre colectivos o entre personas. Verás todas las listas del grupo para coordinaros.',
   'rules.participation.free':
     'Lo normal es que todos regalen a todos, pero puedes quedarte fuera de algún regalo; lo que se compre fuera de la app se queda sin marcar.',
   'rules.blind':
@@ -600,6 +674,10 @@ export const es: Record<keyof typeof en, string> = {
     'Presupuesto estricto: hasta {max} por {scope}. Por encima no se puede reservar.',
   'rules.budget.strict.min':
     'Mínimo: {min} por {scope}. Solo avisa; un regalo más barato no se bloquea.',
+  'rules.team.perMember':
+    'Cada colectivo regala a todos los miembros del colectivo que le toque, con un regalo para cada uno, y reparte el coste entre los suyos.',
+  'rules.team.present':
+    'Cada colectivo regala un único present colectivo al colectivo que le toque y reparte el coste entre los suyos.',
   'rules.collab.off': 'Un solo comprador por regalo: no se comparte.',
   'rules.collab.on':
     'Varios pueden compartir un regalo y cada uno apunta su parte; la cuota baja por la parte, no por el total.',
@@ -633,6 +711,14 @@ export const es: Record<keyof typeof en, string> = {
   'profile.session': 'Sesión',
   'profile.sessionHint': 'Salir no abandona ningún grupo ni borra nada.',
 
+  'draw.teams.pageTitle': 'Sorteo por colectivos',
+  'draw.teams.pageHint':
+    'Reparte a las personas en colectivos y el sorteo empareja colectivos: cada colectivo regala a otro y nunca a sí mismo.',
+  'draw.teams.exclusionsTitle': 'Exclusiones entre colectivos',
+  'draw.teams.exclusionsHint':
+    'Marca qué personas no deberían coincidir; el sorteo aplica el veto entre sus colectivos.',
+  'draw.teams.run': 'Hacer el sorteo por colectivos',
+  'draw.teams.rerun': 'Volver a sortear por colectivos',
   'draw.teams.title': 'Colectivos del sorteo',
   'draw.teams.hint':
     'Reparte a las personas en colectivos (parejas, tríos…). El sorteo empareja colectivos: cada colectivo regala a otro y todos sus miembros coordinan y reparten el coste del regalo.',
@@ -649,7 +735,7 @@ export const es: Record<keyof typeof en, string> = {
   'draw.teams.youGiveTo': '{team} regala a {target}',
   'draw.teams.youGiveToPresent': '{team} regala un present colectivo a {target}',
   'draw.teams.perMemberHint':
-    'Vais a regalar uno a cada miembro del colectivo asignado: veréis todas sus listas y repartiréis el coste entre los vuestros.',
+    'Cada uno de vuestro colectivo regala a una persona concreta del colectivo asignado: verás solo la lista de quien te toque.',
   'draw.teams.presentHint':
     'Vais a regalar un present colectivo único para todo el colectivo asignado: sus listas os sirven de ideas y repartís el coste entre los vuestros.',
   'draw.teams.forMembers': 'para {names}',
@@ -760,8 +846,13 @@ export const es: Record<keyof typeof en, string> = {
   'reveal.yours': 'Le regalas a {name}',
   'reveal.yoursMany': 'Le regaláis a {names}',
   'reveal.yoursManyPresent': 'Un present colectivo para {names}',
+  'reveal.teamGivesTo': 'Tu colectivo regala a {target}',
+  'reveal.teamPerMemberHint': 'Tú regalas a {names}',
+  'reveal.teamPresentHint': 'Un único present colectivo para todo el colectivo',
   'reveal.theirList': 'Lo que ha pedido',
+  'reveal.theirListMany': 'Lo que han pedido',
   'reveal.noList': 'Todavía no ha añadido nada.',
+  'reveal.noListMany': 'Todavía no han añadido nada.',
   'reveal.seeList': 'Abrir su lista',
   'reveal.done': 'Entendido',
   'reveal.onlyYou': 'Esta tarjeta es solo tuya.',
@@ -801,6 +892,11 @@ export const es: Record<keyof typeof en, string> = {
   'member.secretRoomHint': 'Coordinar regalos sin que {name} lo vea',
   'room.title': 'Sala secreta · {name}',
   'room.back': 'Volver',
+  'teamRoom.title': 'Sala del colectivo · {team}',
+  'teamRoom.privacy':
+    'Solo los miembros de {team} leen y escriben aquí. El colectivo asignado y el resto del grupo no la ven.',
+  'teamRoom.empty': 'Todavía no hay mensajes. Usad esta sala para coordinaros.',
+  'teamRoom.members': 'Estáis: {names}.',
   'room.privacy': '{name} no puede ver esta sala ni saber quién escribe.',
   'room.youAre': 'Hablas como:',
   'room.editAlias': 'Editar alias',

@@ -32,7 +32,10 @@ export function visibleTabs(
     exclusionCount === 0 &&
     settings.maxGifts === null &&
     settings.minGifts === null
-  );
+  ) &&
+    // A directed group with associations has its own directed draw (people and collectives as
+    // units): showing the individual Secret Santa draw beside it offers two competing draws.
+    !(settings.topology === 'directed' && settings.enableAssociations);
   /**
    * Subgroups and associations need directed edges; all-to-all, many-to-one and unassigned have no
    * source/target to attach them to. The group can also switch them off inside `directed`

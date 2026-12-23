@@ -211,17 +211,38 @@ export type TeamDrawResult =
   | { ok: true; assignments: Record<string, string[]> }
   | { ok: false; reason: 'teams_invalid' | 'team_draw_impossible'; blocked: string[] };
 
+/** Shuffles a copy with an injected RNG so a seeded draw stays reproducible. */
+function shuffled<T>(items: readonly T[], rng: () => number): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    const a = out[i] as T;
+    out[i] = out[j] as T;
+    out[j] = a;
+  }
+  return out;
+}
+
 /**
- * Amigo invisible por colectivos: el sorteo empareja colectivos (un ciclo entre ellos) y cada
- * miembro de un colectivo recibe como destinatarios a todos los miembros del colectivo que le
- * tocó a su colectivo. Las exclusiones entre personas se traducen a exclusiones entre sus
- * colectivos; las de dentro del mismo colectivo se ignoran.
+ * Amigo invisible por colectivos: el sorteo empareja colectivos (un ciclo entre ellos).
+ *
+ * - `giftMode: 'collective'` (un present para todo el colectivo): cada miembro del colectivo
+ *   emisor recibe como destinatarios a todos los miembros del colectivo que le tocó, para que
+ *   todo el equipo vea las listas del destino y entre todos elija un solo regalo.
+ * - `giftMode: 'per_member'` (uno a uno entre colectivos): los colectivos se emparejan igual,
+ *   pero dentro de la pareja cada persona regala a una persona concreta del otro colectivo.
+ *   Si el emisor tiene más gente que el destino, varias personas regalan a la misma; si tiene
+ *   menos, alguna persona del emisor cubre a más de una para que nadie del destino se quede sin
+ *   regalo. Cada uno ve solo la lista de a quien regala.
+ *
+ * Las exclusiones entre personas se traducen a exclusiones entre sus colectivos; las de dentro
+ * del mismo colectivo se ignoran.
  */
 export function drawTeamAssignments(
   teams: TeamUnit[],
   members: string[],
   exclusions: Exclusion[],
-  options: { attempts?: number; seed?: number } = {},
+  options: { attempts?: number; seed?: number; giftMode?: 'per_member' | 'collective' } = {},
 ): TeamDrawResult {
   if (!diagnoseTeams(teams, members).ok) {
     return { ok: false, reason: 'teams_invalid', blocked: [] };
@@ -249,11 +270,30 @@ export function drawTeamAssignments(
     };
   }
   const membersOf = new Map(teams.map((team) => [team.id, team.memberUids]));
+  const giftMode = options.giftMode ?? 'collective';
+  const rng = mulberry32(((options.seed ?? 1) ^ 0x9e3779b9) >>> 0);
   const assignments: Record<string, string[]> = {};
   for (const team of teams) {
     const targetId = result.assignments[team.id]?.[0];
     const recipients = targetId ? (membersOf.get(targetId) ?? []) : [];
-    for (const uid of team.memberUids) assignments[uid] = [...recipients];
+    if (giftMode === 'collective' || recipients.length === 0) {
+      for (const uid of team.memberUids) assignments[uid] = [...recipients];
+      continue;
+    }
+    const givers = shuffled(team.memberUids, rng);
+    const targets = shuffled(recipients, rng);
+    for (const uid of givers) assignments[uid] = [];
+    if (givers.length >= targets.length) {
+      // Each giver gets exactly one target; the targets are covered at least once.
+      givers.forEach((uid, index) => {
+        assignments[uid] = [targets[index % targets.length] as string];
+      });
+    } else {
+      // Fewer givers than targets: every target is covered, some givers cover two.
+      targets.forEach((target, index) => {
+        (assignments[givers[index % givers.length] as string] as string[]).push(target);
+      });
+    }
   }
   return { ok: true, assignments };
 }

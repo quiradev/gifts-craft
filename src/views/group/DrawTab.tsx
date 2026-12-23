@@ -122,6 +122,7 @@ export function DrawTab({
         const teamResult = drawTeamAssignments(teams, memberUids, exclusions, {
           attempts: 60,
           seed: Math.floor(Math.random() * 1_000_000),
+          giftMode: group.settings.teamGiftMode === 'collective' ? 'collective' : 'per_member',
         });
         if (!teamResult.ok) {
           setBlocked(teamResult.blocked);
@@ -167,8 +168,10 @@ export function DrawTab({
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-5">
-      <h2 className="font-display text-xl font-bold">{t('draw.title')}</h2>
-      <p className="text-sm text-muted">{t('draw.hint')}</p>
+      <h2 className="font-display text-xl font-bold">
+        {teamMode ? t('draw.teams.pageTitle') : t('draw.title')}
+      </h2>
+      <p className="text-sm text-muted">{teamMode ? t('draw.teams.pageHint') : t('draw.hint')}</p>
 
       <section className="rounded-2xl border border-border bg-surface p-4">
         <p className="text-sm font-semibold">{t('draw.mine')}</p>
@@ -316,8 +319,12 @@ export function DrawTab({
 
       <section className="space-y-3 rounded-2xl border border-border bg-surface p-4">
         <div>
-          <p className="text-sm font-semibold">{t('settings.exclusionsTitle')}</p>
-          <p className="text-xs text-muted">{t('settings.exclusionsHint')}</p>
+          <p className="text-sm font-semibold">
+            {teamMode ? t('draw.teams.exclusionsTitle') : t('settings.exclusionsTitle')}
+          </p>
+          <p className="text-xs text-muted">
+            {teamMode ? t('draw.teams.exclusionsHint') : t('settings.exclusionsHint')}
+          </p>
         </div>
 
         {forced.length > 0 ? (
@@ -455,7 +462,13 @@ export function DrawTab({
             onClick={() => void run()}
             className="touch-target w-full rounded-xl bg-primary px-4 py-3 font-semibold text-surface hover:bg-primary-hover disabled:opacity-50"
           >
-            {busy ? t('common.saving') : group.assignmentsDrawnAt ? t('draw.rerun') : t('draw.run')}
+            {busy
+              ? t('common.saving')
+              : teamMode
+                ? t(group.assignmentsDrawnAt ? 'draw.teams.rerun' : 'draw.teams.run')
+                : group.assignmentsDrawnAt
+                  ? t('draw.rerun')
+                  : t('draw.run')}
           </button>
           {group.assignmentsDrawnAt ? (
             <p className="text-xs text-warning">{t('draw.rerunWarning')}</p>

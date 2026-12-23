@@ -115,6 +115,65 @@ export function subscribeRoomMessages(
   return subscribeMessages<RoomMessage>(roomCollection(db, groupId, recipientUid), onChange, onError);
 }
 
+// ── Sala del colectivo ───────────────────────────────────────────────────────
+// `groups/{gid}/teams/{teamId}/messages/{id}`: solo los miembros de ese colectivo leen y
+// escriben (lo imponen las reglas). Es el canal para coordinar el regalo en grupo.
+const teamMessagesCollection = (firestore: Firestore, groupId: string, teamId: string) =>
+  collection(firestore, 'groups', groupId, 'teams', teamId, 'messages');
+
+const teamMessageDoc = (firestore: Firestore, groupId: string, teamId: string, messageId: string) =>
+  doc(firestore, 'groups', groupId, 'teams', teamId, 'messages', messageId);
+
+export function subscribeTeamMessages(
+  groupId: string,
+  teamId: string,
+  onChange: (messages: RoomMessage[]) => void,
+  onError?: (code: string) => void,
+): () => void {
+  if (!db) return () => undefined;
+  return subscribeMessages<RoomMessage>(teamMessagesCollection(db, groupId, teamId), onChange, onError);
+}
+
+export async function sendTeamMessage(input: {
+  groupId: string;
+  teamId: string;
+  authorUid: string;
+  alias: string;
+  text: string;
+}): Promise<void> {
+  const firestore = requireDb();
+  await addDoc(teamMessagesCollection(firestore, input.groupId, input.teamId), {
+    authorUid: input.authorUid,
+    alias: input.alias,
+    text: input.text,
+    wishId: null,
+    wishTitle: null,
+    wishPriceCents: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    editedAt: null,
+  });
+}
+
+export async function editTeamMessage(input: {
+  groupId: string;
+  teamId: string;
+  messageId: string;
+  text: string;
+}): Promise<void> {
+  const firestore = requireDb();
+  await updateDoc(teamMessageDoc(firestore, input.groupId, input.teamId, input.messageId), {
+    text: input.text,
+    editedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function deleteTeamMessage(groupId: string, teamId: string, messageId: string): Promise<void> {
+  const firestore = requireDb();
+  await deleteDoc(teamMessageDoc(firestore, groupId, teamId, messageId));
+}
+
 export async function sendRoomMessage(input: {
   groupId: string;
   recipientUid: string;

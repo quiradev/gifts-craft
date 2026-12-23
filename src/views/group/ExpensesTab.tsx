@@ -6,10 +6,21 @@ import type { Wish } from '../../lib/wishes';
 import { setBuyerPaid } from '../../data/wishes';
 import { debtsFromWishes, viewerDebts } from '../../lib/debts';
 import type { DebtLine } from '../../lib/debts';
-import { summarizeExpenses, summarizeMyExpenses } from '../../lib/expenses';
+import {
+  giverBudgetCents,
+  recipientCountFor,
+  summarizeExpenses,
+  summarizeMyExpenses,
+} from '../../lib/expenses';
+import {
+  debtProgress,
+  giftCountProgress,
+  progressOf,
+  recipientProgress,
+} from '../../lib/expenseProgress';
+import { ProgressBar } from '../../components/ProgressBar';
 import type { FinancialBalance, FinancialRelation } from '../../lib/finance';
 import { priceAudience } from '../../lib/audience';
-import { normalizeSettings } from '../../lib/settings';
 import type { AccountingScope } from '../../lib/settings';
 
 const SCOPE_LABEL: Record<AccountingScope, TranslationKey> = {
@@ -79,27 +90,24 @@ export function ExpensesTab({
     wishes,
     relations,
   }), [group.id, group.settings, members, relations, wishes]);
+  const assignedRecipients = useMemo(
+    () =>
+      new Set(
+        relations
+          .filter((relation) => relation.fromUid === viewerUid && relation.recipientUid)
+          .map((relation) => relation.recipientUid as string),
+      ).size,
+    [relations, viewerUid],
+  );
   const mine = useMemo(() => summarizeMyExpenses({
     viewerUid,
     settings: group.settings,
     gifts: summary.gifts,
     includeOthers: !isAdmin,
-    recipientCount: (() => {
-      // The recipient anchor charges the amount per honoured person: a draw tells us exactly how
-      // many people the viewer gives to; with no draw, an all-to-all group gives to everybody else.
-      const assigned = new Set(
-        relations
-          .filter((relation) => relation.fromUid === viewerUid && relation.recipientUid)
-          .map((relation) => relation.recipientUid as string),
-      ).size;
-      if (assigned > 0) return assigned;
-      const settings = normalizeSettings(group.settings);
-      if (settings.topology === 'all_to_all' || settings.topology === 'directed') {
-        return Math.max(0, members.length - 1);
-      }
-      return 1;
-    })(),
-  }), [viewerUid, group.settings, summary.gifts, isAdmin, relations, members.length]);
+    // The recipient anchor charges the amount per honoured person: a draw tells us exactly how
+    // many people the viewer gives to; with no draw, an all-to-all group gives to everybody else.
+    recipientCount: recipientCountFor(group.settings, members.length, assignedRecipients),
+  }), [viewerUid, group.settings, summary.gifts, isAdmin, assignedRecipients, members.length]);
   const titles = useMemo(() => new Map(summary.gifts.map((gift) => [gift.id, gift.title])), [summary.gifts]);
   /**
    * In a one-to-one exchange the price belongs to whoever is buying, so a plain member sees only
@@ -108,9 +116,20 @@ export function ExpensesTab({
    * it — for the members the mode addresses.
    */
   const personalOnly = priceAudience(group.settings) === 'giver' || isAdmin;
-  const debts = useMemo(
-    () => viewerDebts(debtsFromWishes(wishes), viewerUid),
-    [wishes, viewerUid],
+  const debtLines = useMemo(() => debtsFromWishes(wishes), [wishes]);
+  const debts = useMemo(() => viewerDebts(debtLines, viewerUid), [debtLines, viewerUid]);
+  const debtBars = useMemo(() => debtProgress(debtLines, viewerUid), [debtLines, viewerUid]);
+  const recipientRows = useMemo(
+    () => recipientProgress(mine.ownGifts, group.settings),
+    [mine.ownGifts, group.settings],
+  );
+  const giftCounter = useMemo(
+    () => giftCountProgress(group.settings, mine.ownGifts.length),
+    [group.settings, mine.ownGifts.length],
+  );
+  const otherBudget = useMemo(
+    () => giverBudgetCents(group.settings, recipientCountFor(group.settings, members.length)),
+    [group.settings, members.length],
   );
   const [debtBusy, setDebtBusy] = useState<string | null>(null);
   const [debtError, setDebtError] = useState<string | null>(null);
@@ -191,19 +210,71 @@ export function ExpensesTab({
         </dl>
 
         {mine.budgetCents !== null ? (
-          <div
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent}
-            aria-label={t('expenses.mine.usage', { percent })}
-            className="mt-4 h-2 overflow-hidden rounded-full bg-neutral"
-          >
-            <div className={`h-full rounded-full ${over ? 'bg-danger' : 'bg-primary'}`} style={{ width: `${percent}%` }} />
-          </div>
+          <ProgressBar
+            percent={percent}
+            over={over}
+            label={t('expenses.mine.usage', { percent })}
+            className="mt-4"
+          />
         ) : (
           <p className="mt-4 text-xs text-muted">{t('expenses.mine.noBudget')}</p>
         )}
+
+        {giftCounter ? (
+          <div className="mt-4 space-y-1.5">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+              <span>
+                {giftCounter.maxGifts !== null
+                  ? t('expenses.progress.giftsMax', { count: giftCounter.count, max: giftCounter.maxGifts })
+                  : t('expenses.progress.giftsMin', {
+                      count: giftCounter.count,
+                      min: giftCounter.minGifts ?? 0,
+                    })}
+              </span>
+              {giftCounter.state === 'over' ? (
+                <span className="text-xs font-semibold text-danger">{t('expenses.progress.giftsOver')}</span>
+              ) : giftCounter.state === 'under' ? (
+                <span className="text-xs text-warning">{t('expenses.progress.giftsUnder')}</span>
+              ) : null}
+            </div>
+            {giftCounter.bar ? (
+              <ProgressBar
+                percent={giftCounter.bar.percent}
+                over={giftCounter.bar.over}
+                label={t('expenses.progress.giftsLabel', { percent: giftCounter.bar.percent })}
+              />
+            ) : null}
+          </div>
+        ) : null}
+
+        {recipientRows.length > 1 && recipientRows.some((row) => row.bar !== null) ? (
+          <div className="mt-4 space-y-3">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">
+              {t('expenses.progress.byRecipient')}
+            </h4>
+            {recipientRows.map((row) => (
+              <div key={row.recipientUid} className="space-y-1">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                  <span>{membersByUid.get(row.recipientUid) ?? row.recipientUid}</span>
+                  <span className="numeric text-muted">
+                    {money(row.usedCents)}
+                    {row.ceilingCents !== null ? ` / ${money(row.ceilingCents)}` : ''}
+                  </span>
+                </div>
+                {row.bar ? (
+                  <ProgressBar
+                    percent={row.bar.percent}
+                    over={row.bar.over}
+                    label={t('expenses.progress.recipientLabel', {
+                      name: membersByUid.get(row.recipientUid) ?? row.recipientUid,
+                      percent: row.bar.percent,
+                    })}
+                  />
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
 
         {mine.partial ? <p className="mt-3 text-xs text-warning">{t('expenses.mine.partial')}</p> : null}
         {mine.ownGifts.length === 0 ? <p className="mt-3 text-sm text-muted">{t('expenses.mine.empty')}</p> : null}
@@ -213,21 +284,40 @@ export function ExpensesTab({
         <section className="space-y-3">
           <h3 className="text-sm font-semibold uppercase tracking-wide text-muted">{t('expenses.others.title')}</h3>
           <p className="text-xs text-muted">{t('expenses.others.scopeNote')}</p>
+          {otherBudget !== null ? (
+            <p className="text-xs text-muted">
+              {t('expenses.progress.othersBudget', { amount: money(otherBudget) })}
+            </p>
+          ) : null}
           {mine.others.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-border bg-surface p-4 text-sm text-muted">{t('expenses.others.empty')}</p>
           ) : (
             <ul className="divide-y divide-border rounded-2xl border border-border bg-surface px-4">
-              {mine.others.map((entry) => (
-                <li key={entry.uid} className="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm">
-                  <p className="font-medium">{membersByUid.get(entry.uid) ?? entry.uid}</p>
-                  <p className="numeric text-muted">
-                    {t('expenses.others.spent', { amount: money(entry.spentCents) })}
-                    {entry.committedCents > 0
-                      ? ` · ${t('expenses.others.committed', { amount: money(entry.committedCents) })}`
-                      : ''}
-                  </p>
-                </li>
-              ))}
+              {mine.others.map((entry) => {
+                const used = entry.spentCents + entry.committedCents;
+                const bar = progressOf(used, otherBudget);
+                const name = membersByUid.get(entry.uid) ?? entry.uid;
+                return (
+                  <li key={entry.uid} className="space-y-1.5 py-3 text-sm">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <p className="font-medium">{name}</p>
+                      <p className="numeric text-muted">
+                        {t('expenses.others.spent', { amount: money(entry.spentCents) })}
+                        {entry.committedCents > 0
+                          ? ` · ${t('expenses.others.committed', { amount: money(entry.committedCents) })}`
+                          : ''}
+                      </p>
+                    </div>
+                    {bar ? (
+                      <ProgressBar
+                        percent={bar.percent}
+                        over={bar.over}
+                        label={t('expenses.progress.recipientLabel', { name, percent: bar.percent })}
+                      />
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>
@@ -267,6 +357,64 @@ export function ExpensesTab({
           <p className="mt-3 text-sm text-muted">{t('expenses.debts.empty')}</p>
         ) : (
           <div className="mt-3 space-y-4">
+            {debtBars.owes.length > 0 ? (
+              <ul className="space-y-2">
+                {debtBars.owes.map((row) => (
+                  <li key={row.uid} className="space-y-1 text-sm">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="font-medium">{membersByUid.get(row.uid) ?? row.uid}</span>
+                      <span className="numeric text-muted">
+                        {t('expenses.debts.progress', {
+                          paid: money(row.paidCents),
+                          total: money(row.totalCents),
+                        })}
+                      </span>
+                    </div>
+                    {row.bar ? (
+                      <ProgressBar
+                        percent={row.bar.percent}
+                        label={t('expenses.debts.progressLabel', {
+                          name: membersByUid.get(row.uid) ?? row.uid,
+                          percent: row.bar.percent,
+                        })}
+                      />
+                    ) : null}
+                    <p className="numeric text-xs text-muted">
+                      {t('expenses.debts.pendingAmount', { amount: money(row.pendingCents) })}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {debtBars.owed.length > 0 ? (
+              <ul className="space-y-2">
+                {debtBars.owed.map((row) => (
+                  <li key={row.uid} className="space-y-1 text-sm">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="font-medium">{membersByUid.get(row.uid) ?? row.uid}</span>
+                      <span className="numeric text-muted">
+                        {t('expenses.debts.progress', {
+                          paid: money(row.paidCents),
+                          total: money(row.totalCents),
+                        })}
+                      </span>
+                    </div>
+                    {row.bar ? (
+                      <ProgressBar
+                        percent={row.bar.percent}
+                        label={t('expenses.debts.progressLabel', {
+                          name: membersByUid.get(row.uid) ?? row.uid,
+                          percent: row.bar.percent,
+                        })}
+                      />
+                    ) : null}
+                    <p className="numeric text-xs text-muted">
+                      {t('expenses.debts.pendingAmount', { amount: money(row.pendingCents) })}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             {debts.owes.length > 0 ? (
               <ul className="divide-y divide-border rounded-xl border border-border px-3">
                 {debts.owes.map((line) => (

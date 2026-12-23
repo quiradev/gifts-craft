@@ -54,6 +54,36 @@ describe('the rules card never paints a missing number', () => {
   });
 });
 
+describe('collective draw summary', () => {
+  it('names the collective scope and gift mode instead of the individual cycle', () => {
+    const settings = normalizeSettings({
+      ...DEFAULT_PRESETS.secret_santa,
+      allowCollaborations: true,
+      maxCollaboratorsPerGift: null,
+    });
+    const lines = summarizeRules(settings, fakeT, money);
+    expect(lines.some((line) => line.text === 'rules.scope.teams')).toBe(true);
+    expect(lines.some((line) => line.text === 'rules.team.perMember')).toBe(true);
+    expect(lines.some((line) => line.text === 'rules.scope.cycle')).toBe(false);
+    const present = normalizeSettings({ ...settings, teamGiftMode: 'collective' });
+    expect(summarizeRules(present, fakeT, money).some((line) => line.text === 'rules.team.present')).toBe(true);
+  });
+});
+
+describe('directed giving summary', () => {
+  it('describes directed giving instead of all-to-all', () => {
+    const settings = normalizeSettings({
+      ...DEFAULT_PRESETS.custom,
+      topology: 'directed',
+      enableAssociations: true,
+    });
+    const texts = textsOf(settings);
+    expect(texts).toContain('rules.scope.directed');
+    expect(texts).not.toContain('rules.scope.all');
+    expect(texts).not.toContain('rules.participation.free');
+  });
+});
+
 describe('rules signature', () => {
   it('is stable for identical rules', () => {
     const a = normalizeSettings(DEFAULT_PRESETS.all_to_all);

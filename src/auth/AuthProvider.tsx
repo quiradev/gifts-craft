@@ -20,12 +20,12 @@ type AuthValue = {
   loading: boolean;
   error: string | null;
   configured: boolean;
-  /** Modo local con emuladores (T93): el login es Email/Password, no Google. */
+  /** Modo local con emuladores (T93): la UI oculta el Google real y abre el formulario de email. */
   emulator: boolean;
   signIn: () => Promise<void>;
-  /** Solo en modo local: entrar con una cuenta de prueba. Lanza un FirebaseError si falla. */
+  /** Entrar con email y contraseña (proveedor Email/Password). Lanza un FirebaseError si falla. */
   signInWithEmail: (email: string, password: string) => Promise<void>;
-  /** Solo en modo local: crear una cuenta de prueba y dejar la sesión abierta como ella. */
+  /** Crear una cuenta con email y contraseña y dejar la sesión abierta como ella. */
   registerWithEmail: (email: string, password: string, displayName: string) => Promise<void>;
   signOut: () => Promise<void>;
 };

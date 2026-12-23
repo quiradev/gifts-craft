@@ -221,6 +221,7 @@ export function SettingsTab({
   const patch = (changes: Partial<GroupSettings>) => setSettings((current) => ({ ...current, ...changes }));
   const issues = validateSettings(settings, Math.max(group.memberCount, 1));
   const oneToOne = settings.topology === 'one_to_one';
+  const teamDraw = oneToOne && settings.allowCollaborations;
 
   const save = async () => {
     setBusy(true);
@@ -292,6 +293,7 @@ export function SettingsTab({
               ? t('settings.system.free')
               : t('settings.system.lockedBy', { preset: t(PRESET_LABEL[settings.mode]) })}
           </p>
+          {teamDraw ? <p className="mt-1 text-xs text-muted">{t('settings.system.teamNote')}</p> : null}
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             {GIFT_SYSTEMS.map((topology) => {
               const selected = settings.topology === topology;
@@ -374,7 +376,7 @@ export function SettingsTab({
             onChange={(checked) => patch({ enableMoneyTracking: checked })}
           />
           <Toggle
-            label={t('settings.collaborations')}
+            label={oneToOne ? t('settings.teamsDraw') : t('settings.collaborations')}
             hint={oneToOne ? t('settings.collectivesHint') : t('settings.collaborationsHint')}
             checked={settings.allowCollaborations}
             onChange={(checked) =>
@@ -484,26 +486,32 @@ export function SettingsTab({
             ) : null}
 
             {/* The multiplier, next to the anchor on purpose: it is what turns a per-gift limit
-                into a per-pocket one. Editable with money off too — it is a gift rule. */}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <NumberField
-                label={t('settings.giftsPerGiver')}
-                value={settings.maxGifts}
-                onChange={(value) => patch({
-                  maxGifts: value,
-                  giftCountMode: giftCountModeFor(value, settings.minGifts),
-                })}
-              />
-              <p className="self-end text-xs text-muted">{t('settings.giftsPerGiverHint')}</p>
-            </div>
-            <NumberField
-              label={t('settings.minGifts')}
-              value={settings.minGifts}
-              onChange={(value) => patch({
-                minGifts: value,
-                giftCountMode: giftCountModeFor(settings.maxGifts, value),
-              })}
-            />
+                into a per-pocket one. Editable with money off too — it is a gift rule. Hidden in
+                the collective draw, where each collective covers its target and there is no
+                individual gift cap to set (normalizeSettings forces it to unlimited there). */}
+            {!teamDraw ? (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <NumberField
+                    label={t('settings.giftsPerGiver')}
+                    value={settings.maxGifts}
+                    onChange={(value) => patch({
+                      maxGifts: value,
+                      giftCountMode: giftCountModeFor(value, settings.minGifts),
+                    })}
+                  />
+                  <p className="self-end text-xs text-muted">{t('settings.giftsPerGiverHint')}</p>
+                </div>
+                <NumberField
+                  label={t('settings.minGifts')}
+                  value={settings.minGifts}
+                  onChange={(value) => patch({
+                    minGifts: value,
+                    giftCountMode: giftCountModeFor(settings.maxGifts, value),
+                  })}
+                />
+              </>
+            ) : null}
 
             {settings.enableMoneyTracking ? (
               <>
@@ -567,7 +575,7 @@ export function SettingsTab({
           </div>
         </section>
 
-        {settings.allowCollaborations ? (
+        {settings.allowCollaborations && !oneToOne ? (
           <div className="space-y-3 rounded-2xl border border-border bg-surface p-4">
             <p className="text-sm font-semibold">{t('settings.collaborations')}</p>
             <p className="text-xs text-muted">{t('settings.maxCollaboratorsHint')}</p>

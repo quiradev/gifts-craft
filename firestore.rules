@@ -327,6 +327,13 @@ service cloud.firestore {
         && groupData(gid).memberUids.hasAll(data.memberUids);
     }
 
+    // Quién pertenece a un colectivo: se lee el documento del equipo (lo lee cualquier miembro
+    // del grupo). Las salas de equipo se cierran con esto.
+    function inTeam(gid, teamId) {
+      let ref = /databases/$(database)/documents/groups/$(gid)/teams/$(teamId);
+      return exists(ref) && uid() in get(ref).data.get('memberUids', []);
+    }
+
     function validAssociationShape(data) {
       return data.fromUnitId is string
         && data.fromUnitId.size() > 0
@@ -757,6 +764,26 @@ service cloud.firestore {
         && validTeamShape(gid, request.resource.data);
 
       allow delete: if isAdmin(gid);
+
+      // Sala del colectivo: solo sus miembros leen y escriben; el resto del grupo (incluido el
+      // colectivo al que regalan) no la ve. Mensajes con la misma forma que las salas secretas.
+      match /messages/{messageId} {
+        allow read: if isMember(gid) && inTeam(gid, teamId);
+
+        allow create: if isMember(gid)
+          && inTeam(gid, teamId)
+          && validRoomMessage(request.resource.data);
+
+        allow update: if isMember(gid)
+          && inTeam(gid, teamId)
+          && uid() == resource.data.get('authorUid', '')
+          && changedKeys().hasOnly(['text', 'editedAt', 'updatedAt'])
+          && validMessageText(request.resource.data.get('text', ''));
+
+        allow delete: if isMember(gid)
+          && inTeam(gid, teamId)
+          && (uid() == resource.data.get('authorUid', '') || isAdmin(gid));
+      }
     }
 
     match /groups/{gid}/associations/{associationId} {

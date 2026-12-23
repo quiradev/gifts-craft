@@ -11,6 +11,7 @@ const emptyAssociation = (): AssociationDraft => ({ fromUnitId: '', toUnitId: ''
 
 type Labels = {
   title: string;
+  subtitle: string;
   team: string;
   association: string;
   even: string;
@@ -106,8 +107,15 @@ export function AssociationsPanel({
   const [drawBusy, setDrawBusy] = useState(false);
   const [drawOutcome, setDrawOutcome] = useState<{ kind: 'done' | 'error'; message: string } | null>(null);
 
-  /** A unit is a person or a subgroup: the draw works on whichever the board defines. */
-  const units = [...participants.map((participant) => participant.uid), ...teams.map((team) => team.id)];
+  /**
+   * Units are collectives plus the people outside any collective. Including a person and their
+   * own collective at once used to make the draw pair a team with one of its own members.
+   */
+  const groupedUids = new Set(teams.flatMap((team) => team.memberUids));
+  const units = [
+    ...teams.map((team) => team.id),
+    ...participants.filter((participant) => !groupedUids.has(participant.uid)).map((participant) => participant.uid),
+  ];
 
   const participantName = (uid: string) => participants.find((participant) => participant.uid === uid)?.name ?? uid;
   const unitLabel = (uid: string) => teams.find((team) => team.id === uid)?.name ?? participantName(uid);
@@ -157,7 +165,9 @@ export function AssociationsPanel({
     try {
       const result = drawAssociations(units, {
         targetsPerGiver: drawTargets,
-        cycles: drawCycles,
+        // Con dos unidades (dos colectivos que se intercambian) la cadena cerrada no existe:
+        // el emparejamiento abierto es justo A↔B.
+        cycles: units.length === 2 ? 'open' : drawCycles,
         exclusions: (exclusions ?? []).filter(
           (exclusion) => units.includes(exclusion.uidA) && units.includes(exclusion.uidB),
         ),
@@ -210,6 +220,7 @@ export function AssociationsPanel({
   return (
     <main className="mx-auto w-full max-w-3xl space-y-5">
       <h2 className="font-display text-xl font-bold">{labels.title}</h2>
+      <p className="text-sm text-muted">{labels.subtitle}</p>
       {loading ? <p className="text-sm text-muted">{labels.loading}</p> : null}
       {error ? <p role="alert" className="rounded-xl bg-primary-soft px-4 py-3 text-sm text-danger">{error}</p> : null}
 

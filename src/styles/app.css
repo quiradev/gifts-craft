@@ -29,6 +29,15 @@
     -webkit-text-size-adjust: 100%;
   }
 
+  /* Sin zoom de página: la app es una PWA de una columna con cabecera pegajosa y barra
+     fija, así que el zoom por pinza o doble toque deja esas piezas fuera de la pantalla y
+     la app a medias. `pan-x pan-y` permite desplazar y bloquea el zoom del navegador
+     (iOS Safari 13+ ignora `user-scalable=no`; Chrome/Firefox sí respetan touch-action). */
+  html,
+  body {
+    touch-action: pan-x pan-y;
+  }
+
   /* The icon primitive (`src/components/Icon.tsx`). Size comes from the caller's class as a
      font size, colour from `currentColor`, so an icon inherits its button's tone. */
   .material-icons {
@@ -172,5 +181,113 @@
 
   .group-enter-left {
     animation: group-enter-left 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+}
+
+
+/* Preset scenes (PresetScene.tsx): gentle looping animations, pure CSS, off when the person
+   asks for reduced motion. Animated only under no-preference so nothing moves by default. */
+@keyframes ps-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ps-dash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+@keyframes ps-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes ps-coin {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.7);
+  }
+  25% {
+    opacity: 1;
+    transform: translateY(4px) scale(1);
+  }
+  75% {
+    opacity: 0.6;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(26px) scale(0.9);
+  }
+}
+
+@keyframes ps-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3.5px);
+  }
+}
+
+@keyframes ps-knob {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(14px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ps-orbit {
+    transform-box: view-box;
+    animation: ps-spin 9s linear infinite;
+  }
+
+  .ps-dash {
+    animation: ps-dash 1.8s linear infinite;
+  }
+
+  .ps-pulse {
+    animation: ps-pulse 3.2s ease-in-out infinite;
+  }
+
+  .ps-coin {
+    animation: ps-coin 2.4s ease-in infinite;
+  }
+
+  .ps-bob {
+    animation: ps-bob 3.4s ease-in-out infinite;
+  }
+
+  .ps-knob {
+    transform-box: view-box;
+    animation: ps-knob 3.6s ease-in-out infinite;
+  }
+}
+
+
+@keyframes brand-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .brand-float {
+    animation: brand-float 2.4s ease-in-out infinite;
   }
 }

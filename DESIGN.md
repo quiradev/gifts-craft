@@ -1,17 +1,17 @@
 ---
 version: alpha
 name: GiftsCraft
-description: Papel de estraza, tinta y un lazo dorado. Cálido y adulto, nunca infantil.
+description: Cremas de papel de regalo, azul tinta y el rojo del lazo; la paleta de los iconos de la app. Cálido y adulto, nunca infantil.
 colors:
-  primary: "#C93F22"
-  primary-hover: "#A83218"
-  primary-soft: "#FBE9E4"
-  secondary: "#1B2A2F"
-  tertiary: "#E8B44A"
-  neutral: "#FBF7F1"
-  surface: "#FFFFFF"
-  border: "#E4DCD1"
-  muted: "#6B6560"
+  primary: "#D7262E"
+  primary-hover: "#AE1A20"
+  primary-soft: "#FBE5E1"
+  secondary: "#2D3854"
+  tertiary: "#D4A85A"
+  neutral: "#FAF4E8"
+  surface: "#FFFDF8"
+  border: "#E6D9C4"
+  muted: "#6B6355"
   success: "#2F7D5A"
   warning: "#8F5600"
   danger: "#B3324B"
@@ -233,21 +233,20 @@ para renderizar. Sin estados de carga de plantilla completa, sin SSR.
 
 ## Colors
 
-- **Primary `#C93F22` (terracota de papel de estraza):** única acción de alta
-  prioridad por pantalla. Es también el color de la marca en la barra superior.
-  Contraste 4,98:1 sobre blanco — válido AA para texto normal, justo. No aclarar.
-- **Primary-soft `#FBE9E4`:** fondo de avisos suaves y de la insignia "faltan
+- **Primary `#D7262E` (rojo del lazo):** tomado del icono de la app. Única acción de
+  alta prioridad por pantalla y color de marca. No mezclar con Danger (`#B3324B`):
+  primary es rojo vivo de marca; danger es burdeos para destruir o salir.
+- **Primary-soft `#FBE5E1`:** fondo de avisos suaves y de la insignia "faltan
   datos". Nunca como fondo de texto largo.
-- **Secondary `#1B2A2F` (tinta verdosa):** texto principal y cabeceras. Es el
-  "negro" del sistema; no usar `#000`.
-- **Tertiary `#E8B44A` (lazo dorado):** reservado a tres cosas — estado `reserved`,
-  celebración de sorteo completado y el borde del regalo "sorpresa". Texto encima
-  siempre `secondary`, nunca blanco.
-- **Neutral `#FBF7F1` (papel):** fondo de la app. Las tarjetas son `surface`.
-- **Border `#E4DCD1`:** separadores de 1px y contornos de tarjeta. Nunca sombras
+- **Secondary `#2D3854` (azul tinta del bloque C):** texto principal y cabeceras. Es
+  el "negro" del sistema; no usar `#000`.
+- **Tertiary `#D4A85A` (oro tostado de la caja):** reservado a tres cosas — estado
+  `reserved`, celebración de sorteo completado y el borde del regalo "sorpresa".
+  Texto encima siempre `secondary`, nunca blanco.
+- **Neutral `#FAF4E8` (crema):** fondo de la app. Las tarjetas son `surface`.
+- **Border `#E6D9C4`:** separadores de 1px y contornos de tarjeta. Nunca sombras
   duras para delimitar: el sistema usa borde + elevación suave.
-- **Muted `#6B6560`:** texto secundario, metadatos (tienda, fecha), placeholders.
-  Contraste 5,38:1 sobre papel — válido.
+- **Muted `#6B6355`:** texto secundario, metadatos (tienda, fecha), placeholders.
 - **Success `#2F7D5A`:** estado `bought`, aporte pagado, sorteo válido.
 - **Warning `#8F5600`:** presupuesto excedido, sorteo imposible por exclusiones.
   Este tono y no un naranja brillante: el aviso no debe confundirse con el primary.

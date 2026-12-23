@@ -133,6 +133,49 @@ describe('team Secret Santa', () => {
     expect(validateAssignments(members, result.assignments, []).ok).toBe(true);
   });
 
+  it('one-to-one within each collective pair: each giver targets a concrete person of the other collective', () => {
+    const fourTeams = [...teams, { id: 't4', memberUids: ['luis'] }];
+    const fourMembers = [...members, 'luis'];
+    const result = drawTeamAssignments(fourTeams, fourMembers, [], {
+      seed: 11,
+      giftMode: 'per_member',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const teamOf = (uid: string) => fourTeams.find((team) => team.memberUids.includes(uid))?.id;
+    for (const team of fourTeams) {
+      const targetTeams = new Set<string>();
+      for (const giver of team.memberUids) {
+        const targets = result.assignments[giver] ?? [];
+        expect(targets.length).toBeGreaterThan(0);
+        for (const target of targets) {
+          expect(teamOf(target)).not.toBe(team.id);
+          expect(teamOf(target)).not.toBeUndefined();
+          targetTeams.add(teamOf(target) as string);
+        }
+      }
+      expect(targetTeams.size).toBe(1);
+    }
+    expect(validateAssignments(fourMembers, result.assignments, []).ok).toBe(true);
+  });
+
+  it('compensates uneven collectives so every member receives a gift and everyone gives', () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const result = drawTeamAssignments(teams, members, [], { seed, giftMode: 'per_member' });
+      expect(result.ok).toBe(true);
+      if (!result.ok) continue;
+      for (const giver of members) {
+        expect((result.assignments[giver] ?? []).length).toBeGreaterThan(0);
+      }
+      const receiving = new Set(Object.values(result.assignments).flat());
+      for (const uid of members) expect(receiving.has(uid)).toBe(true);
+      for (const [giver, targets] of Object.entries(result.assignments)) {
+        expect(targets).not.toContain(giver);
+      }
+      expect(validateAssignments(members, result.assignments, []).ok).toBe(true);
+    }
+  });
+
   it('translates an exclusion between people into an exclusion between their collectives', () => {
     // 4 collectives so an excluded pair still leaves two options per collective. ana (t1)
     // cannot be paired with eva (t3): t1 and t3 must not give to each other.

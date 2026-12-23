@@ -6,6 +6,7 @@ import type { RuleLine } from '../lib/rulesSummary';
 import type { GroupSettings } from '../lib/settings';
 import { Sheet } from './Sheet';
 import { Icon } from './Icon';
+import { PresetScene } from './PresetScene';
 
 const TONE_CLASS: Record<RuleLine['tone'], string> = {
   headline: 'rounded-2xl bg-secondary p-3 text-sm font-semibold text-neutral',
@@ -76,6 +77,11 @@ export function GroupRules({
       }
     >
       <p className="text-sm text-muted">{t('rules.subtitle', { name: groupName })}</p>
+      <PresetScene
+        mode={settings.mode}
+        teams={settings.participantUnit === 'subgroup'}
+        className="mx-auto mt-3 h-28 max-w-xs"
+      />
       <div className="mt-4">
         <RulesSummary settings={settings} />
       </div>

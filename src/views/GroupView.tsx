@@ -23,8 +23,10 @@ import { AssociationsPanel } from './group/AssociationsPanel';
 import { useAssociations } from '../lib/useAssociations';
 import { MemberPage } from './group/MemberPage';
 import { SecretRoom } from './group/SecretRoom';
+import { TeamRoom } from './group/TeamRoom';
 import { coordinationAvailable } from '../lib/coordination';
 import { canViewMemberList, wishListGate } from '../lib/drawGate';
+import { collectiveContext } from '../lib/collectiveMode';
 import { ListLock } from '../components/ListLock';
 import { RevealOverlay } from '../components/RevealOverlay';
 import { subscribeAssignment } from '../data/assignments';
@@ -106,11 +108,15 @@ export function GroupView({
   tab,
   memberUid,
   secretRoom = false,
+  teamId,
+  teamRoom = false,
 }: {
   groupId: string;
   tab: GroupTab;
   memberUid?: string;
   secretRoom?: boolean;
+  teamId?: string;
+  teamRoom?: boolean;
 }) {
   const { t } = useI18n();
   const { user } = useAuth();
@@ -195,7 +201,9 @@ export function GroupView({
    * during render.
    */
   const wishFeed = useRef<WishFeed | null>(null);
-  const eagerWishStates = needsEveryWishState(group?.settings ?? null);
+  // The Expenses tab totals every gift, so opening it must subscribe every state even in a
+  // group with no budget or gift cap (where the board would otherwise stay lazy).
+  const eagerWishStates = tab === 'expenses' || needsEveryWishState(group?.settings ?? null);
   /**
    * The board is `wishes` plus one bucket of surprises per *other* member — never the viewer's own,
    * which is theirs to fill and not to read. Members arrive after the group does, so the key decides
@@ -397,6 +405,14 @@ export function GroupView({
     () => members.filter((member) => myRecipients.includes(member.uid)),
     [members, myRecipients],
   );
+  const revealCollective = group
+    ? collectiveContext({
+        settings: group.settings,
+        teams: associationData.teams,
+        viewerUid,
+        recipientUids: revealRecipients.map((member) => member.uid),
+      })
+    : null;
   /**
    * The card is dealt once per member per draw. The key includes the draw timestamp, so
    * re-drawing brings the animation back for everybody — which is exactly when it should.
@@ -518,6 +534,27 @@ export function GroupView({
     secretRoom && pageMember && pageMember.uid !== viewerUid && coordinationAvailable(group.settings)
       ? pageMember
       : null;
+  if (teamRoom && teamId) {
+    const roomTeam = associationData.teams.find((entry) => entry.id === teamId) ?? null;
+    if (roomTeam && roomTeam.memberUids.includes(viewerUid)) {
+      return (
+        <>
+          <TeamRoom
+            groupId={groupId}
+            team={roomTeam}
+            members={members}
+            settings={group.settings}
+            viewerUid={viewerUid}
+            onError={(message) => setToast({ message, tone: 'error' })}
+            onBack={() => navigate(`/g/${groupId}/wishes`)}
+          />
+          {toast ? (
+            <Toast message={toast.message} tone={toast.tone} onDismiss={() => setToast(null)} />
+          ) : null}
+        </>
+      );
+    }
+  }
   if (memberUid) {
     /** A list the draw gate does not grant is replaced by the reason, never by an empty list. */
     if (pageMember && !canViewMemberList(gate, viewerUid, pageMember.uid)) {
@@ -640,6 +677,8 @@ export function GroupView({
             groupId={groupId}
             settings={group.settings}
             members={members}
+            teams={associationData.teams}
+            associations={associationData.associations}
             giversFor={giversFor}
             wishes={visibleWishes}
             viewerUid={viewerUid}
@@ -714,6 +753,7 @@ export function GroupView({
             canAdminister={isAdmin}
             labels={{
               title: t('associations.title'),
+              subtitle: t('associations.subtitle'),
               team: t('associations.team'),
               association: t('associations.association'),
               even: t('associations.even'),
@@ -808,6 +848,11 @@ export function GroupView({
           group?.settings.topology === 'one_to_one' &&
           group?.settings.allowCollaborations &&
           group?.settings.teamGiftMode === 'collective'
+        }
+        teamName={revealCollective?.ownTeam?.name ?? null}
+        targetTeamName={
+          revealCollective?.targetTeam?.name ??
+          (revealRecipients.map((member) => member.displayName).join(', ') || null)
         }
         wishes={visibleWishes.filter((wish) => myRecipients.includes(wish.recipientUid))}
         onClose={closeReveal}

@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useI18n } from '../i18n';
 import { useAuth } from '../auth/AuthProvider';
-import { useOnline } from '../app/router';
+import { useOnline, useRoute } from '../app/router';
 import { saveLocalePreference, saveProfile, subscribeUserProfile } from '../data/users';
 import type { UserProfile } from '../data/users';
 import type { ProfileDraft } from '../lib/profile';
 import { LanguagePicker, ProfileButton, ProfilePanel } from './ProfilePanel';
+import { BrandMark } from './BrandMark';
 
 /**
  * App chrome. The account is a single entry point — the person's face — because everything
@@ -17,6 +18,10 @@ export function Shell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const { user, signOut } = useAuth();
   const online = useOnline();
+  const route = useRoute();
+  /** Inside a group (wishes, draw, expenses, members) the bow rides the header; the separated
+   *  block mark stays for the dashboard, the loading state and the way out. */
+  const inGroup = route.name === 'group';
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -47,9 +52,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <header className="sticky top-0 z-20 border-b border-border bg-surface/95 backdrop-blur">
         <div className="mx-auto flex h-16 w-full max-w-[1120px] items-center justify-between gap-3 px-4 sm:px-6">
           <a href="#/" className="flex items-center gap-2 font-display text-lg font-bold">
-            <span aria-hidden="true" className="grid size-8 place-items-center rounded-lg bg-primary text-surface">
-              G
-            </span>
+            <BrandMark variant={inGroup ? 'gift' : 'mark'} size={32} className="size-8" />
             {t('app.name')}
           </a>
           <div className="flex items-center gap-2">

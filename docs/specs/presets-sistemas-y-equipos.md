@@ -33,11 +33,15 @@ primera clase, que se cubre con Personalizado dirigido).
 Se activa con **Regalos colectivos** en un grupo uno a uno (`settings.participantUnit = 'subgroup'`).
 En la pantalla de reglas aparece **«Qué regala cada colectivo»** con dos opciones:
 
-1. **Un regalo a cada miembro** (`teamGiftMode = 'per_member'`, por defecto): cada miembro del
-   colectivo asignado recibe su regalo; el colectivo emisor ve todas sus listas y reparte el coste.
-2. **Un regalo colectivo único (un present)** (`teamGiftMode = 'collective'`): un solo regalo
-   para todo el colectivo asignado; sus listas sirven de ideas y el coste se reparte entre los
-   miembros del colectivo emisor.
+1. **Uno a uno entre colectivos** (`teamGiftMode = 'per_member'`, por defecto): primero se
+   emparejan los colectivos; dentro de cada pareja cada persona regala a una persona concreta del
+   colectivo asignado y ve solo su lista. Si el emisor tiene más gente que el destino, varias
+   personas regalan a la misma; si tiene menos, alguna persona cubre a más de una para que todos
+   reciban. La sala del colectivo (solo sus miembros) sirve para coordinarse.
+2. **Un regalo para todo el colectivo** (`teamGiftMode = 'collective'`, bolsa ciega): un solo
+   regalo para todo el colectivo asignado; sus listas sirven de ideas y el coste se reparte entre
+   los miembros del colectivo emisor. Todos los miembros del emisor ven todas las listas del
+   destino.
 
 **Reglas del reparto** (en `DrawTab` y `lib/draw.ts`):
 
@@ -50,8 +54,7 @@ En la pantalla de reglas aparece **«Qué regala cada colectivo»** con dos opci
   personas se traducen a exclusiones entre sus colectivos.
 - La asignación de cada miembro apunta a todos los miembros del colectivo que le tocó a su
   colectivo; así las reglas de visibilidad de listas y de compra siguen valiendo tal cual.
-- La revelación y la tarjeta «Tu asignación» dicen si toca «un regalo a cada miembro» o «un
-  present colectivo»; la lista de deseos muestra el aviso del present colectivo cuando toca.
+- La revelación, la tarjeta «Tu asignación» y la lista de deseos hablan de colectivos: la pestaña Deseos abre con una tarjeta «Tu colectivo → Regaláis a …» en los dos modos, agrupa las listas del colectivo asignado bajo su nombre y etiqueta a cada persona con su colectivo; la revelación dice «Tu colectivo regala a …» y si toca un regalo por miembro o un present.
 
 ## 4. El sorteo es secreto también para el creador y los admins (construido)
 

@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useI18n } from '../i18n';
-import type { TranslationKey } from '../i18n';
 import { useAuth } from '../auth/AuthProvider';
-import { authErrorKey } from '../auth/errors';
-import { missingConfigVars } from '../firebase';
 import { AppError, isMemberOf, joinGroupByCode, resolveInvite } from '../data/groups';
 import { navigate } from '../app/router';
-import { EmulatorLogin } from './EmulatorLogin';
+import { SignInNotice } from '../components/SignInNotice';
+import { SignInOptions } from '../components/SignInOptions';
+import { BrandMark } from '../components/BrandMark';
 import {
   clearPendingInvite,
   isPlausibleInviteCode,
@@ -28,7 +27,7 @@ type Invite = { groupId: string; groupName: string };
  */
 export function JoinInvite({ code }: { code: string }) {
   const { t } = useI18n();
-  const { user, signIn, loading, error: authError, configured, emulator } = useAuth();
+  const { user, emulator } = useAuth();
   const plausible = isPlausibleInviteCode(code);
   const [phase, setPhase] = useState<Phase>(plausible ? 'checking' : 'invalid');
   const [invite, setInvite] = useState<Invite | null>(null);
@@ -122,12 +121,7 @@ export function JoinInvite({ code }: { code: string }) {
     return (
       <section className="mx-auto w-full max-w-md py-6">
         <div className="space-y-5 rounded-3xl border border-border bg-surface p-6 text-center">
-          <span
-            aria-hidden="true"
-            className="mx-auto grid size-14 place-items-center rounded-2xl bg-primary-soft text-2xl font-bold text-secondary"
-          >
-            G
-          </span>
+          <BrandMark variant="gift" size={72} className="mx-auto size-18" />
           <div className="space-y-2">
             <h1 className="font-display text-2xl font-bold">{t('invite.landing.title')}</h1>
             {emulator ? null : (
@@ -139,31 +133,8 @@ export function JoinInvite({ code }: { code: string }) {
             {t('invite.code', { code })}
           </p>
 
-          {emulator ? (
-            <EmulatorLogin />
-          ) : (
-            <button
-              type="button"
-              onClick={() => void signIn()}
-              disabled={loading || !configured}
-              className="touch-target w-full rounded-xl bg-primary px-4 py-3 font-semibold text-surface transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {loading ? t('state.loading') : t('action.signIn')}
-            </button>
-          )}
-
-          {!configured ? (
-            <p className="rounded-xl border border-border px-4 py-3 text-left text-sm text-muted">
-              {t('login.missingConfig', { vars: missingConfigVars.join(', ') })}
-            </p>
-          ) : null}
-
-          {authError ? (
-            <p role="alert" className="rounded-xl border border-danger/30 bg-primary-soft px-4 py-3 text-left text-sm text-danger">
-              {authErrorKey(authError) ? t(authErrorKey(authError) as TranslationKey) : t('state.error')}{' '}
-              <span className="numeric opacity-70">({authError})</span>
-            </p>
-          ) : null}
+          <SignInNotice />
+          <SignInOptions />
 
           <button type="button" onClick={decline} className="text-sm text-muted underline-offset-4 hover:underline">
             {t('invite.decline')}

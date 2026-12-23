@@ -17,11 +17,15 @@ import { ListLock } from '../../components/ListLock';
 import type { ViewerRole, Wish } from '../../lib/wishes';
 import type { GroupSettings } from '../../lib/settings';
 import type { Member } from '../../data/groups';
+import type { Association, Team } from '../../lib/associations';
+import { collectiveContext, directedContext } from '../../lib/collectiveMode';
 
 export function WishesTab({
   groupId,
   settings,
   members,
+  teams,
+  associations,
   giversFor,
   wishes,
   viewerUid,
@@ -38,6 +42,10 @@ export function WishesTab({
   groupId: string;
   settings: GroupSettings;
   members: Member[];
+  /** Collectives of the group: named on the wish board so team giving reads as a team. */
+  teams: Team[];
+  /** Directed edges (team or person → team or person) in Personalizado dirigido. */
+  associations: Association[];
   /** `recipient → the members the draw gave them`, for the secret-visibility picker. */
   giversFor: Record<string, string[]>;
   wishes: Wish[];
@@ -105,6 +113,27 @@ export function WishesTab({
   const coordination = coordinationAvailable(settings);
   const roomCounts = useRoomCounts(groupId, others.map((member) => member.uid), coordination);
 
+  const collective = collectiveContext({
+    settings,
+    teams,
+    viewerUid,
+    recipientUids: gate.kind === 'assigned' ? gate.recipientUids : [],
+  });
+  const directed = directedContext({ settings, teams, associations, viewerUid });
+  const teamFor = (uid: string) => teams.find((team) => team.memberUids.includes(uid)) ?? null;
+  const namesOf = (uids: readonly string[]) =>
+    uids
+      .map((uid) => namesByUid.get(uid) ?? '')
+      .filter(Boolean)
+      .join(', ');
+  const unitLabel = (id: string) =>
+    teams.find((team) => team.id === id)?.name ?? namesByUid.get(id) ?? id;
+  const showTeamBadges = Boolean(collective || directed);
+  const assignedTargetLabel =
+    gate.kind === 'assigned'
+      ? collective?.targetTeam?.name || namesOf(gate.recipientUids) || namesByUid.get(gate.recipientUid) || ''
+      : '';
+
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -133,21 +162,106 @@ export function WishesTab({
 
       {gate.kind === 'locked' ? <ListLock reason="untilDraw" /> : null}
 
-      {settings.topology === 'one_to_one' &&
-      settings.allowCollaborations &&
-      settings.participantUnit === 'subgroup' &&
-      settings.teamGiftMode === 'collective' &&
-      gate.kind === 'assigned' ? (
-        <div className="rounded-2xl border border-secondary/60 bg-secondary/10 p-4">
-          <p className="text-sm font-semibold">
-            {t('wishes.teamPresentBanner', {
-              names: gate.recipientUids
-                .map((uid) => namesByUid.get(uid) ?? '')
-                .filter(Boolean)
-                .join(', '),
-            })}
-          </p>
-        </div>
+      {collective && (collective.ownTeam || collective.targetTeam) ? (
+        <section className="space-y-2 rounded-2xl border border-secondary/60 bg-secondary/10 p-4">
+          {collective.ownTeam ? (
+            <p className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-surface">
+                {t('wishes.teamCard.ownTeam')}
+              </span>
+              <span className="font-semibold">{collective.ownTeam.name}</span>
+              <span className="text-xs text-muted">{namesOf(collective.ownTeam.memberUids)}</span>
+            </p>
+          ) : null}
+          {gate.kind === 'assigned' ? (
+            <>
+              <p className="flex flex-wrap items-center gap-2 text-sm">
+                <Icon name="chevron_right" size={16} />
+                <span>{t('wishes.teamCard.givesTo')}</span>
+                <span className="font-semibold">{assignedTargetLabel}</span>
+                {collective.targetTeam ? (
+                  <span className="text-xs text-muted">
+                    {namesOf(collective.targetTeam.memberUids)}
+                  </span>
+                ) : null}
+              </p>
+              <p className="text-sm">
+                {t(
+                  collective.mode === 'collective'
+                    ? 'wishes.teamCard.present'
+                    : 'wishes.teamCard.perMember',
+                  {
+                    team: assignedTargetLabel,
+                    names: namesOf(gate.recipientUids) || assignedTargetLabel,
+                  },
+                )}
+              </p>
+            </>
+          ) : (
+            <p className="text-sm">{t('wishes.teamCard.pending')}</p>
+          )}
+          {collective.ownTeam && settings.enableCoordination ? (
+            <p className="pt-1 text-xs text-muted">
+              <a
+                href={`#/g/${groupId}/team/${collective.ownTeam.id}/room`}
+                className="inline-flex items-center gap-1.5 font-semibold text-secondary underline-offset-2 hover:underline"
+              >
+                <Icon name="forum" size={15} />
+                {t('wishes.teamRoom')}
+              </a>{' '}
+              · {t('wishes.teamRoomHint')}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
+      {directed && (directed.ownTeam || directed.selfGivesTo.length > 0) ? (
+        <section className="space-y-2 rounded-2xl border border-border bg-surface p-4">
+          <p className="text-sm font-semibold">{t('wishes.directed.title')}</p>
+          {directed.ownTeam ? (
+            <p className="text-sm">
+              <span className="font-semibold">{directed.ownTeam.name}</span>{' '}
+              <span className="text-xs text-muted">{namesOf(directed.ownTeam.memberUids)}</span>
+            </p>
+          ) : null}
+          {directed.teamGivesTo.length > 0 ? (
+            <p className="text-sm">
+              {t('wishes.directed.teamGivesTo', {
+                team: directed.ownTeam?.name ?? '',
+                targets: directed.teamGivesTo.map(unitLabel).join(', '),
+              })}
+            </p>
+          ) : null}
+          {directed.selfGivesTo.length > 0 ? (
+            <p className="text-sm">
+              {t('wishes.directed.selfGivesTo', {
+                targets: directed.selfGivesTo.map(unitLabel).join(', '),
+              })}
+            </p>
+          ) : null}
+          {directed.ownTeam &&
+          directed.teamGivesTo.length === 0 &&
+          directed.selfGivesTo.length === 0 ? (
+            <p className="text-sm text-muted">{t('wishes.directed.none')}</p>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <a
+              href={`#/g/${groupId}/associations`}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-secondary underline-offset-2 hover:underline"
+            >
+              {t('wishes.directed.open')}
+            </a>
+            {directed.ownTeam && settings.enableCoordination ? (
+              <a
+                href={`#/g/${groupId}/team/${directed.ownTeam.id}/room`}
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-secondary underline-offset-2 hover:underline"
+              >
+                <Icon name="forum" size={15} />
+                {t('wishes.teamRoom')}
+              </a>
+            ) : null}
+          </div>
+        </section>
       ) : null}
 
       {/* Dos vistas del mismo tablero, un botón para cambiar. En el móvil ocupa el ancho entero
@@ -246,6 +360,22 @@ export function WishesTab({
             )}
           </section>
 
+          {collective && gate.kind === 'assigned' && others.length > 0 ? (
+            <div className="space-y-1 pt-2">
+              <h3 className="text-sm font-semibold uppercase tracking-wide text-muted">
+                {t('wishes.targetCollective', { team: assignedTargetLabel })}
+              </h3>
+              <p className="text-xs text-muted">
+                {t(
+                  collective.mode === 'collective'
+                    ? 'wishes.targetCollectiveHint'
+                    : 'wishes.targetCollectiveHintOne',
+                  { count: others.length },
+                )}
+              </p>
+            </div>
+          ) : null}
+
           {others.map((member) => {
             const list = wishes.filter((wish) => wish.recipientUid === member.uid);
             const shown = list.filter(inView);
@@ -256,16 +386,23 @@ export function WishesTab({
               <section key={member.uid} className="space-y-2">
                 {/* The heading is the way into that person's page: list, blacklist, filters. */}
                 <div className="flex items-center justify-between gap-2">
-                  <a
-                    href={`#/g/${groupId}/m/${member.uid}`}
-                    aria-label={t('member.openTheirs', { name: member.displayName })}
-                    className="flex min-w-0 items-center gap-2 text-sm font-semibold uppercase tracking-wide text-muted hover:text-secondary"
-                  >
-                    {member.photoURL ? (
-                      <img src={member.photoURL} alt="" width={24} height={24} className="size-6 shrink-0 rounded-full" />
+                  <div className="flex min-w-0 items-center gap-2">
+                    <a
+                      href={`#/g/${groupId}/m/${member.uid}`}
+                      aria-label={t('member.openTheirs', { name: member.displayName })}
+                      className="flex min-w-0 items-center gap-2 text-sm font-semibold uppercase tracking-wide text-muted hover:text-secondary"
+                    >
+                      {member.photoURL ? (
+                        <img src={member.photoURL} alt="" width={24} height={24} className="size-6 shrink-0 rounded-full" />
+                      ) : null}
+                      <span className="min-w-0 truncate">{t('wishes.forName', { name: member.displayName })}</span>
+                    </a>
+                    {showTeamBadges && teamFor(member.uid) ? (
+                      <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted">
+                        {teamFor(member.uid)!.name}
+                      </span>
                     ) : null}
-                    <span className="min-w-0 truncate">{t('wishes.forName', { name: member.displayName })}</span>
-                  </a>
+                  </div>
                   {coordination ? (
                     <a
                       href={`#/g/${groupId}/m/${member.uid}/secret`}

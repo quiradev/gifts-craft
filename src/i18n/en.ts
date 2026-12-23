@@ -12,21 +12,32 @@ export const en = {
   'login.title': 'GiftsCraft',
   'login.subtitle':
     'Lists, reservations and split payments for group gifts. Nobody sees their own present.',
-  'login.legal': 'We only store the name, email and photo your Google account shares.',
+  'login.legal': 'We use the name, email and photo from your Google account only to identify your account.',
+  'login.notice.title': 'Before you sign in: what we do with your data',
+  'login.notice.google':
+    'Your Google account is only used to sign in and identify you as a unique user.',
+  'login.notice.purpose': 'We do not use your data for any other purpose.',
+  'login.notice.data':
+    'We only store the wishes you add. Everything else (messages, comments, rooms…) will be encrypted in an upcoming update.',
   'login.missingConfig': 'Firebase config incomplete. Fill these in .env: {vars}',
 
   'login.demo.body':
     'Local demo: this app talks to the Firebase emulators on this machine. Nothing here reaches the real project.',
-  'login.demo.email': 'Email',
-  'login.demo.password': 'Password',
-  'login.demo.name': 'Name',
-  'login.demo.signIn': 'Sign in',
-  'login.demo.signUp': 'Create test account',
-  'login.demo.toSignUp': 'I need a new test account',
-  'login.demo.toSignIn': 'I already have a test account',
+  'login.demo.googleUnavailable':
+    'Google is not available in the local demo: sign in with email and password.',
   'login.demo.saved': 'Test accounts on this device',
   'login.demo.use': 'Sign in as {name}',
-  'login.demo.passwordHint': 'At least 6 characters.',
+
+  'login.email.show': 'Sign in with email and password',
+  'login.email.hide': 'Hide email sign-in',
+  'login.email.email': 'Email',
+  'login.email.password': 'Password',
+  'login.email.name': 'Name',
+  'login.email.signIn': 'Sign in',
+  'login.email.signUp': 'Create account',
+  'login.email.toSignUp': 'No account yet? Create one',
+  'login.email.toSignIn': 'I already have an account. Sign in',
+  'login.email.passwordHint': 'At least 6 characters.',
 
   'home.title': 'Your groups',
   'home.empty.title': 'No groups yet',
@@ -59,6 +70,32 @@ export const en = {
   'create.mode.all_to_all.hint': 'Everyone can gift or chip in on any gift, like Reyes.',
   'create.mode.custom': 'Custom',
   'create.mode.custom.hint': 'Start from scratch and tune every rule.',
+  'create.mode.birthday_pot.hint': 'The whole group pools money for one person’s gift.',
+  'create.mode.blind_bag.hint': 'A shared bag of ideas: whoever wants takes one and buys it.',
+  'create.step.mode': 'Type',
+  'create.step.config': 'Setup',
+  'create.step.summary': 'Summary',
+  'create.back': 'Back',
+  'create.next': 'Continue',
+  'create.moreInfo': 'More information',
+  'create.chooseMode': 'What kind of group are you making?',
+  'create.options.secret_santa.title': 'How is the draw done?',
+  'create.options.classic': 'One to one',
+  'create.options.classicHint': 'Each person gives to another, with an individual draw.',
+  'create.options.teams': 'By collectives',
+  'create.options.teamsHint': 'Pairs, trios or groups give as a block to another collective.',
+  'create.options.custom.title': 'Who gives to whom?',
+  'create.options.topology.directed': 'Directed',
+  'create.options.topology.directedHint':
+    'You set the relations, or draw them among people and collectives.',
+  'create.options.topology.all_to_all': 'Everyone to everyone',
+  'create.options.topology.all_to_allHint': 'Anyone can give or chip in on any gift.',
+  'create.options.topology.many_to_one': 'Everyone to one',
+  'create.options.topology.many_to_oneHint': 'The whole group pools together for one person’s gift.',
+  'create.options.topology.unassigned': 'No assignment',
+  'create.options.topology.unassignedHint': 'Shared bag of ideas: whoever wants takes one and buys it.',
+  'create.summary.title': 'All set',
+  'create.creating': 'Creating…',
   'create.rulesHint': 'Whatever you pick is only the starting point: you can change every rule later from the group settings.',
 
   'join.title': 'Join a group',
@@ -102,7 +139,7 @@ export const en = {
   'error.nameRequired': 'Give the group a name.',
   'error.generic': 'We could not complete that. Try again.',
   'error.authNotEnabled':
-    'This Firebase project does not have Google sign-in enabled yet. Turn it on in Authentication → Sign-in method → Google.',
+    'This Firebase project does not have Google or email/password sign-in enabled yet. Turn them on in Authentication → Sign-in method.',
   'error.authDomain':
     'This domain is not authorised for sign-in. Add it in Authentication → Settings → Authorized domains.',
   'error.authInvalidKey': 'The Firebase API key in this build is not valid for the project.',
@@ -111,8 +148,8 @@ export const en = {
   'error.network': 'No connection to Firebase.',
   'error.popupBlocked': 'The browser blocked the sign-in window. Allow pop-ups for this site.',
   'error.emailInvalid': 'That email address does not look right.',
-  'error.emailCredentials': 'Email or password does not match a test account.',
-  'error.emailInUse': 'There is already a test account with that email.',
+  'error.emailCredentials': 'Email or password does not match any account.',
+  'error.emailInUse': 'There is already an account with that email.',
   'error.passwordWeak': 'The password needs at least 6 characters.',
 
   'tab.wishes': 'Wishes',
@@ -120,9 +157,11 @@ export const en = {
   'tab.expenses': 'Expenses',
   'tab.members': 'Members',
   'tab.settings': 'Rules',
-  'tab.associations': 'Collectives and associations',
+  'tab.associations': 'Directed giving',
   'tab.nav': 'Group sections',
-  'associations.title': 'Collectives and associations',
+  'associations.title': 'Directed giving',
+  'associations.subtitle':
+    'Collectives group people who give or receive together; associations decide who gives to whom. The directed draw assigns among these units.',
   'associations.team': 'Collectives',
   'associations.association': 'Associations',
   'associations.even': 'Even split',
@@ -157,7 +196,7 @@ export const en = {
   'associations.drawClosed': 'One single chain',
   'associations.drawOpen': 'Chains may split',
   'associations.drawRun': 'Draw',
-  'associations.drawImpact': 'The draw works over {count} units: people and collectives alike.',
+  'associations.drawImpact': 'The draw works over {count} units: the collectives with members and the people outside any collective.',
   'associations.drawDone': '{count} assignments written.',
   'associations.drawFailed': 'This draw is not possible ({reason}).',
   'associations.drawIsolated': 'Nobody can be assigned to: {names}.',
@@ -192,7 +231,15 @@ export const en = {
   'expenses.mine.left': 'Left',
   'expenses.mine.over': 'Over budget',
   'expenses.mine.usage': 'Budget used: {percent}%',
-  'expenses.mine.noBudget': 'The group set no budget — this is your own record.',
+  'expenses.mine.noBudget': 'The group has not set a budget; this is your own record.',
+  'expenses.progress.byRecipient': 'Your spending per person',
+  'expenses.progress.recipientLabel': '{name}: {percent}% of the budget',
+  'expenses.progress.giftsMax': 'Gifts: {count} of {max}',
+  'expenses.progress.giftsMin': 'Gifts: {count} (minimum {min})',
+  'expenses.progress.giftsOver': 'You are over the maximum number of gifts',
+  'expenses.progress.giftsUnder': 'You have not reached the minimum number of gifts yet',
+  'expenses.progress.giftsLabel': 'Gifts: {percent}% of the maximum',
+  'expenses.progress.othersBudget': 'Budget per person: {amount}',
   'expenses.mine.partial': 'Some of your gifts carry no price, so the totals are partial.',
   'expenses.mine.empty': 'You have not reserved or bought anything yet.',
   'expenses.mine.gifts': 'Your gifts',
@@ -210,6 +257,9 @@ export const en = {
   'expenses.debts.paid': 'Paid',
   'expenses.debts.pending': 'Pending',
   'expenses.debts.empty': 'You have no pending debts.',
+  'expenses.debts.progress': 'paid {paid} of {total}',
+  'expenses.debts.progressLabel': 'Debt with {name}: {percent}% paid',
+  'expenses.debts.pendingAmount': '{amount} pending',
   'expenses.others.spent': 'spent {amount}',
   'expenses.others.committed': 'committed {amount}',
   'expenses.details': 'Breakdown by rule',
@@ -280,8 +330,24 @@ export const en = {
   'wishes.emptyOthers': 'Nobody has added anything for {name} yet.',
   'wishes.forName': 'For {name}',
   'wishes.addedBy': 'Added by {name}',
-  'wishes.teamPresentBanner':
-    'Your collective is giving one collective present to {names}: these lists are your ideas. Agree on a single gift and split its cost.',
+  'wishes.teamCard.ownTeam': 'Your collective',
+  'wishes.teamCard.givesTo': 'You give to',
+  'wishes.teamCard.pending':
+    'The draw will decide which collective you give to. Until then you cannot see anyone else’s lists.',
+  'wishes.teamCard.perMember':
+    'Your collective gives to {team}: each of you to one specific person. You give to {names} and only see their list.',
+  'wishes.teamCard.present':
+    'Your collective gives one single gift for the whole of {team}, like a blind bag: their lists are your ideas. Agree on one and pay for it between your collective’s members.',
+  'wishes.targetCollective': 'Lists of {team}',
+  'wishes.targetCollectiveHint': 'the collective you drew · {count} member(s)',
+  'wishes.targetCollectiveHintOne': 'your assigned person · {count} list(s)',
+  'wishes.teamRoom': 'Collective room',
+  'wishes.teamRoomHint': 'Talk with your own collective’s members without the assigned collective seeing it.',
+  'wishes.directed.title': 'Your directed giving',
+  'wishes.directed.teamGivesTo': '{team} gives to {targets}',
+  'wishes.directed.selfGivesTo': 'You give to {targets}',
+  'wishes.directed.none': 'Your collective has no association in the directed giving yet.',
+  'wishes.directed.open': 'Open directed giving',
   'wishes.hiddenCount': 'Hidden wishes: {count}',
   'wishes.hiddenHint':
     'Surprises somebody in the group is preparing for you. You cannot see them — not even their names.',
@@ -473,15 +539,18 @@ export const en = {
   'system.directed.hint': 'Directed edges: teams, associations and one-to-all gifts.',
   'system.unassigned': 'No pairing (blind bag)',
   'system.unassigned.hint': 'Everyone gives what they want, no draw and no fixed recipient.',
+  'settings.teamsDraw': 'Draw by collectives',
+  'settings.system.teamNote':
+    'With the collective draw on, the assignment is between collectives, not between people: the individual draw is not used.',
   'settings.collectivesHint':
     'Secret Santa by collectives: group people into pairs, trios… and the draw pairs collectives. Each collective gives to another and its members coordinate and split the cost.',
-  'settings.teamGiftMode': 'What each collective gives',
+  'settings.teamGiftMode': 'How collectives give',
   'settings.teamGiftModeHint':
-    'Choose whether the assigned collective gets a gift for each member or one single collective gift (a present) for the whole collective.',
-  'settings.teamGiftMode.perMember': 'One gift per member',
+    'Choose whether each person gives to one specific person in the assigned collective (one to one) or the whole collective gives one single gift to the whole other collective (blind bag).',
+  'settings.teamGiftMode.perMember': 'One to one between collectives',
   'settings.teamGiftMode.perMemberHint':
-    'You see every member’s list in the assigned collective and buy a gift for each one; your collective splits the cost.',
-  'settings.teamGiftMode.collective': 'One collective gift (a present)',
+    'Each person in your collective gives to one specific person in the assigned collective and sees only their list; if the teams differ in size, the pairing compensates so everyone receives a gift.',
+  'settings.teamGiftMode.collective': 'One gift for the whole collective (blind bag)',
   'settings.teamGiftMode.collectiveHint':
     'One single gift for the whole assigned collective: their lists are your ideas and your collective splits the cost.',
   'settings.coordinationDisabledHint':
@@ -577,6 +646,10 @@ export const en = {
   'rules.mode.blind_bag': 'Blind bag: gifts are added without a recipient in advance.',
   'rules.scope.cycle': 'You will see the list of the person you give to, and nobody else’s.',
   'rules.scope.all': 'You will see every member’s list.',
+  'rules.scope.teams':
+    'The draw is between collectives: your collective gives to another collective and you see all of its members’ lists.',
+  'rules.scope.directed':
+    'Giving is directed: associations decide who gives to whom, between collectives or between people. You can see every list in the group to coordinate.',
   'rules.participation.free':
     'The usual thing is everyone gives to everyone, but you can sit out a present; anything bought outside the app simply stays unmarked.',
   'rules.blind':
@@ -596,6 +669,10 @@ export const en = {
     'Hard budget: up to {max} per {scope}. A reservation above it is refused.',
   'rules.budget.strict.min':
     'Minimum: {min} per {scope}. It only warns; a cheaper gift is never refused.',
+  'rules.team.perMember':
+    'Each collective gives to every member of the collective it draws, one gift per member, and splits the cost among its own members.',
+  'rules.team.present':
+    'Each collective gives one single collective present to the collective it draws and splits the cost among its own members.',
   'rules.collab.off': 'One buyer per gift: gifts are not shared.',
   'rules.collab.on':
     'Several people can share a gift and each books their share; the quota goes down by the share, not by the total.',
@@ -629,6 +706,14 @@ export const en = {
   'profile.session': 'Session',
   'profile.sessionHint': 'Signing out does not leave any group or delete anything.',
 
+  'draw.teams.pageTitle': 'Draw by collectives',
+  'draw.teams.pageHint':
+    'Split people into collectives and the draw pairs collectives: each collective gives to another and never to itself.',
+  'draw.teams.exclusionsTitle': 'Exclusions between collectives',
+  'draw.teams.exclusionsHint':
+    'Mark which people should not match; the draw applies the veto between their collectives.',
+  'draw.teams.run': 'Run the draw by collectives',
+  'draw.teams.rerun': 'Draw by collectives again',
   'draw.teams.title': 'Draw collectives',
   'draw.teams.hint':
     'Split people into collectives (pairs, trios…). The draw pairs collectives: each collective gives to another and all its members coordinate and split the cost of the gift.',
@@ -645,7 +730,7 @@ export const en = {
   'draw.teams.youGiveTo': '{team} gives to {target}',
   'draw.teams.youGiveToPresent': '{team} gives a collective present to {target}',
   'draw.teams.perMemberHint':
-    'You give one gift to each member of the assigned collective: you see all their lists and your collective splits the cost.',
+    'Each member of your collective gives to one specific person in the assigned collective: you only see the list of the person drawn for you.',
   'draw.teams.presentHint':
     'You give one single collective present to the whole assigned collective: their lists are your ideas and your collective splits the cost.',
   'draw.teams.forMembers': 'for {names}',
@@ -756,8 +841,13 @@ export const en = {
   'reveal.yours': 'You give to {name}',
   'reveal.yoursMany': 'You are gifting {names}',
   'reveal.yoursManyPresent': 'A collective present for {names}',
+  'reveal.teamGivesTo': 'Your collective gives to {target}',
+  'reveal.teamPerMemberHint': 'You give to {names}',
+  'reveal.teamPresentHint': 'One single collective present for the whole collective',
   'reveal.theirList': 'What they asked for',
+  'reveal.theirListMany': 'What they asked for',
   'reveal.noList': 'They have not added anything yet.',
+  'reveal.noListMany': 'They have not added anything yet.',
   'reveal.seeList': 'Open their list',
   'reveal.done': 'Got it',
   'reveal.onlyYou': 'This card is yours alone.',
@@ -799,6 +889,11 @@ export const en = {
   'member.secretRoomHint': 'Coordinate gifts without {name} seeing it',
   'room.title': 'Secret room · {name}',
   'room.back': 'Back',
+  'teamRoom.title': 'Collective room · {team}',
+  'teamRoom.privacy':
+    'Only the members of {team} can read and write here. The assigned collective and the rest of the group cannot see it.',
+  'teamRoom.empty': 'No messages yet. Use this room to coordinate.',
+  'teamRoom.members': 'Members: {names}.',
   'room.privacy': '{name} cannot see this room or know who writes.',
   'room.youAre': 'You speak as:',
   'room.editAlias': 'Edit alias',

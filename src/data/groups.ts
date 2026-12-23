@@ -182,10 +182,16 @@ export async function createGroup(input: {
   photoURL: string;
   name: string;
   mode: GroupSettings['mode'];
+  /** Overrides chosen in the create wizard (e.g. team draw or a custom gift system). */
+  settings?: Partial<GroupSettings>;
 }): Promise<string> {
   const firestore = requireDb();
   const groupRef = doc(collection(firestore, 'groups'));
-  const settings = normalizeSettings({ ...DEFAULT_PRESETS[input.mode], mode: input.mode });
+  const settings = normalizeSettings({
+    ...DEFAULT_PRESETS[input.mode],
+    ...input.settings,
+    mode: input.mode,
+  });
 
   /**
    * The invite and the group are written in the *same* transaction. The rules only accept an

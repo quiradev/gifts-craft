@@ -96,6 +96,14 @@ function collaborationLine(
   settings: GroupSettings,
   t: (key: TranslationKey, vars?: Record<string, string | number>) => string,
 ): RuleLine {
+  if (settings.topology === 'one_to_one' && settings.allowCollaborations) {
+    return {
+      text: t(
+        settings.teamGiftMode === 'collective' ? 'rules.team.present' : 'rules.team.perMember',
+      ),
+      tone: 'normal',
+    };
+  }
   if (!settings.allowCollaborations) return { text: t('rules.collab.off'), tone: 'normal' };
   if (settings.maxCollaboratorsPerGift !== null) {
     return {
@@ -119,13 +127,22 @@ export function summarizeRules(
    */
   const capCents = settings.maxSpendPerGiverCents ?? null;
 
+  const teamDraw = settings.topology === 'one_to_one' && settings.allowCollaborations;
   const lines: RuleLine[] = [
     { text: t(MODE_KEY[settings.mode]), tone: 'headline' },
     {
-      text: t(settings.mode === 'secret_santa' ? 'rules.scope.cycle' : 'rules.scope.all'),
+      text: t(
+        settings.topology === 'directed'
+          ? 'rules.scope.directed'
+          : settings.mode === 'secret_santa' && !teamDraw
+            ? 'rules.scope.cycle'
+            : teamDraw
+              ? 'rules.scope.teams'
+              : 'rules.scope.all',
+      ),
       tone: 'normal',
     },
-    ...(settings.mode === 'secret_santa'
+    ...(settings.mode === 'secret_santa' || settings.topology === 'directed'
       ? []
       : [{ text: t('rules.participation.free'), tone: 'normal' as RuleTone }]),
     { text: t('rules.blind'), tone: 'normal' },

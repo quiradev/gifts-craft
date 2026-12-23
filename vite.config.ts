@@ -18,7 +18,14 @@ export default defineConfig({
       // a chunk that no longer exists is src/lib/pwa.ts.
       registerType: 'prompt',
       injectRegister: null,
-      includeAssets: ['icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'],
+      includeAssets: [
+        'icons/icon-192.png',
+        'icons/icon-512.png',
+        'icons/maskable-512.png',
+        'icons/apple-touch-icon.png',
+        'icons/mark-256.png',
+        'icons/gift-256.png',
+      ],
       manifest: {
         name: 'GiftsCraft',
         short_name: 'GiftsCraft',
@@ -28,8 +35,8 @@ export default defineConfig({
         scope: './',
         display: 'standalone',
         orientation: 'portrait',
-        background_color: '#FBF7F1',
-        theme_color: '#C93F22',
+        background_color: '#FAF4E8',
+        theme_color: '#D7262E',
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },

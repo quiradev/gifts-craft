@@ -66,6 +66,56 @@ export function summarizeExpenses(input: {
  * Unknown is not zero: a share that cannot be read is counted as `partial`, never summed as 0.
  */
 export type MyGiftEntry = { gift: ExpenseGift; shareCents: number | null };
+
+/**
+ * How many different people a giver is expected to give to, for the per-recipient anchor.
+ * A draw tells us the viewer's own assignments; otherwise an all-to-all/directed group gives to
+ * everybody else and a pot or a one-to-one draw gives to one person.
+ */
+export function recipientCountFor(
+  settingsInput: Partial<GroupSettings>,
+  memberCount: number,
+  assignedRecipients = 0,
+): number {
+  if (assignedRecipients > 0) return assignedRecipients;
+  const settings = normalizeSettings(settingsInput);
+  if (settings.topology === 'all_to_all' || settings.topology === 'directed') {
+    return Math.max(0, memberCount - 1);
+  }
+  return 1;
+}
+
+/**
+ * What one giver is allowed to spend in total under these rules. Shared by the viewer's own
+ * summary and by the per-person bars for the rest of the group, so both read the same ceiling.
+ */
+export function giverBudgetCents(
+  settingsInput: Partial<GroupSettings>,
+  recipientCount?: number,
+): number | null {
+  const settings = normalizeSettings(settingsInput);
+  const estimate = estimateBudget(settings);
+  let budgetCents = settings.enableMoneyTracking ? estimate.effectivePerGiverCents : null;
+  // Per-recipient anchor: the amount is the pot for ONE person, so the giver's ceiling is that
+  // amount times the people they actually give to. `estimateBudget` can only multiply by the
+  // gift count, which is usually absent (unlimited) in this anchor and left the budget at 10 €.
+  if (settings.enableMoneyTracking && estimate.perRecipientCents !== null) {
+    const perRecipient = estimate.perRecipientCents;
+    const plannedGifts = settings.maxGifts !== null ? Math.max(1, Math.round(settings.maxGifts)) : null;
+    const recipients = recipientCount !== undefined && recipientCount > 0
+      ? Math.floor(recipientCount)
+      : null;
+    const count = plannedGifts !== null && recipients !== null
+      ? Math.min(plannedGifts, recipients)
+      : plannedGifts ?? recipients;
+    if (count !== null) {
+      const total = perRecipient * count;
+      const cap = settings.maxSpendPerGiverCents;
+      budgetCents = cap !== null ? Math.min(cap, total) : total;
+    }
+  }
+  return budgetCents;
+}
 export type OtherSpending = { uid: string; spentCents: number; committedCents: number };
 
 export type PersonalExpenses = {
@@ -146,26 +196,7 @@ export function summarizeMyExpenses(input: {
     }
   }
 
-  const estimate = estimateBudget(settings);
-  let budgetCents = settings.enableMoneyTracking ? estimate.effectivePerGiverCents : null;
-  // Per-recipient anchor: the amount is the pot for ONE person, so the giver's ceiling is that
-  // amount times the people they actually give to. `estimateBudget` can only multiply by the
-  // gift count, which is usually absent (unlimited) in this anchor and left the budget at 10 €.
-  if (settings.enableMoneyTracking && estimate.perRecipientCents !== null) {
-    const perRecipient = estimate.perRecipientCents;
-    const plannedGifts = settings.maxGifts !== null ? Math.max(1, Math.round(settings.maxGifts)) : null;
-    const recipients = input.recipientCount !== undefined && input.recipientCount > 0
-      ? Math.floor(input.recipientCount)
-      : null;
-    const count = plannedGifts !== null && recipients !== null
-      ? Math.min(plannedGifts, recipients)
-      : plannedGifts ?? recipients;
-    if (count !== null) {
-      const total = perRecipient * count;
-      const cap = settings.maxSpendPerGiverCents;
-      budgetCents = cap !== null ? Math.min(cap, total) : total;
-    }
-  }
+  const budgetCents = giverBudgetCents(settings, input.recipientCount);
 
   ownGifts.sort((a, b) => (b.shareCents ?? 0) - (a.shareCents ?? 0));
   const rest = [...others.values()].sort(

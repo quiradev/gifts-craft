@@ -321,7 +321,7 @@ function renderReloadPanel(): void {
     'padding:12px 16px',
     'border:0',
     'border-radius:var(--radius-md,12px)',
-    'background:var(--color-primary,#c93f22)',
+    'background:var(--color-primary,#d7262e)',
     'color:#fff',
     'font:inherit',
     'font-weight:600',

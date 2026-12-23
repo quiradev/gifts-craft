@@ -77,6 +77,8 @@ export function RevealOverlay({
   members,
   recipients,
   present = false,
+  teamName,
+  targetTeamName,
   wishes,
   onClose,
   onOpenList,
@@ -86,6 +88,9 @@ export function RevealOverlay({
   recipients: Member[];
   /** En amigo invisible por colectivos: `true` si el regalo es un present para todo el colectivo. */
   present?: boolean;
+  /** Colectivo del espectador y colectivo asignado, para que la tarjeta hable de equipos. */
+  teamName?: string | null;
+  targetTeamName?: string | null;
   wishes: Wish[];
   onClose: () => void;
   onOpenList: () => void;
@@ -171,14 +176,27 @@ export function RevealOverlay({
                   aria-live="polite"
                   className="font-display text-2xl font-bold focus-visible:outline-none"
                 >
-                  {present
-                    ? t('reveal.yoursManyPresent', {
-                        names: recipients.map((member) => member.displayName).join(', '),
-                      })
-                    : recipients.length === 1
-                      ? t('reveal.yours', { name: recipients[0]?.displayName ?? '' })
-                      : t('reveal.yoursMany', { names: recipients.map((member) => member.displayName).join(', ') })}
+                  {teamName && targetTeamName
+                    ? t('reveal.teamGivesTo', { target: targetTeamName })
+                    : present
+                      ? t('reveal.yoursManyPresent', {
+                          names: recipients.map((member) => member.displayName).join(', '),
+                        })
+                      : recipients.length === 1
+                        ? t('reveal.yours', { name: recipients[0]?.displayName ?? '' })
+                        : t('reveal.yoursMany', { names: recipients.map((member) => member.displayName).join(', ') })}
                 </p>
+                {teamName && targetTeamName ? (
+                  <p className="text-sm text-muted">
+                    {present
+                      ? t('reveal.teamPresentHint')
+                      : t('reveal.teamPerMemberHint', {
+                          names: recipients.map((member) => member.displayName).join(', '),
+                        })}
+                    {' · '}
+                    {teamName}
+                  </p>
+                ) : null}
               </div>
             ) : (
               <p
@@ -192,9 +210,13 @@ export function RevealOverlay({
             )}
 
             <div className="rounded-2xl bg-neutral p-3 text-left">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted">{t('reveal.theirList')}</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+                {recipients.length > 1 ? t('reveal.theirListMany') : t('reveal.theirList')}
+              </p>
               {wishes.length === 0 ? (
-                <p className="mt-1 text-sm text-muted">{t('reveal.noList')}</p>
+                <p className="mt-1 text-sm text-muted">
+                  {recipients.length > 1 ? t('reveal.noListMany') : t('reveal.noList')}
+                </p>
               ) : (
                 <ul className="mt-2 space-y-2">
                   {wishes.slice(0, 4).map((wish) => (

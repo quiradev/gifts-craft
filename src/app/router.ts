@@ -8,7 +8,7 @@ export type Route =
   | { name: 'login' }
   | { name: 'create' }
   | { name: 'join'; code: string }
-  | { name: 'group'; groupId: string; tab: GroupTab; memberUid?: string; secretRoom?: boolean };
+  | { name: 'group'; groupId: string; tab: GroupTab; memberUid?: string; secretRoom?: boolean; teamId?: string; teamRoom?: boolean };
 
 const TABS: GroupTab[] = ['wishes', 'draw', 'expenses', 'associations', 'members', 'settings'];
 
@@ -35,6 +35,16 @@ export function parseRoute(hash: string): Route {
         tab: 'members',
         memberUid: fourth,
         ...(fifth === 'secret' ? { secretRoom: true } : {}),
+      };
+    }
+    if (third === 'team' && fourth) {
+      // `#/g/<id>/team/<teamId>/room` es la sala del colectivo (solo sus miembros).
+      return {
+        name: 'group',
+        groupId: second,
+        tab: 'wishes',
+        teamId: fourth,
+        ...(fifth === 'room' ? { teamRoom: true } : {}),
       };
     }
     const tab = TABS.find((candidate) => candidate === third) ?? 'wishes';

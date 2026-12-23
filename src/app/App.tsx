@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { navigate, useRoute } from './router';
 import { Shell } from '../components/Shell';
+import { BrandMark } from '../components/BrandMark';
 import { Login } from '../views/Login';
 import { Dashboard } from '../views/Dashboard';
 import { CreateGroup } from '../views/CreateGroup';
@@ -40,7 +41,14 @@ export function App() {
   if (loading) {
     return (
       <Shell>
-        <p className="text-muted">{t('state.loading')}</p>
+        <div
+          role="status"
+          className="flex min-h-[55vh] flex-col items-center justify-center gap-4"
+        >
+          {/* The pre-animation state of the mark; the loading animation will swap it for the gift. */}
+          <BrandMark variant="mark" size={96} className="size-24 brand-float" />
+          <p className="text-muted">{t('state.loading')}</p>
+        </div>
       </Shell>
     );
   }
@@ -68,7 +76,14 @@ export function App() {
       {route.name === 'create' ? (
         <CreateGroup />
       ) : route.name === 'group' ? (
-        <GroupView groupId={route.groupId} tab={route.tab} memberUid={route.memberUid} secretRoom={route.secretRoom} />
+        <GroupView
+          groupId={route.groupId}
+          tab={route.tab}
+          memberUid={route.memberUid}
+          secretRoom={route.secretRoom}
+          teamId={route.teamId}
+          teamRoom={route.teamRoom}
+        />
       ) : (
         <Dashboard />
       )}

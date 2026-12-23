@@ -24,9 +24,20 @@ describe('group tabs', () => {
   });
 
   it('keeps the draw for a custom group as soon as a pairing can exist', () => {
-    expect(visibleTabs(normalizeSettings({ ...custom, maxGifts: 1 }))).toContain('draw');
-    expect(visibleTabs(normalizeSettings({ ...custom, minGifts: 1 }))).toContain('draw');
-    expect(visibleTabs(custom, 2)).toContain('draw');
+    const noAssociations = { ...custom, enableAssociations: false };
+    expect(visibleTabs(normalizeSettings({ ...noAssociations, maxGifts: 1 }))).toContain('draw');
+    expect(visibleTabs(normalizeSettings({ ...noAssociations, minGifts: 1 }))).toContain('draw');
+    expect(visibleTabs(normalizeSettings(noAssociations), 2)).toContain('draw');
+  });
+
+  it('does not offer the individual draw beside the directed associations draw', () => {
+    // Directed + associations owns its own draw (people and collectives as units); showing the
+    // Secret Santa draw at the same time would be two competing draws.
+    const directed = normalizeSettings({ ...custom, topology: 'directed', enableAssociations: true, maxGifts: 1 });
+    expect(visibleTabs(directed)).toContain('associations');
+    expect(visibleTabs(directed).includes('draw')).toBe(false);
+    const off = normalizeSettings({ ...custom, topology: 'directed', enableAssociations: false, maxGifts: 1 });
+    expect(visibleTabs(off)).toContain('draw');
   });
 
   it('never puts settings in the bar: it lives behind the gear', () => {
