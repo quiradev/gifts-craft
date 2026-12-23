@@ -39,6 +39,7 @@ import { collectiveContext } from '../lib/collectiveMode';
 import { ListLock } from '../components/ListLock';
 import { RevealOverlay } from '../components/RevealOverlay';
 import { subscribeAssignment } from '../data/assignments';
+import { hasSeenDraw, markDrawSeen } from '../data/drawSeen';
 import { GroupRules } from '../components/GroupRules';
 import { GroupHeader } from '../components/GroupHeader';
 import { GroupTabs } from '../components/GroupTabs';
@@ -436,8 +437,14 @@ export function GroupView({
     } catch {
       /* private mode: show it anyway */
     }
-    setShowReveal(true);
-  }, [myRecipients.length, drawnAtMillis, groupId]);
+    let cancelled = false;
+    void hasSeenDraw(groupId, viewerUid, String(drawnAtMillis)).then((seen) => {
+      if (!cancelled && !seen) setShowReveal(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [myRecipients.length, drawnAtMillis, groupId, viewerUid]);
 
   /**
    * The rules dialog is shown once per member and per rules version. If the draw reveal is
@@ -508,6 +515,9 @@ export function GroupView({
       window.localStorage.setItem(revealStorageKey(groupId, drawnAtMillis), '1');
     } catch {
       /* ignore */
+    }
+    if (viewerUid && drawnAtMillis) {
+      void markDrawSeen(groupId, viewerUid, String(drawnAtMillis));
     }
     setShowReveal(false);
   };
@@ -791,6 +801,9 @@ export function GroupView({
             frozen={removed}
             ceremony={ceremony}
             onStartCeremony={startCeremonyHere}
+            hasDraw={drawnAtMillis > 0}
+            drawVersion={group.assignmentsId || String(drawnAtMillis)}
+            onShowReveal={() => setShowReveal(true)}
             onError={(message) => setToast({ message, tone: 'error' })}
             onLeft={() => navigate('/')}
             onRemoved={(name) => setToast({ message: t('members.removedToast', { name }), tone: 'info' })}

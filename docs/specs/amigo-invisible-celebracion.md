@@ -24,10 +24,11 @@ Hecho en `main` (T105/T106):
 
 Pendiente según la planificación:
 - [ ] Congelar de verdad todas las escrituras de un grupo archivado en todas las ramas de `firestore.rules` (hoy solo bloquea ceremonia activa y se avisa en UI).
-- [ ] Endurecer reglas para que un miembro no pueda alterar el contenido de la lista de regalos (títulos/estado abierto) al marcar apuestas; separar campos mutables o validar por campo.
+- [x] Endurecer reglas: apuestas y veredictos viven en mapas `guesses`/`verdicts`; un miembro que solo mira solo puede tocar esos mapas y la apuesta final, nunca regalos, turno, gestor ni modo; el abridor puede abrir y pasar turno pero no cerrar ni cambiar gestor/modo.
 - [ ] Añadir los casos nuevos de `state/ceremony`, `private/{giftId}`, `playedUids` y archivado a `scripts/verify-rules.mjs` y pasar la suite.
-- [ ] Fidelidad a la preview: modal de sorteo animado nuevo («Tocar para abrir», confeti al pulsar, `drawSeen/{uid}` en Firestore) y tarjeta «Tu sorteo» en Miembros con badge de versión; pulido visual.
-- [ ] Fase 3: borrado definitivo de grupos archivados y unidad de dos personas en AI.
+- [x] Fidelidad a la preview: tarjeta «Tocar para abrir» con confeti al pulsar, `drawSeen/{uid}` en Firestore (con respaldo local) y tarjeta «Tu sorteo» en Miembros con badge de versión; icono de la app siempre el cubo final con lazo (cabecera, carga, PWA y favicon).
+- [x] Fase 3 parcial: en amigo invisible con dos personas el gestor entra como siguiente abridor cuando no queda nadie más.
+- [ ] Fase 3: borrado definitivo de grupos archivados (la unidad de dos personas ya está).
 - [ ] Despliegue de reglas y app (cuando lo pida el dueño); notificaciones push descartadas de momento por el dueño.
 
 ---

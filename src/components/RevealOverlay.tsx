@@ -2,12 +2,13 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { WishThumb } from './WishThumb';
+import { Icon } from './Icon';
 import type { Member } from '../data/groups';
 import type { Wish } from '../lib/wishes';
 
 const REEL_MS = 1300;
 
-type Phase = 'reel' | 'card';
+type Phase = 'cover' | 'reel' | 'card';
 
 function Avatar({ member, size = 56 }: { member: Member; size?: number }) {
   return member.photoURL ? (
@@ -96,7 +97,8 @@ export function RevealOverlay({
   onOpenList: () => void;
 }) {
   const { t } = useI18n();
-  const [phase, setPhase] = useState<Phase>('reel');
+  const [phase, setPhase] = useState<Phase>('cover');
+  const [tapped, setTapped] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const news = useRef<HTMLParagraphElement>(null);
   const labelId = useId();
@@ -111,7 +113,8 @@ export function RevealOverlay({
   const [reeledFor, setReeledFor] = useState(open);
   if (reeledFor !== open) {
     setReeledFor(open);
-    setPhase('reel');
+    setPhase('cover');
+    setTapped(false);
   }
 
   useEffect(() => {
@@ -144,7 +147,25 @@ export function RevealOverlay({
         tabIndex={-1}
         className="relative w-full max-w-sm overflow-hidden rounded-3xl border border-border bg-surface p-6 text-center shadow-[0_12px_32px_rgba(27,42,47,.35)] focus-visible:outline-none"
       >
-        {phase === 'reel' ? (
+        {phase === 'cover' ? (
+          <div className="space-y-4">
+            <p id={labelId} className="text-sm font-semibold uppercase tracking-wide text-muted">
+              {t('reveal.tapTitle')}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setTapped(true);
+                setPhase('reel');
+              }}
+              className="card-pop mx-auto flex h-56 w-44 flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed border-primary/50 bg-primary-soft text-primary transition-transform hover:scale-[1.02] active:scale-95"
+            >
+              <Icon name="card_giftcard" size={56} />
+              <span className="font-display text-lg font-bold">{t('reveal.tapToOpen')}</span>
+            </button>
+            <p className="text-xs text-muted">{t('reveal.tapHint')}</p>
+          </div>
+        ) : phase === 'reel' ? (
           <div className="space-y-4">
             <p id={labelId} className="text-sm font-semibold uppercase tracking-wide text-muted">
               {t('reveal.title')}
@@ -255,7 +276,7 @@ export function RevealOverlay({
       </div>
       {/* The confetti lives outside the card so it is not clipped by its rounded border and
           falls across the whole screen instead of inside an 8px-tall chip. */}
-      {phase === 'card' ? <Confetti /> : null}
+      {phase === 'card' || (phase === 'reel' && tapped) ? <Confetti /> : null}
     </div>
   );
 }

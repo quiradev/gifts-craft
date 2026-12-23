@@ -8,7 +8,6 @@ import { Icon } from '../../components/Icon';
 import { Sheet } from '../../components/Sheet';
 import {
   addExtraGift,
-  applyVerdict,
   buildCeremonyGifts,
   buildCeremonyPrivateGifts,
   ceremonyCanManage,
@@ -16,7 +15,6 @@ import {
   ceremonyProgress,
   guessCandidates,
   guessVerdict,
-  setGiftGuess,
   setGiftOpened,
 } from '../../lib/ceremony';
 import type { CeremonyGift, CeremonyState } from '../../lib/ceremony';
@@ -197,18 +195,18 @@ export function CeremonyScreen({
     if (pending.length === 0) return;
     let cancelled = false;
     void (async () => {
-      let next = ceremony.gifts;
+      const verdicts = { ...(ceremony.verdicts ?? {}) };
       let changed = false;
       for (const gift of pending) {
         const priv = await getCeremonyPrivate(groupId, gift.id);
         const verdict = guessVerdict(gift.guessedById, priv?.fromId);
         if (verdict) {
-          next = applyVerdict(next, gift.id, verdict);
+          verdicts[gift.id] = verdict;
           changed = true;
         }
       }
       if (changed && !cancelled) {
-        await patchCeremony(groupId, { gifts: next }).catch(() => undefined);
+        await patchCeremony(groupId, { verdicts }).catch(() => undefined);
       }
     })();
     return () => {
@@ -222,7 +220,10 @@ export function CeremonyScreen({
 
   async function guess(gift: CeremonyGift, uid: string, el?: Element | null) {
     lastGuessElRef.current = el ?? null;
-    await run({ gifts: setGiftGuess(ceremony.gifts, gift.id, uid) });
+    const guesses = { ...(ceremony.guesses ?? {}), [gift.id]: uid };
+    const verdicts = { ...(ceremony.verdicts ?? {}) };
+    delete verdicts[gift.id];
+    await run({ guesses, verdicts });
   }
 
   async function addGift() {
@@ -336,6 +337,8 @@ export function CeremonyScreen({
       openerId: nextUid,
       gifts,
       playedUids,
+      guesses: {},
+      verdicts: {},
       aiFinalGuessId: null,
       aiFinalRevealed: false,
       aiFinalCorrect: null,
@@ -397,10 +400,17 @@ export function CeremonyScreen({
   const handoverCandidates = members.filter(
     (member) => member.uid !== ceremony.managerId && member.uid !== ceremony.openerId,
   );
-  /** Posibles siguientes abridores: todos menos el gestor y quien está abriendo ahora. */
-  const nextCandidates = members.filter(
+  /**
+   * Posibles siguientes abridores: todos menos el gestor y quien está abriendo ahora. Con dos
+   * personas no queda nadie más, así que el gestor entra también como siguiente abridor.
+   */
+  const regularNext = members.filter(
     (member) => member.uid !== ceremony.managerId && member.uid !== ceremony.openerId,
   );
+  const nextCandidates =
+    regularNext.length > 0
+      ? regularNext
+      : members.filter((member) => member.uid !== ceremony.openerId);
   const playedUids = new Set(ceremony.playedUids ?? []);
 
   const candidates = guessCandidates(members, ceremony.openerId);

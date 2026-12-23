@@ -354,10 +354,13 @@ service cloud.firestore {
         && (data.get('aiFinalCorrect', null) == null || data.aiFinalCorrect is bool)
         && data.get('playedUids', []) is list
         && data.get('playedUids', []).size() <= 100
+        && data.get('guesses', {}) is map
+        && data.get('verdicts', {}) is map
         && data.updatedAt is timestamp
         && data.keys().hasOnly([
              'active', 'mode', 'openerId', 'managerId', 'gifts',
-             'aiFinalGuessId', 'aiFinalRevealed', 'aiFinalCorrect', 'playedUids', 'updatedAt',
+             'aiFinalGuessId', 'aiFinalRevealed', 'aiFinalCorrect', 'playedUids',
+             'guesses', 'verdicts', 'updatedAt',
            ]);
     }
 
@@ -674,6 +677,20 @@ service cloud.firestore {
       allow delete: if isAdmin(gid);
     }
 
+    // Marca de sorteo ya visto por cada miembro (una lectura propia; el id es el sorteo vigente).
+    match /groups/{gid}/drawSeen/{memberUid} {
+      allow read: if signedIn() && uid() == memberUid;
+
+      allow create, update: if signedIn()
+        && uid() == memberUid
+        && request.resource.data.keys().hasOnly(['drawId'])
+        && request.resource.data.drawId is string
+        && request.resource.data.drawId.size() > 0
+        && request.resource.data.drawId.size() <= 64;
+
+      allow delete: if isAdmin(gid);
+    }
+
     // ── members ────────────────────────────────────────────────────────────────
     match /groups/{gid}/members/{memberUid} {
       allow read: if isMember(gid);
@@ -842,14 +859,21 @@ service cloud.firestore {
         && (isAdmin(gid)
           || resource.data.managerId == uid()
           || (request.resource.data.managerId == uid() && resource.data.active == false)
-          // El abridor y cualquier miembro que esté mirando pueden marcar aperturas y apuestas
-          // sin tocar el turno, el abridor ni el número de regalos. Cerrar o cambiar de turno
-          // sigue siendo del gestor, del owner o de un admin.
+          // El abridor puede marcar aperturas y pasar el turno (sin cerrar ni cambiar gestor/modo).
+          || (uid() == resource.data.openerId
+              && request.resource.data.active == resource.data.active
+              && request.resource.data.managerId == resource.data.managerId
+              && request.resource.data.mode == resource.data.mode)
+          // Cualquier miembro que esté mirando solo puede tocar apuestas, veredictos y la
+          // apuesta final: ni la lista de regalos, ni el turno, ni el gestor cambian.
           || (request.resource.data.active == resource.data.active
               && request.resource.data.openerId == resource.data.openerId
               && request.resource.data.managerId == resource.data.managerId
               && request.resource.data.mode == resource.data.mode
-              && request.resource.data.gifts.size() == resource.data.gifts.size()));
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                   'guesses', 'verdicts', 'aiFinalGuessId', 'aiFinalRevealed',
+                   'aiFinalCorrect', 'updatedAt',
+                 ])));
 
       allow delete: if isAdmin(gid);
 

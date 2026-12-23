@@ -10,7 +10,7 @@
  * the image is `aria-hidden` and carries empty alt text.
  */
 export function BrandMark({
-  variant = 'mark',
+  variant = 'gift',
   size = 32,
   className = '',
 }: {

@@ -39,6 +39,9 @@ export type CeremonyState = {
   aiFinalCorrect?: boolean | null;
   /** Personas que ya han abierto sus regalos en esta ceremonia (para el siguiente turno). */
   playedUids?: string[];
+  /** Apuestas (giftId -> uid) y veredictos (giftId -> resultado), mutables por cualquier miembro. */
+  guesses?: Record<string, string>;
+  verdicts?: Record<string, { correct: boolean; giverId: string }>;
   updatedAt?: unknown;
 };
 
@@ -134,6 +137,8 @@ export function startCeremonyState(input: {
     aiFinalRevealed: false,
     aiFinalCorrect: null,
     playedUids: [],
+    guesses: {},
+    verdicts: {},
   };
 }
 
@@ -198,19 +203,42 @@ export function normalizeCeremony(raw: unknown): CeremonyState | null {
   const data = raw as Record<string, unknown>;
   const mode = data.mode === 'amigo_invisible' ? 'amigo_invisible' : data.mode === 'reyes' ? 'reyes' : null;
   if (!mode || typeof data.managerId !== 'string' || typeof data.openerId !== 'string') return null;
+  const guesses: Record<string, string> = {};
+  if (data.guesses && typeof data.guesses === 'object' && !Array.isArray(data.guesses)) {
+    for (const [key, value] of Object.entries(data.guesses as Record<string, unknown>)) {
+      if (typeof value === 'string') guesses[key] = value;
+    }
+  }
+  const verdicts: Record<string, { correct: boolean; giverId: string }> = {};
+  if (data.verdicts && typeof data.verdicts === 'object' && !Array.isArray(data.verdicts)) {
+    for (const [key, value] of Object.entries(data.verdicts as Record<string, unknown>)) {
+      if (!value || typeof value !== 'object') continue;
+      const entry = value as Record<string, unknown>;
+      if (typeof entry.correct === 'boolean' && typeof entry.giverId === 'string') {
+        verdicts[key] = { correct: entry.correct, giverId: entry.giverId };
+      }
+    }
+  }
   const rawGifts = Array.isArray(data.gifts) ? data.gifts : [];
   const gifts: CeremonyGift[] = [];
   for (const entry of rawGifts) {
     if (!entry || typeof entry !== 'object') continue;
     const record = entry as Record<string, unknown>;
     if (typeof record.id !== 'string') continue;
+    const guess = guesses[record.id];
+    const verdict = verdicts[record.id];
     gifts.push({
       id: record.id,
       ...(typeof record.title === 'string' && mode === 'reyes' ? { title: record.title } : {}),
       opened: record.opened === true,
-      guessedById: typeof record.guessedById === 'string' ? record.guessedById : null,
-      ...(typeof record.correct === 'boolean' ? { correct: record.correct } : {}),
-      ...(typeof record.giverId === 'string' ? { giverId: record.giverId } : {}),
+      guessedById:
+        guess ?? (typeof record.guessedById === 'string' ? record.guessedById : null),
+      ...(verdict
+        ? { correct: verdict.correct, giverId: verdict.giverId }
+        : {
+            ...(typeof record.correct === 'boolean' ? { correct: record.correct } : {}),
+            ...(typeof record.giverId === 'string' ? { giverId: record.giverId } : {}),
+          }),
     });
   }
   return {
@@ -225,6 +253,8 @@ export function normalizeCeremony(raw: unknown): CeremonyState | null {
     playedUids: Array.isArray(data.playedUids)
       ? data.playedUids.filter((uid): uid is string => typeof uid === 'string')
       : [],
+    guesses,
+    verdicts,
     updatedAt: data.updatedAt,
   };
 }

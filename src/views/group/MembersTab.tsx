@@ -22,6 +22,9 @@ export function MembersTab({
   frozen = false,
   ceremony,
   onStartCeremony,
+  hasDraw = false,
+  drawVersion,
+  onShowReveal,
   onError,
   onLeft,
   onRemoved,
@@ -39,6 +42,10 @@ export function MembersTab({
   ceremony?: CeremonyState | null;
   /** Abre la entrega como gestor; el abridor elegido empieza la partida. */
   onStartCeremony?: (openerUid: string, giftCount?: number) => Promise<void>;
+  /** Tarjeta «Tu sorteo»: solo el dueño de la asignación puede abrir la revelación. */
+  hasDraw?: boolean;
+  drawVersion?: string;
+  onShowReveal?: () => void;
   onError: (message: string) => void;
   onLeft: () => void;
   onRemoved: (name: string) => void;
@@ -127,6 +134,27 @@ export function MembersTab({
         <LogPanel group={group} members={members} wishes={wishes} viewerUid={viewerUid} />
       ) : (
         <>
+      {hasDraw && onShowReveal ? (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-4">
+          <div className="min-w-0">
+            <p className="flex flex-wrap items-center gap-2 font-semibold">
+              {t('members.myDraw')}
+              <span className="rounded-full bg-neutral px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-muted">
+                {t('members.myDrawVersion', { version: (drawVersion ?? '').slice(0, 8) || '—' })}
+              </span>
+            </p>
+            <p className="text-sm text-muted">{t('members.myDrawHint')}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onShowReveal}
+            className="touch-target rounded-xl border border-secondary px-4 text-sm font-semibold text-secondary"
+          >
+            {t('members.myDrawOpen')}
+          </button>
+        </section>
+      ) : null}
+
       {onStartCeremony ? (
         <section
           className={`space-y-2 rounded-2xl border p-4 ${

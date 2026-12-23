@@ -46,7 +46,7 @@ export function App() {
           className="flex min-h-[55vh] flex-col items-center justify-center gap-4"
         >
           {/* The pre-animation state of the mark; the loading animation will swap it for the gift. */}
-          <BrandMark variant="mark" size={96} className="size-24 brand-float" />
+          <BrandMark variant="gift" size={96} className="size-24 brand-float" />
           <p className="text-muted">{t('state.loading')}</p>
         </div>
       </Shell>
