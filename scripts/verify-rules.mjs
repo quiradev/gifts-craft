@@ -3104,6 +3104,67 @@ async function main() {
     return signInAs(member).then(() => getDocs(target));
   }, { allow: true });
 
+  // ── ceremonia de entrega, subdocs privados, drawSeen y congelación de archivados ───────────
+  const ceremonyPath = doc(db, 'groups', drawGroupId, 'state', 'ceremony');
+  const privatePath = doc(db, 'groups', drawGroupId, 'state', 'ceremony', 'private', 'gift-1');
+  await signInAs(owner);
+  await check('manager creates the ceremony document', () =>
+    setDoc(ceremonyPath, {
+      active: true,
+      mode: 'reyes',
+      openerId: other.uid,
+      managerId: owner.uid,
+      gifts: [{ id: 'gift-1', title: 'Prueba', opened: false, guessedById: null }],
+      playedUids: [],
+      guesses: {},
+      verdicts: {},
+      aiFinalGuessId: null,
+      aiFinalRevealed: false,
+      aiFinalCorrect: null,
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+  await check('manager creates a private gift subdocument', () =>
+    setDoc(privatePath, { fromId: member.uid, title: 'Prueba' }), { allow: true });
+  await signInAs(member);
+  await check('the giver reads their own private gift subdocument', () =>
+    getDoc(privatePath), { allow: true });
+  await check('a plain member records a guess without touching gifts', () =>
+    updateDoc(ceremonyPath, { guesses: { 'gift-1': member.uid }, updatedAt: serverTimestamp() }), { allow: true });
+  await check('a plain member cannot rewrite the gifts list', () =>
+    updateDoc(ceremonyPath, {
+      gifts: [{ id: 'gift-1', title: 'Cambiado', opened: true, guessedById: null }],
+      updatedAt: serverTimestamp(),
+    }), { allow: false });
+  await check('a plain member cannot change the opener', () =>
+    updateDoc(ceremonyPath, { openerId: member.uid, updatedAt: serverTimestamp() }), { allow: false });
+  await check('a member writes their own drawSeen marker', () =>
+    setDoc(doc(db, 'groups', drawGroupId, 'drawSeen', member.uid), { drawId: 'draw-1' }), { allow: true });
+  await check('a member cannot write someone else’s drawSeen marker', () =>
+    setDoc(doc(db, 'groups', drawGroupId, 'drawSeen', other.uid), { drawId: 'draw-1' }), { allow: false });
+  await signInAs(other);
+  await check('another member cannot read a private gift they do not give', () =>
+    getDoc(privatePath), { allow: false });
+  await check('the opener cannot close the ceremony', () =>
+    updateDoc(ceremonyPath, { active: false, updatedAt: serverTimestamp() }), { allow: false });
+  await signInAs(owner);
+  await check('manager records playedUids for the next turn', () =>
+    updateDoc(ceremonyPath, { playedUids: [other.uid], updatedAt: serverTimestamp() }), { allow: true });
+  await check('manager archives the group', () =>
+    updateDoc(doc(db, 'groups', drawGroupId), {
+      archived: true, archivedAt: serverTimestamp(), archivedBy: owner.uid, updatedAt: serverTimestamp(),
+    }), { allow: true });
+  await check('archived group refuses content writes even from an admin', () =>
+    updateDoc(doc(db, 'groups', drawGroupId), { name: 'No se debe guardar' }), { allow: false });
+  await signInAs(member);
+  await check('archived group refuses a member guess', () =>
+    updateDoc(ceremonyPath, { guesses: { 'gift-1': other.uid }, updatedAt: serverTimestamp() }), { allow: false });
+  await signInAs(owner);
+  await check('owner unarchives the group', () =>
+    updateDoc(doc(db, 'groups', drawGroupId), {
+      archived: false, archivedAt: serverTimestamp(), archivedBy: owner.uid, updatedAt: serverTimestamp(),
+    }), { allow: true });
+
+
   await cleanup(drawGroupId, drawWishIds, drawCode);
 
   const cleanupReport = await cleanup(groupRef.id, [wishRef.id, wish2Ref.id, legacyWishId], code, logRef.id);

@@ -65,6 +65,14 @@ service cloud.firestore {
       return groupData(gid).get('archived', false) != true;
     }
 
+    function canWriteMember(gid) {
+      return isMember(gid) && writableGroup(gid);
+    }
+
+    function canWriteAdmin(gid) {
+      return isAdmin(gid) && writableGroup(gid);
+    }
+
     function wishRef(gid, wishId) {
       return /databases/$(database)/documents/groups/$(gid)/wishes/$(wishId);
     }
@@ -523,13 +531,12 @@ service cloud.firestore {
       allow read: if isMember(gid);
 
       allow update: if false
-        && writableGroup(gid);
-
       // Not even the person who governs the group may remove a line: a record that can be
       // rewritten is not a record. The price is declared and paid elsewhere — the group cascade
       // does not touch the log, so tearing a group down leaves its events behind as documents
       // nobody can read (the rule above needs a membership that no longer exists).
-      allow delete: if false;
+      allow delete: if false
+        && writableGroup(gid);
 
       allow create: if request.resource.data.actorUid == uid()
         && request.resource.data.keys().hasOnly(['type', 'actorUid', 'subjectUid', 'detail', 'at'])
@@ -544,8 +551,7 @@ service cloud.firestore {
             || request.resource.data.subjectUid is string)
         && (request.resource.data.get('detail', null) == null
             || (request.resource.data.detail is string && request.resource.data.detail.size() <= 200))
-        && isMember(gid)
-        && writableGroup(gid);
+        && canWriteMember(gid)
     }
 
 
@@ -603,7 +609,6 @@ service cloud.firestore {
         && getAfter(memberRef(gid, uid())).data.inviteCode == resource.data.inviteCode
         && groupData(gid).memberCount < 100
         && writableGroup(gid);
-
       // Leaving: anybody takes themselves out, and only themselves — the creator included, because
       // the seat no longer depends on `ownerUid` being inside (that is what `governs` is for).
       // `hasAll(...removeAll([uid()]))` pins it: everyone else must survive the write.
@@ -645,13 +650,12 @@ service cloud.firestore {
         && (request.resource.data.memberUids.hasAll([resource.data.ownerUid])
             || request.resource.data.adminUids.size() >= 1)
         && writableGroup(gid);
-
       // Removal by an admin (the owner counts as one, while inside). The rule cannot know *which*
       // uid is going, so it pins the shape instead: exactly one uid leaves, the caller stays, the
       // counter drops by one, and `adminUids` may only shed somebody. The creator cannot be the one
       // going: whoever was inside stays inside — a group with no creator left to protect (they left
       // themselves) is the only case where that clause stops applying.
-      allow update: if isAdmin(gid)
+      allow update: if canWriteAdmin(gid)
         && changedKeys().hasOnly([
              'memberUids', 'memberCount', 'adminUids', 'updatedAt',
              'assignmentsDrawnAt', 'assignmentsRevealedAt', 'assignmentsId',
@@ -665,8 +669,6 @@ service cloud.firestore {
         && request.resource.data.adminUids.size() <= resource.data.adminUids.size()
         && request.resource.data.memberCount == resource.data.memberCount - 1
         && request.resource.data.get('assignmentsId', '') == ''
-        && writableGroup(gid);
-
       allow delete: if governs(gid);
     }
 
@@ -678,15 +680,13 @@ service cloud.firestore {
     match /groups/{gid}/assignments/{giverUid} {
       allow read: if signedIn() && uid() == giverUid;
 
-      allow create, update: if isAdmin(gid)
+      allow create, update: if canWriteAdmin(gid)
         && request.resource.data.keys().hasOnly(['recipients', 'drawId'])
         && request.resource.data.recipients is list
         && request.resource.data.recipients.size() <= 100
         && request.resource.data.drawId is string
         && request.resource.data.drawId.size() > 0
         && request.resource.data.drawId.size() <= 64
-        && writableGroup(gid);
-
       allow delete: if isAdmin(gid);
     }
 
@@ -700,9 +700,7 @@ service cloud.firestore {
         && request.resource.data.drawId is string
         && request.resource.data.drawId.size() > 0
         && request.resource.data.drawId.size() <= 64
-        && writableGroup(gid);
-
-      allow delete: if isAdmin(gid);
+      allow delete: if canWriteAdmin(gid);
     }
 
     // ── members ────────────────────────────────────────────────────────────────
@@ -720,8 +718,6 @@ service cloud.firestore {
              !exists(groupRef(gid))
              || request.resource.data.inviteCode == groupData(gid).inviteCode
            )
-        && writableGroup(gid);
-
       // Coming back: somebody who left (or was removed) rejoins with the group's live invite code, and
       // that clears the mark — the record is what makes this a *return* rather than a second identity
       // (and it is why the create branch above no longer covers it: the document is already there).
@@ -735,8 +731,6 @@ service cloud.firestore {
         && request.resource.data.get('leftAt', null) == null
         && request.resource.data.get('removedAt', null) == null
         && !groupData(gid).memberUids.hasAll([uid()])
-        && writableGroup(gid);
-
       // Anyone may keep their own name and photo in step across the groups they belong to.
       // Nothing else about a membership document is theirs to touch — the role branch below
       // is the governor's, and the invite code is checked at creation.
@@ -748,8 +742,6 @@ service cloud.firestore {
         && request.resource.data.displayName.size() <= 60
         && request.resource.data.photoURL is string
         && request.resource.data.photoURL.size() <= 500
-        && writableGroup(gid);
-
       // What this person does not want to be given. It lives on their own record because every
       // member already reads that record — that is exactly the audience — and only its owner
       // writes it. An admin does not: their power is the group's rules and its members, not
@@ -758,8 +750,6 @@ service cloud.firestore {
         && uid() == memberUid
         && changedKeys().hasOnly(['avoid'])
         && validAvoid(request.resource.data.avoid)
-        && writableGroup(gid);
-
       // El alias anónimo de las salas secretas: uno por usuario y grupo, guardado en su propia
       // membresía. Solo su dueño lo escribe; los demás miembros lo leen (el documento ya es
       // legible por el grupo) para pintar quién habla en la sala.
@@ -768,8 +758,6 @@ service cloud.firestore {
         && changedKeys().hasOnly(['aliasSecreto'])
         && request.resource.data.get('aliasSecreto', '') is string
         && request.resource.data.get('aliasSecreto', '').size() <= 20
-        && writableGroup(gid);
-
       // Only whoever governs promotes or demotes, and only between admin and member (the handover
       // below is the one exception, and only on the way out). The target has to be a member *today*:
       // promoting the record of somebody who already left would hand authority to an absent person.
@@ -777,8 +765,6 @@ service cloud.firestore {
         && isMemberUid(gid, memberUid)
         && changedKeys().hasOnly(['role'])
         && request.resource.data.role in ['admin', 'member']
-        && writableGroup(gid);
-
       // The handover: an admin or the creator on their way out (their uid leaves `memberUids` in
       // this same write set — that is what "on their way out" means now that the record stays) may
       // name another member as admin, and nothing else — not themselves, not the creator, and never
@@ -792,8 +778,6 @@ service cloud.firestore {
         && memberUid != groupData(gid).ownerUid
         && changedKeys().hasOnly(['role'])
         && request.resource.data.role == 'admin'
-        && writableGroup(gid);
-
       // Leaving marks the record — it is never deleted. Tied to the group half in one direction:
       // the uid must be out of `memberUids` after the write, so a half-done leave grants nothing.
       // (The group branch checks the other direction: the record must be marked.)
@@ -803,18 +787,14 @@ service cloud.firestore {
         && request.resource.data.leftAt != null
         && groupData(gid).memberUids.hasAll([uid()])
         && !getAfter(groupRef(gid)).data.memberUids.hasAll([uid()])
-        && writableGroup(gid);
-
       // Being removed marks the record too, for the same reason. An admin does it for somebody
       // else — never for the creator, never for themselves (that is `leaveGroup`).
-      allow update: if isAdmin(gid)
+      allow update: if canWriteAdmin(gid)
         && uid() != memberUid
         && memberUid != groupData(gid).ownerUid
         && changedKeys().hasOnly(['removedAt'])
         && request.resource.data.removedAt != null
         && !getAfter(groupRef(gid)).data.memberUids.hasAll([memberUid])
-        && writableGroup(gid);
-
       // Deleting a membership document is not how anybody leaves any more: it is what tearing the
       // group down does (`deleteGroupCascade`). The creator's own record cannot be deleted even
       // there — it stays behind as an orphan, which is the price of an admin not being able to lock
@@ -826,10 +806,9 @@ service cloud.firestore {
     // recomputed from wish state; this collection is not an authoritative aggregate.
     match /groups/{gid}/ledger/{buyerUid}/events/{eventId} {
       allow read: if isMember(gid) && uid() == buyerUid;
-      allow create: if isMember(gid)
+      allow create: if canWriteMember(gid)
         && isMemberUid(gid, buyerUid)
         && validLedgerEvent(gid, buyerUid, request.resource.data)
-        && writableGroup(gid);
     }
 
     // ── subgrupos y asociaciones (T73) ─────────────────────────────────────────
@@ -840,14 +819,10 @@ service cloud.firestore {
     match /groups/{gid}/teams/{teamId} {
       allow read: if isMember(gid);
 
-      allow create: if isAdmin(gid) && validTeamShape(gid, request.resource.data)
-        && writableGroup(gid);
-
-      allow update: if isAdmin(gid)
+      allow create: if canWriteAdmin(gid) && validTeamShape(gid, request.resource.data)
+      allow update: if canWriteAdmin(gid)
         && changedKeys().hasOnly(['name', 'memberUids', 'spendMode', 'updatedAt'])
         && validTeamShape(gid, request.resource.data)
-        && writableGroup(gid);
-
       allow delete: if isAdmin(gid);
 
       // Sala del colectivo: solo sus miembros leen y escriben; el resto del grupo (incluido el
@@ -855,18 +830,14 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow read: if isMember(gid) && inTeam(gid, teamId);
 
-        allow create: if isMember(gid)
+        allow create: if canWriteMember(gid)
           && inTeam(gid, teamId)
           && validRoomMessage(request.resource.data)
-        && writableGroup(gid);
-
-        allow update: if isMember(gid)
+        allow update: if canWriteMember(gid)
           && inTeam(gid, teamId)
           && uid() == resource.data.get('authorUid', '')
           && changedKeys().hasOnly(['text', 'editedAt', 'updatedAt'])
           && validMessageText(request.resource.data.get('text', ''))
-        && writableGroup(gid);
-
         allow delete: if isMember(gid)
           && inTeam(gid, teamId)
           && (uid() == resource.data.get('authorUid', '') || isAdmin(gid));
@@ -911,7 +882,7 @@ service cloud.firestore {
         allow read: if isMember(gid)
           && (isAdmin(gid) || resource.data.fromId == uid());
 
-        allow create, update: if isMember(gid)
+        allow create, update: if canWriteMember(gid)
           && (isAdmin(gid) || ceremonyManager(gid))
           && validCeremonyPrivate(gid, request.resource.data);
 
@@ -922,14 +893,10 @@ service cloud.firestore {
     match /groups/{gid}/associations/{associationId} {
       allow read: if isMember(gid);
 
-      allow create: if isAdmin(gid) && validAssociationShape(request.resource.data)
-        && writableGroup(gid);
-
-      allow update: if isAdmin(gid)
+      allow create: if canWriteAdmin(gid) && validAssociationShape(request.resource.data)
+      allow update: if canWriteAdmin(gid)
         && changedKeys().hasOnly(['fromUnitId', 'toUnitId', 'mode', 'active', 'updatedAt'])
         && validAssociationShape(request.resource.data)
-        && writableGroup(gid);
-
       allow delete: if isAdmin(gid);
     }
 
@@ -946,7 +913,7 @@ service cloud.firestore {
       allow read: if isMember(gid) && !drawGated(gid);
       allow read: if isMember(gid) && resource.data.recipientUid in myRecipients(gid);
 
-      allow create: if isMember(gid)
+      allow create: if canWriteMember(gid)
         && request.resource.data.createdByUid == uid()
         && request.resource.data.audience == 'group'
         && isMemberUid(gid, request.resource.data.recipientUid)
@@ -959,23 +926,19 @@ service cloud.firestore {
         && request.resource.data.title.size() > 0
         && request.resource.data.title.size() <= 200
         && validPriority(request.resource.data.get('priority', null))
-        && writableGroup(gid);
-
       // A wish belongs to its recipient and to whoever created it — and to nobody else, admins
       // included. An admin moderates by *deleting* the item (the group cascade in T18 leans on
       // that branch) and by editing the group's rules, never by rewriting somebody else's list.
       // Decision of the owner, 2026-12-13 (T49): the list is the person's, the surprise is its
       // author's. Everybody else in the group can read it, reserve it and talk about it — not
       // swap the link the rest of the group is about to buy from.
-      allow update: if isMember(gid)
+      allow update: if canWriteMember(gid)
         && (uid() == resource.data.recipientUid
           || uid() == resource.data.createdByUid)
         && changedKeys().hasOnly([
              'title', 'description', 'category', 'url', 'imageUrl', 'storeName', 'priority', 'updatedAt',
            ])
         && validPriority(request.resource.data.get('priority', null))
-        && writableGroup(gid);
-
       allow delete: if isMember(gid)
         && (uid() == resource.data.recipientUid || isAdmin(gid));
 
@@ -992,7 +955,7 @@ service cloud.firestore {
         //
         // The copy of `recipientUid` is optional now that every read derives the recipient
         // from the parent wish. Absent is fine; present must not lie.
-        allow create: if isMember(gid)
+        allow create: if canWriteMember(gid)
           && docId == 'state'
           && request.resource.data.get('recipientUid', wishRecipientAfter(gid, wishId))
              == wishRecipientAfter(gid, wishId)
@@ -1013,8 +976,6 @@ service cloud.firestore {
           // A gift cannot be born above the group's own ceiling (strict per-gift / per-recipient
           // budgets only; the client refuses the same value, this is the half that holds).
           && priceWithinCeiling(gid, request.resource.data.get('priceCents', null))
-        && writableGroup(gid);
-
         // ── the moves a reservation did not have (owner, 2026-12-17) ─────────────────────────
         // The chain above describes the reservation's birth, a buyer's own row, and the purchase it
         // already knew. The five below are their own rules because each one changes *who is in the
@@ -1024,7 +985,7 @@ service cloud.firestore {
         // A buyer walks out: exactly their own row, nothing else. The gift lives on for the others
         // and its authorship passes to a row that is still there, so the reservation never names
         // somebody who left. This is the move the button got wrong: it emptied the whole thing.
-        allow update: if isMember(gid)
+        allow update: if canWriteMember(gid)
           && uid() != wishRecipient(gid, wishId)
           && resource.data.status == 'reserved'
           && request.resource.data.status == 'reserved'
@@ -1041,12 +1002,10 @@ service cloud.firestore {
                      in request.resource.data.buyerUids))
           && changedKeys().hasOnly(['status', 'buyers', 'buyerUids', 'reservedByUid', 'updatedAt', 'revision'])
           && request.resource.data.get('revision', 0) >= resource.data.get('revision', 0)
-        && writableGroup(gid);
-
         // …and the last one out returns the gift to the list. `reservedByUid` alone used to be the
         // only way to empty a reservation, which left a joined buyer unable to undo their own last
         // row: the caller is read from the mirror instead, and the rest is exactly the old branch.
-        allow update: if isMember(gid)
+        allow update: if canWriteMember(gid)
           && uid() != wishRecipient(gid, wishId)
           && resource.data.status == 'reserved'
           && request.resource.data.status == 'available'
@@ -1059,20 +1018,16 @@ service cloud.firestore {
                'maxCollaborators', 'boughtAt', 'boughtByUid', 'updatedAt', 'revision',
              ])
           && request.resource.data.get('revision', 0) >= resource.data.get('revision', 0)
-        && writableGroup(gid);
-
         // "Solo yo" ↔ "con más gente", after the fact and in both directions. One flag, and only
         // the person who made the reservation flips it. Closing it never removes a row that is
         // already in: that is the branch above, a different intention.
-        allow update: if isMember(gid)
+        allow update: if canWriteMember(gid)
           && uid() != wishRecipient(gid, wishId)
           && resource.data.status == 'reserved'
           && request.resource.data.status == 'reserved'
           && uid() == resource.data.get('reservedByUid', null)
           && changedKeys().hasOnly(['openForMoreCollaborators', 'updatedAt', 'revision'])
           && request.resource.data.get('revision', 0) >= resource.data.get('revision', 0)
-        && writableGroup(gid);
-
         // The purchase, by the payer, who must be one of the buyers (owner, 2026-12-18):
         // closing a gift is not a group switch, and the person writing the real total is the
         // person who put the money down. An admin can undo a purchase afterwards, but cannot
@@ -1081,7 +1036,7 @@ service cloud.firestore {
         // mirror — but what each row owes may, because the ticket is the truth and the plan was
         // a guess (`rescaleShares`). The totals are not checkable here: rules v2 cannot sum a
         // list of maps.
-        allow update: if isMember(gid)
+        allow update: if canWriteMember(gid)
           && uid() != wishRecipient(gid, wishId)
           && resource.data.status == 'reserved'
           && request.resource.data.status == 'bought'
@@ -1109,10 +1064,8 @@ service cloud.firestore {
                'status', 'buyers', 'buyerUids', 'boughtAt', 'boughtByUid', 'paidByUid',
                'priceCents', 'priceConfirmedByUid', 'openForMoreCollaborators', 'updatedAt', 'revision',
             ])
-        && writableGroup(gid);
-
         // Undoing it, by a buyer or an admin too: same evening, same mistake, whoever notices it.
-        allow update: if isMember(gid)
+        allow update: if canWriteMember(gid)
           && uid() != wishRecipient(gid, wishId)
           && resource.data.status == 'bought'
           && request.resource.data.status == 'reserved'
@@ -1132,8 +1085,6 @@ service cloud.firestore {
           // write that does not carry one still undoes a purchase the same way.
           && (!('revision' in changedKeys())
               || request.resource.data.revision >= resource.data.revision)
-        && writableGroup(gid);
-
         // The state machine of PRODUCT-SPEC §6, and nothing else:
         //   available → reserved   the caller is the one and only first buyer
         //   reserved  → reserved   joining a pooled reservation: one row arrives, the caller's
@@ -1151,7 +1102,7 @@ service cloud.firestore {
         // size: nobody is added or dropped except through the joining branch. Known limit,
         // documented in docs/DATA-MODEL.md §5: a buyer can touch another buyer's row while
         // the size stays the same. Only a per-buyer subdocument closes that.
-        allow update: if isMember(gid)
+        allow update: if canWriteMember(gid)
           && uid() != wishRecipient(gid, wishId)
           && request.resource.data.get('recipientUid', null) == resource.data.get('recipientUid', null)
           && changedKeys().hasOnly([
@@ -1249,34 +1200,28 @@ service cloud.firestore {
                         == request.resource.data.buyers.size()
                      && request.resource.data.buyerUids.hasAll([uid()]))))
           )
-        && writableGroup(gid);
-
         // The price and the surprise flag are the wish's, not the buyer's: a buyer does not
         // get to reprice the present nor to un-surprise it. This is its own rule on purpose.
         // Folded into the six-branch chain above as `|| isAdmin(gid)`, every price write had
         // to evaluate that whole chain and died at Firestore's 1,000-expression ceiling, so
         // even the owner's correction got 403 and the two price cases in the suite passed for
         // the wrong reason. Here a non-admin fails cheaply at `isAdmin` and an admin passes.
-        allow update: if isMember(gid)
+        allow update: if canWriteMember(gid)
           && uid() != wishRecipient(gid, wishId)
           && isAdmin(gid)
           && changedKeys().hasOnly(['priceCents', 'isSurprise', 'updatedAt'])
           && (!('priceCents' in changedKeys())
               || priceWithinCeiling(gid, request.resource.data.get('priceCents', null)))
-        && writableGroup(gid);
-
         // The price belongs to the list, not to an admin: whoever may edit the item may set what
         // it costs, at any time (owner's decision, 2026-12-13 — the form used to say "fixed at
         // creation", which was wrong). One field only. The recipient is deliberately not excluded:
         // they cannot read this document, but they typed the price and they may change it.
-        allow update: if isMember(gid)
+        allow update: if canWriteMember(gid)
           && (uid() == wishRecipient(gid, wishId)
               || uid() == get(wishRef(gid, wishId)).data.createdByUid)
           && changedKeys().hasOnly(['priceCents', 'updatedAt'])
           && (request.resource.data.priceCents == null || request.resource.data.priceCents is int)
           && priceWithinCeiling(gid, request.resource.data.get('priceCents', null))
-        && writableGroup(gid);
-
         // The same pair that may delete the public face: the recipient, or an admin. Leaving
         // it admin-only left an unreadable orphan behind every wish its owner deleted.
         allow delete: if isMember(gid)
@@ -1294,7 +1239,7 @@ service cloud.firestore {
       match /media/{mediaId} {
         allow read: if isMember(gid) && canReadRecipientList(gid, wishRecipient(gid, wishId));
 
-        allow create, update: if isMember(gid)
+        allow create, update: if canWriteMember(gid)
           && mediaId == 'photo'
           && (uid() == get(wishRef(gid, wishId)).data.recipientUid
             || uid() == get(wishRef(gid, wishId)).data.createdByUid)
@@ -1302,8 +1247,6 @@ service cloud.firestore {
           && request.resource.data.dataUrl is string
           && request.resource.data.dataUrl.size() <= 600000
           && request.resource.data.dataUrl.matches('data:image/(jpeg|png|webp);base64,.+')
-        && writableGroup(gid);
-
         allow delete: if isMember(gid)
           && (uid() == wishRecipient(gid, wishId) || isAdmin(gid));
       }
@@ -1316,18 +1259,16 @@ service cloud.firestore {
           && uid() != wishRecipient(gid, wishId)
           && canReadRecipientList(gid, wishRecipient(gid, wishId))
           && canCommentOnWish(gid, wishId);
-        allow create: if isMember(gid)
+        allow create: if canWriteMember(gid)
           && uid() != wishRecipient(gid, wishId)
           && canReadRecipientList(gid, wishRecipient(gid, wishId))
           && canCommentOnWish(gid, wishId)
           && validComment(request.resource.data)
-        && writableGroup(gid);
-        allow update: if isMember(gid)
+        allow update: if canWriteMember(gid)
           && uid() != wishRecipient(gid, wishId)
           && uid() == resource.data.get('authorUid', '')
           && changedKeys().hasOnly(['text', 'editedAt', 'updatedAt'])
           && validMessageText(request.resource.data.get('text', ''))
-        && writableGroup(gid);
         allow delete: if isMember(gid)
           && uid() != wishRecipient(gid, wishId)
           && (uid() == resource.data.get('authorUid', '') || isAdmin(gid));
@@ -1343,18 +1284,14 @@ service cloud.firestore {
     match /groups/{gid}/secretRooms/{rid}/messages/{messageId} {
       allow read: if isMember(gid) && uid() != rid;
 
-      allow create: if isMember(gid)
+      allow create: if canWriteMember(gid)
         && uid() != rid
         && validRoomMessage(request.resource.data)
-        && writableGroup(gid);
-
-      allow update: if isMember(gid)
+      allow update: if canWriteMember(gid)
         && uid() != rid
         && uid() == resource.data.get('authorUid', '')
         && changedKeys().hasOnly(['text', 'editedAt', 'updatedAt'])
         && validMessageText(request.resource.data.get('text', ''))
-        && writableGroup(gid);
-
       allow delete: if isMember(gid)
         && uid() != rid
         && (uid() == resource.data.get('authorUid', '') || isAdmin(gid));
@@ -1374,22 +1311,18 @@ service cloud.firestore {
     match /groups/{gid}/hidden/{memberUid} {
       allow read: if isMember(gid);
 
-      allow create: if isMember(gid)
+      allow create: if canWriteMember(gid)
         && uid() != memberUid
         && request.resource.data.keys().hasOnly(['count', 'updatedAt'])
         && request.resource.data.count is int
         && request.resource.data.count == 1
-        && writableGroup(gid);
-
-      allow update: if isMember(gid)
+      allow update: if canWriteMember(gid)
         && uid() != memberUid
         && changedKeys().hasOnly(['count', 'updatedAt'])
         && request.resource.data.count is int
         && request.resource.data.count >= 0
         && (request.resource.data.count == resource.data.count + 1
             || (resource.data.count >= 1 && request.resource.data.count == resource.data.count - 1))
-        && writableGroup(gid);
-
       // Tidy-up, never the day-to-day: the count leaves with the group (cascade) and an admin may
       // sweep a stale one.
       allow delete: if governs(gid);
@@ -1405,7 +1338,7 @@ service cloud.firestore {
     match /groups/{gid}/recipientWishes/{rid}/surprises/{wishId} {
       allow read: if isMember(gid) && uid() != rid && canReadRecipientList(gid, rid);
 
-      allow create: if isMember(gid)
+      allow create: if canWriteMember(gid)
         && uid() != rid
         && canReadRecipientList(gid, rid)
         && request.resource.data.createdByUid == uid()
@@ -1416,11 +1349,9 @@ service cloud.firestore {
         && request.resource.data.title.size() > 0
         && request.resource.data.title.size() <= 200
         && validPriority(request.resource.data.get('priority', null))
-        && writableGroup(gid);
-
       // Its author rewrites it — an admin does not rewrite somebody else's list (T49) — and the
       // field whitelist is the same as a normal item's: no price, no recipient.
-      allow update: if isMember(gid)
+      allow update: if canWriteMember(gid)
         && uid() != rid
         && canReadRecipientList(gid, rid)
         && uid() == resource.data.createdByUid
@@ -1428,8 +1359,6 @@ service cloud.firestore {
              'title', 'description', 'category', 'url', 'imageUrl', 'storeName', 'priority', 'updatedAt',
            ])
         && validPriority(request.resource.data.get('priority', null))
-        && writableGroup(gid);
-
       // The author can take their own surprise back, and an admin can moderate. The list's owner
       // cannot: they cannot even read it.
       allow delete: if isMember(gid)
@@ -1444,7 +1373,7 @@ service cloud.firestore {
         //
         // The copy of `recipientUid` is optional now that every read derives the recipient
         // from the parent wish. Absent is fine; present must not lie.
-        allow create: if isMember(gid)
+        allow create: if canWriteMember(gid)
           && uid() != rid
           && docId == 'state'
           // The copy of the recipient is optional (the rule knows it from the path); present, it
@@ -1459,13 +1388,11 @@ service cloud.firestore {
           // A gift cannot be born above the group's own ceiling (strict per-gift / per-recipient
           // budgets only; the client refuses the same value, this is the half that holds).
           && priceWithinCeiling(gid, request.resource.data.get('priceCents', null))
-        && writableGroup(gid);
-
         // ── the same five moves, on a surprise (owner, 2026-12-17) ───────────────────────────
         // The two paths carry the same state machine by hand, so a rule that lands in one and not
         // the other is a gift that cannot be left, closed or undone depending on who wrote it. The
         // only difference is how the person it is for is kept out: `uid() != rid`, not a field.
-        allow update: if isMember(gid)
+        allow update: if canWriteMember(gid)
           && uid() != rid
           && resource.data.status == 'reserved'
           && request.resource.data.status == 'reserved'
@@ -1482,9 +1409,7 @@ service cloud.firestore {
                      in request.resource.data.buyerUids))
           && changedKeys().hasOnly(['status', 'buyers', 'buyerUids', 'reservedByUid', 'updatedAt', 'revision'])
           && request.resource.data.get('revision', 0) >= resource.data.get('revision', 0)
-        && writableGroup(gid);
-
-        allow update: if isMember(gid)
+        allow update: if canWriteMember(gid)
           && uid() != rid
           && resource.data.status == 'reserved'
           && request.resource.data.status == 'available'
@@ -1497,18 +1422,14 @@ service cloud.firestore {
                'maxCollaborators', 'boughtAt', 'boughtByUid', 'updatedAt', 'revision',
              ])
           && request.resource.data.get('revision', 0) >= resource.data.get('revision', 0)
-        && writableGroup(gid);
-
-        allow update: if isMember(gid)
+        allow update: if canWriteMember(gid)
           && uid() != rid
           && resource.data.status == 'reserved'
           && request.resource.data.status == 'reserved'
           && uid() == resource.data.get('reservedByUid', null)
           && changedKeys().hasOnly(['openForMoreCollaborators', 'updatedAt', 'revision'])
           && request.resource.data.get('revision', 0) >= resource.data.get('revision', 0)
-        && writableGroup(gid);
-
-        allow update: if isMember(gid)
+        allow update: if canWriteMember(gid)
           && uid() != rid
           && resource.data.status == 'reserved'
           && request.resource.data.status == 'bought'
@@ -1536,9 +1457,7 @@ service cloud.firestore {
                'status', 'buyers', 'buyerUids', 'boughtAt', 'boughtByUid', 'paidByUid',
                'priceCents', 'priceConfirmedByUid', 'openForMoreCollaborators', 'updatedAt', 'revision',
              ])
-        && writableGroup(gid);
-
-        allow update: if isMember(gid)
+        allow update: if canWriteMember(gid)
           && uid() != rid
           && resource.data.status == 'bought'
           && request.resource.data.status == 'reserved'
@@ -1554,8 +1473,6 @@ service cloud.firestore {
           // write that does not carry one still undoes a purchase the same way.
           && (!('revision' in changedKeys())
               || request.resource.data.revision >= resource.data.revision)
-        && writableGroup(gid);
-
         // The state machine of PRODUCT-SPEC §6, and nothing else:
         //   available → reserved   the caller is the one and only first buyer
         //   reserved  → reserved   joining a pooled reservation: one row arrives, the caller's
@@ -1573,7 +1490,7 @@ service cloud.firestore {
         // size: nobody is added or dropped except through the joining branch. Known limit,
         // documented in docs/DATA-MODEL.md §5: a buyer can touch another buyer's row while
         // the size stays the same. Only a per-buyer subdocument closes that.
-        allow update: if isMember(gid)
+        allow update: if canWriteMember(gid)
           && uid() != rid
           && request.resource.data.get('recipientUid', null) == resource.data.get('recipientUid', null)
           && changedKeys().hasOnly([
@@ -1667,32 +1584,26 @@ service cloud.firestore {
                         == request.resource.data.buyers.size()
                      && request.resource.data.buyerUids.hasAll([uid()]))))
           )
-        && writableGroup(gid);
-
         // The price and the surprise flag are the wish's, not the buyer's: a buyer does not
         // get to reprice the present nor to un-surprise it. This is its own rule on purpose.
         // Folded into the six-branch chain above as `|| isAdmin(gid)`, every price write had
         // to evaluate that whole chain and died at Firestore's 1,000-expression ceiling, so
         // even the owner's correction got 403 and the two price cases in the suite passed for
         // the wrong reason. Here a non-admin fails cheaply at `isAdmin` and an admin passes.
-        allow update: if isMember(gid)
+        allow update: if canWriteMember(gid)
           && uid() != rid
           && isAdmin(gid)
           && changedKeys().hasOnly(['priceCents', 'isSurprise', 'updatedAt'])
           && (!('priceCents' in changedKeys())
               || priceWithinCeiling(gid, request.resource.data.get('priceCents', null)))
-        && writableGroup(gid);
-
         // Same rule under the surprise path: its author sets the price. The list's owner cannot
         // even read this document, so they are not part of it.
-        allow update: if isMember(gid)
+        allow update: if canWriteMember(gid)
           && uid() != rid
           && uid() == get(surpriseRef(gid, rid, wishId)).data.createdByUid
           && changedKeys().hasOnly(['priceCents', 'updatedAt'])
           && (request.resource.data.priceCents == null || request.resource.data.priceCents is int)
           && priceWithinCeiling(gid, request.resource.data.get('priceCents', null))
-        && writableGroup(gid);
-
         // The same pair that may delete the public face: the recipient, or an admin. Leaving
         // it admin-only left an unreadable orphan behind every wish its owner deleted.
         // The author takes their own surprise back, or an admin moderates: the pair in the
@@ -1710,7 +1621,7 @@ service cloud.firestore {
         // only the person the draw assigned to them.
         allow read: if isMember(gid) && uid() != rid && canReadRecipientList(gid, rid);
 
-        allow create, update: if isMember(gid)
+        allow create, update: if canWriteMember(gid)
           && uid() != rid
           && mediaId == 'photo'
           && uid() == get(surpriseRef(gid, rid, wishId)).data.createdByUid
@@ -1718,8 +1629,6 @@ service cloud.firestore {
           && request.resource.data.dataUrl is string
           && request.resource.data.dataUrl.size() <= 600000
           && request.resource.data.dataUrl.matches('data:image/(jpeg|png|webp);base64,.+')
-        && writableGroup(gid);
-
         allow delete: if isMember(gid)
           && uid() != rid
           && (uid() == get(surpriseRef(gid, rid, wishId)).data.createdByUid || isAdmin(gid));
@@ -1729,18 +1638,16 @@ service cloud.firestore {
       // el destinatario. Autor para editar y borrar; un admin puede borrar.
       match /comments/{commentId} {
         allow read: if isMember(gid) && uid() != rid && canReadRecipientList(gid, rid) && canCommentOnSurprise(gid, rid, wishId);
-        allow create: if isMember(gid)
+        allow create: if canWriteMember(gid)
           && uid() != rid
           && canReadRecipientList(gid, rid)
           && canCommentOnSurprise(gid, rid, wishId)
           && validComment(request.resource.data)
-        && writableGroup(gid);
-        allow update: if isMember(gid)
+        allow update: if canWriteMember(gid)
           && uid() != rid
           && uid() == resource.data.get('authorUid', '')
           && changedKeys().hasOnly(['text', 'editedAt', 'updatedAt'])
           && validMessageText(request.resource.data.get('text', ''))
-        && writableGroup(gid);
         allow delete: if isMember(gid)
           && uid() != rid
           && (uid() == resource.data.get('authorUid', '') || isAdmin(gid));
@@ -1767,7 +1674,7 @@ service cloud.firestore {
         && uid() in resource.data.get('viewerUids', [])
         && canReadRecipientList(gid, rid);
 
-      allow create: if isMember(gid)
+      allow create: if canWriteMember(gid)
         && uid() != rid
         && canReadRecipientList(gid, rid)
         && request.resource.data.createdByUid == uid()
@@ -1784,11 +1691,9 @@ service cloud.firestore {
         && request.resource.data.title.size() > 0
         && request.resource.data.title.size() <= 200
         && validPriority(request.resource.data.get('priority', null))
-        && writableGroup(gid);
-
       // Its author rewrites it, the viewer list included: who knows is the author's promise to
       // the people they told. An admin is absent, as over every wish (T49).
-      allow update: if isMember(gid)
+      allow update: if canWriteMember(gid)
         && uid() != rid
         && canReadRecipientList(gid, rid)
         && uid() == resource.data.createdByUid
@@ -1804,8 +1709,6 @@ service cloud.firestore {
               && request.resource.data.viewerUids.hasAll([uid()])
               && !request.resource.data.viewerUids.hasAny([rid])
               && groupData(gid).memberUids.hasAll(request.resource.data.viewerUids)))
-        && writableGroup(gid);
-
       // The author takes their own idea back; an admin moderates without ever reading it.
       allow delete: if isMember(gid)
         && uid() != rid
