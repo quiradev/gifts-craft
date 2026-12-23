@@ -12,7 +12,9 @@ import {
 } from '../../lib/settings';
 import type { BudgetScope, GroupSettings, GameMode, Topology } from '../../lib/settings';
 import { formatMoney } from '../../lib/money';
-import { updateGroupName, updateGroupSettings, deleteGroupCascade } from '../../data/groupAdmin';
+import { updateGroupName, updateGroupSettings, deleteGroupCascade, setGroupArchived } from '../../data/groupAdmin';
+import { patchCeremony } from '../../data/ceremony';
+import type { CeremonyState } from '../../lib/ceremony';
 import type { Group, Member } from '../../data/groups';
 import { inputClass } from '../../components/Sheet';
 import { LeaveGroupCard } from '../../components/LeaveGroupCard';
@@ -71,6 +73,13 @@ const ANCHORS: { scope: BudgetScope; label: TranslationKey; hint: TranslationKey
   { scope: 'recipient', label: 'settings.anchor.recipient', hint: 'settings.anchor.recipientHint' },
   { scope: 'gift', label: 'settings.anchor.gift', hint: 'settings.anchor.giftHint' },
 ];
+
+function toDatetimeLocal(ms: number | null): string {
+  if (!ms) return '';
+  const date = new Date(ms);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
 
 function NumberField({
   label,
@@ -187,6 +196,7 @@ export function SettingsTab({
   isAdmin,
   isOwner,
   frozen = false,
+  ceremony,
   onError,
   onSaved,
   onDeleted,
@@ -198,6 +208,7 @@ export function SettingsTab({
   isAdmin: boolean;
   isOwner: boolean;
   frozen?: boolean;
+  ceremony?: CeremonyState | null;
   onError: (message: string) => void;
   onSaved: () => void;
   onDeleted: () => void;
@@ -227,8 +238,14 @@ export function SettingsTab({
     setBusy(true);
     try {
       const next = normalizeSettings(settings);
+      const modeChanged = next.ceremonyMode !== group.settings.ceremonyMode && ceremony?.active === true;
+      if (modeChanged && !window.confirm(t('settings.ceremonyModeCloseConfirm'))) {
+        setBusy(false);
+        return;
+      }
       if (name.trim() && name.trim() !== group.name) await updateGroupName(group.id, name, group.inviteCode, viewerUid);
       await updateGroupSettings({ groupId: group.id, settings: next, actorUid: viewerUid, previous: group.settings });
+      if (modeChanged) await patchCeremony(group.id, { active: false });
       onSaved();
     } catch {
       onError(t('error.generic'));
@@ -421,6 +438,90 @@ export function SettingsTab({
             </div>
           </div>
         ) : null}
+
+        <section className="space-y-2 rounded-2xl border border-border bg-surface p-4">
+          <p className="text-sm font-semibold">{t('settings.archive')}</p>
+          <p className="text-xs text-muted">{t('settings.archiveHint')}</p>
+          {isAdmin ? (
+            <button
+              type="button"
+              disabled={busy || frozen}
+              onClick={async () => {
+                const next = !group.archived;
+                if (!window.confirm(next ? t('settings.archiveConfirm') : t('settings.unarchiveConfirm'))) return;
+                setBusy(true);
+                try {
+                  await setGroupArchived(group.id, viewerUid, next);
+                  onSaved();
+                } catch {
+                  onError(t('error.generic'));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className={`touch-target mt-1 rounded-xl border px-4 text-sm font-semibold ${
+                group.archived
+                  ? 'border-primary text-primary'
+                  : 'border-border text-secondary'
+              }`}
+            >
+              {group.archived ? t('settings.unarchive') : t('settings.archiveAction')}
+            </button>
+          ) : group.archived ? (
+            <p className="text-xs font-semibold text-warning">{t('settings.archivedBadge')}</p>
+          ) : null}
+        </section>
+
+        <section className="space-y-2 rounded-2xl border border-border bg-surface p-4">
+          <p className="text-sm font-semibold">{t('settings.ceremonyMode')}</p>
+          <p className="text-xs text-muted">{t('settings.ceremonyModeHint')}</p>
+          <div className="flex flex-wrap gap-2 pt-1">
+            {([
+              [null, t('settings.ceremonyMode.auto')],
+              ['reyes', t('settings.ceremonyMode.reyes')],
+              ['amigo_invisible', t('settings.ceremonyMode.ai')],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value ?? 'auto'}
+                type="button"
+                aria-pressed={settings.ceremonyMode === value}
+                onClick={() => patch({ ceremonyMode: value })}
+                className={`touch-target rounded-full px-4 text-sm font-semibold ${
+                  settings.ceremonyMode === value
+                    ? 'bg-secondary text-neutral'
+                    : 'border border-border text-muted'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="space-y-2 rounded-2xl border border-border bg-surface p-4">
+          <p className="text-sm font-semibold">{t('settings.openingAt')}</p>
+          <p className="text-xs text-muted">{t('settings.openingAtHint')}</p>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <input
+              type="datetime-local"
+              value={settings.openingAt ? toDatetimeLocal(settings.openingAt) : ''}
+              onChange={(event) => {
+                const ms = event.target.value ? new Date(event.target.value).getTime() : null;
+                patch({ openingAt: ms && Number.isFinite(ms) ? ms : null });
+              }}
+              className="touch-target rounded-xl border border-border bg-surface px-3 text-sm focus:border-secondary focus:outline-none"
+            />
+            {settings.openingAt ? (
+              <button
+                type="button"
+                onClick={() => patch({ openingAt: null })}
+                className="touch-target rounded-xl border border-border px-4 text-sm font-semibold text-muted hover:border-danger hover:text-danger"
+              >
+                {t('settings.openingAtClear')}
+              </button>
+            ) : null}
+          </div>
+        </section>
 
         <section className="space-y-4 rounded-2xl border border-border bg-surface p-4">
           <p className="text-sm font-semibold">{t('settings.rulesPreview')}</p>

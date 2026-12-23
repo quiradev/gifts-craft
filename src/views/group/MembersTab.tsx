@@ -6,7 +6,11 @@ import type { Wish } from '../../lib/wishes';
 import { Menu } from '../../components/Menu';
 import type { MenuItem } from '../../components/Menu';
 import { LeaveGroupCard } from '../../components/LeaveGroupCard';
+import { Sheet } from '../../components/Sheet';
 import { LogPanel } from './LogPanel';
+import { ceremonyModeFor } from '../../lib/ceremony';
+import type { CeremonyState } from '../../lib/ceremony';
+import { navigate } from '../../app/router';
 
 export function MembersTab({
   group,
@@ -16,6 +20,8 @@ export function MembersTab({
   canRemove,
   wishes,
   frozen = false,
+  ceremony,
+  onStartCeremony,
   onError,
   onLeft,
   onRemoved,
@@ -29,6 +35,10 @@ export function MembersTab({
   wishes: Wish[];
   /** Set when the viewer no longer belongs to the group: the list stays, the actions go. */
   frozen?: boolean;
+  /** Estado en vivo de la entrega de regalos (uno por grupo). */
+  ceremony?: CeremonyState | null;
+  /** Abre la entrega como gestor; el abridor elegido empieza la partida. */
+  onStartCeremony?: (openerUid: string, giftCount?: number) => Promise<void>;
   onError: (message: string) => void;
   onLeft: () => void;
   onRemoved: (name: string) => void;
@@ -41,6 +51,32 @@ export function MembersTab({
   const [view, setView] = useState<'members' | 'log'>('members');
   const [confirmingUid, setConfirmingUid] = useState<string | null>(null);
   const [removingUid, setRemovingUid] = useState<string | null>(null);
+  const [startOpen, setStartOpen] = useState(false);
+  const [openerUid, setOpenerUid] = useState('');
+  const [giftCount, setGiftCount] = useState(1);
+  const [starting, setStarting] = useState(false);
+  const ceremonyMode = ceremonyModeFor(group.settings);
+  const potentialOpeners = members.filter((member) => member.uid !== viewerUid);
+  const openerName = members.find((member) => member.uid === ceremony?.openerId)?.displayName ?? '—';
+  const managerName = members.find((member) => member.uid === ceremony?.managerId)?.displayName ?? '—';
+
+  const startCeremony = async () => {
+    const opener = openerUid || potentialOpeners[0]?.uid;
+    if (!opener || !onStartCeremony || starting) return;
+    setStarting(true);
+    try {
+      await onStartCeremony(
+        opener,
+        ceremonyMode === 'amigo_invisible' ? Math.max(1, Math.min(20, giftCount || 1)) : undefined,
+      );
+      setStartOpen(false);
+      navigate(`/g/${group.id}/ceremony`);
+    } catch {
+      onError(t('error.generic'));
+    } finally {
+      setStarting(false);
+    }
+  };
 
   const change = async (member: Member, makeAdmin: boolean) => {
     try {
@@ -91,6 +127,65 @@ export function MembersTab({
         <LogPanel group={group} members={members} wishes={wishes} viewerUid={viewerUid} />
       ) : (
         <>
+      {onStartCeremony ? (
+        <section
+          className={`space-y-2 rounded-2xl border p-4 ${
+            ceremony?.active
+              ? 'border-success/50 bg-success/10'
+              : 'border-border bg-surface'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="flex items-center gap-2 font-semibold">
+                {t('ceremony.cardTitle')}
+                {ceremony?.active ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-success/15 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-success">
+                    <span className="inline-block size-1.5 rounded-full bg-success" aria-hidden="true" />
+                    {t('ceremony.live')}
+                  </span>
+                ) : null}
+              </p>
+              <p className="text-sm text-muted">
+                {ceremony?.active
+                  ? t('ceremony.cardActive', { opener: openerName, manager: managerName })
+                  : t('ceremony.cardHint', {
+                      mode: ceremonyMode === 'amigo_invisible'
+                        ? t('ceremony.modeAi')
+                        : t('ceremony.modeReyes'),
+                    })}
+              </p>
+            </div>
+            {ceremony?.active ? (
+              <button
+                type="button"
+                onClick={() => navigate(`/g/${group.id}/ceremony`)}
+                className="touch-target rounded-xl bg-success px-4 text-sm font-semibold text-surface"
+              >
+                {t('ceremony.enterLive')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={frozen || group.archived || potentialOpeners.length === 0}
+                onClick={() => {
+                  setOpenerUid(potentialOpeners[0]?.uid ?? '');
+                  setStartOpen(true);
+                }}
+                className="touch-target rounded-xl bg-primary px-4 text-sm font-semibold text-surface disabled:opacity-50"
+              >
+                {t('ceremony.start')}
+              </button>
+            )}
+          </div>
+          {!ceremony?.active && potentialOpeners.length === 0 ? (
+            <p className="text-xs text-muted">{t('ceremony.needTwo')}</p>
+          ) : null}
+          {group.archived && !ceremony?.active ? (
+            <p className="text-xs font-semibold text-warning">{t('ceremony.archivedNote')}</p>
+          ) : null}
+        </section>
+      ) : null}
       <p className="text-sm text-muted">{t('members.rolesHint')}</p>
 
       <ul className="space-y-2">
@@ -210,6 +305,63 @@ export function MembersTab({
       />
         </>
       )}
+      <Sheet
+        open={startOpen}
+        title={t('ceremony.startTitle')}
+        onClose={() => setStartOpen(false)}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setStartOpen(false)}
+              className="touch-target flex-1 rounded-xl border border-border px-4 text-sm font-semibold text-muted"
+            >
+              {t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              disabled={starting || !potentialOpeners.some((member) => member.uid === openerUid)}
+              onClick={() => void startCeremony()}
+              className="touch-target flex-1 rounded-xl bg-primary px-4 text-sm font-semibold text-surface disabled:opacity-50"
+            >
+              {t('ceremony.startConfirm')}
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm text-muted">{t('ceremony.startHint')}</p>
+        <label className="mt-3 block text-sm font-semibold">
+          {t('ceremony.startOpener')}
+          <select
+            value={openerUid}
+            onChange={(event) => setOpenerUid(event.target.value)}
+            className="mt-1 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm"
+          >
+            {potentialOpeners.map((member) => (
+              <option key={member.uid} value={member.uid}>
+                {member.displayName}
+              </option>
+            ))}
+          </select>
+        </label>
+        {ceremonyMode === 'amigo_invisible' ? (
+          <label className="mt-3 block text-sm font-semibold">
+            {t('ceremony.startGiftCount')}
+            <input
+              type="number"
+              min={1}
+              max={20}
+              value={giftCount}
+              onChange={(event) => setGiftCount(Number(event.target.value) || 1)}
+              className="mt-1 w-28 rounded-xl border border-border bg-surface px-3 py-2 text-sm"
+            />
+            <span className="mt-1 block text-xs font-normal text-muted">
+              {t('ceremony.startGiftCountHint')}
+            </span>
+          </label>
+        ) : null}
+        <p className="mt-3 text-xs text-muted">{t('ceremony.managerNote')}</p>
+      </Sheet>
     </div>
   );
 }

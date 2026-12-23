@@ -142,6 +142,23 @@
   animation: gifts-confetti var(--fall, 2.6s) linear var(--delay, 0s) both;
 }
 
+@keyframes gifts-burst {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate(0, 0) rotate(0deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(var(--dx, 0px), var(--dy, 0px)) rotate(var(--rot, 240deg))
+      scale(0.7);
+  }
+}
+
+@utility confetti-burst-bit {
+  opacity: 0;
+  animation: gifts-burst 0.95s cubic-bezier(0.15, 0.75, 0.3, 1) var(--delay, 0s) both;
+}
+
 /* --- Moving between the group board and its settings screen -------------------------------
 
    Settings is a route of its own (`#/g/<id>/settings`), so the two screens are siblings and the

@@ -41,6 +41,8 @@ export type Group = {
   assignmentsDrawnAt: Timestamp | null;
   assignmentsRevealedAt: Timestamp | null;
   createdAt: Timestamp | null;
+  /** Fase 2: grupo archivado (solo lectura prevista). El owner/admin puede desarchivarlo. */
+  archived: boolean;
 };
 
 export type Member = {
@@ -114,6 +116,7 @@ function hydrateGroup(id: string, data: Record<string, unknown>): Group {
     ...(data as unknown as Omit<Group, 'id'>),
     settings: normalizeSettings((data.settings ?? {}) as Partial<GroupSettings>),
     assignmentsId: typeof data.assignmentsId === 'string' ? data.assignmentsId : '',
+    archived: data.archived === true,
   };
 }
 

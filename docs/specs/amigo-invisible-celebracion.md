@@ -1,11 +1,34 @@
 # Sorteo de Amigo Invisible y Entrega de Regalos en Vivo — Prompt de Implementación
 
-**Estado:** especificación consolidada para implementar (no construida), actualizada el 2026-12-17. **Material de referencia:**
+**Estado:** fase 1 y parte de la fase 2 construidas y commiteadas en `main` (2026-12-23, T105/T106), pendientes de revisión del dueño y despliegue; la bitácora y lo pendiente están abajo y en TASKS T105/T106. **Material de referencia:**
 
 * Preview interactiva del diseño y de la lógica: `labs/giftscraft-preview-interactiva.html` (archivo estático, datos ficticios, sin Firebase).
 * Antes de codificar, leer en el repo: `DESIGN.md` (paleta y tipografía), `docs/MODES-AND-VISIBILITY.md`, `docs/DATA-MODEL.md`, `docs/GIFT-REVEAL-MODE.md` (el modo «abrir regalos» ya especificado para T65–T67) y `firestore.rules`.
 
 **Lo que cubre:** el sorteo de Amigo Invisible con animación y persistencia por usuario, y la ceremonia de entrega en vivo, en los modos **Regalo de Reyes / Todos a todos** y **Amigo Invisible**.
+
+---
+
+## 0. Bitácora de implementación (2026-12-23)
+
+Hecho en `main` (T105/T106):
+- [x] Documento único `groups/{gid}/state/ceremony` con un listener y reglas propias; subdocs privados `private/{giftId}` (autor/título, `revealed`).
+- [x] Tarjeta en Miembros para iniciar (cualquier miembro, gestor = quien inicia, elige abridor); en AI fija el número de regalos.
+- [x] Pestaña Entrega siempre disponible: en directo con punto verde y tarjetas «Abriendo regalos» en Tus grupos; en reposo con fecha/hora y «Todavía no está iniciada».
+- [x] Vistas gestor / abridor / espectador; abrir/desmarcar, añadir regalo, cambiar abridor, pasar gestión, finalizar, barra de progreso a ancho completo y contador centrado.
+- [x] Siguiente turno: elegir a mano o ruleta al azar; `playedUids` persistido, marca «Ya ha abierto» y ruleta excluye a los ya abiertos; confeti desde el botón al elegir a mano o acertar.
+- [x] Reyes: autor/título privados, veredicto Acertado/Fallado con nombre real. AI: sin títulos ni autores, contador, apuesta final y veredicto del regalante.
+- [x] Al cerrar: «Regalos revelados» en Deseos; archivo de grupo base (flag, badge, botón, bloqueo de ceremonia activa).
+- [x] Modo de entrega explícito en Configuración con confirmación que cierra la ceremonia activa; fecha de apertura en Configuración y recordatorio compacto en Deseos (≤2 días) con «Ver más información».
+- [x] Mensajes de error sin jerga de Firebase/Firestore; 402 tests, `tsc` y build verdes.
+
+Pendiente según la planificación:
+- [ ] Congelar de verdad todas las escrituras de un grupo archivado en todas las ramas de `firestore.rules` (hoy solo bloquea ceremonia activa y se avisa en UI).
+- [ ] Endurecer reglas para que un miembro no pueda alterar el contenido de la lista de regalos (títulos/estado abierto) al marcar apuestas; separar campos mutables o validar por campo.
+- [ ] Añadir los casos nuevos de `state/ceremony`, `private/{giftId}`, `playedUids` y archivado a `scripts/verify-rules.mjs` y pasar la suite.
+- [ ] Fidelidad a la preview: modal de sorteo animado nuevo («Tocar para abrir», confeti al pulsar, `drawSeen/{uid}` en Firestore) y tarjeta «Tu sorteo» en Miembros con badge de versión; pulido visual.
+- [ ] Fase 3: borrado definitivo de grupos archivados y unidad de dos personas en AI.
+- [ ] Despliegue de reglas y app (cuando lo pida el dueño); notificaciones push descartadas de momento por el dueño.
 
 ---
 

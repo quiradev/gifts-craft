@@ -89,6 +89,10 @@ export type GroupSettings = {
   teamGiftMode: TeamGiftMode;
   visibilityMode: VisibilityMode;
   wishlistMode: WishlistMode;
+  /** Recordatorio opcional de la apertura de regalos (epoch ms). No bloquea abrir antes. */
+  openingAt: number | null;
+  /** Elección explícita de ceremonia (owner/admin); null = automático según el modo del grupo. */
+  ceremonyMode: 'reyes' | 'amigo_invisible' | null;
 };
 
 export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
@@ -121,7 +125,7 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     allowSecretAliases: false,
     teamGiftMode: 'per_member',
     visibilityMode: 'hidden',
-    wishlistMode: 'flexible',
+    wishlistMode: 'flexible', openingAt: null, ceremonyMode: null,
   },
   all_to_all: {
     mode: 'all_to_all',
@@ -150,7 +154,7 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     allowSecretAliases: true,
     teamGiftMode: 'per_member',
     visibilityMode: 'visual',
-    wishlistMode: 'flexible',
+    wishlistMode: 'flexible', openingAt: null, ceremonyMode: null,
   },
   custom: {
     mode: 'custom',
@@ -179,7 +183,7 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     allowSecretAliases: true,
     teamGiftMode: 'per_member',
     visibilityMode: 'visual',
-    wishlistMode: 'flexible',
+    wishlistMode: 'flexible', openingAt: null, ceremonyMode: null,
   },
   birthday_pot: {
     mode: 'birthday_pot', topology: 'many_to_one', participantUnit: 'individual',
@@ -189,7 +193,7 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     minBudgetCents: null, budgetScope: 'recipient', budgetMode: 'flexible',
     maxSpendPerGiverCents: null, enableMoneyTracking: true, allowCollaborations: true,
     maxCollaboratorsPerGift: null, enableAssociations: false, enableCoordination: true,
-    allowSecretAliases: true, teamGiftMode: 'per_member', visibilityMode: 'visual', wishlistMode: 'flexible',
+    allowSecretAliases: true, teamGiftMode: 'per_member', visibilityMode: 'visual', wishlistMode: 'flexible', openingAt: null, ceremonyMode: null,
   },
   blind_bag: {
     mode: 'blind_bag', topology: 'unassigned', participantUnit: 'individual',
@@ -199,7 +203,7 @@ export const DEFAULT_PRESETS: Record<GameMode, GroupSettings> = {
     minBudgetCents: null, budgetScope: 'gift', budgetMode: 'flexible',
     maxSpendPerGiverCents: null, enableMoneyTracking: false, allowCollaborations: true,
     maxCollaboratorsPerGift: null, enableAssociations: false, enableCoordination: true,
-    allowSecretAliases: true, teamGiftMode: 'per_member', visibilityMode: 'visual', wishlistMode: 'free_ideas',
+    allowSecretAliases: true, teamGiftMode: 'per_member', visibilityMode: 'visual', wishlistMode: 'free_ideas', openingAt: null, ceremonyMode: null,
   },
 };
 
@@ -318,6 +322,16 @@ export function normalizeSettings(input: Partial<GroupSettings>): GroupSettings 
   const mode = requestedMode && GAME_MODES.includes(requestedMode) ? requestedMode : 'custom';
   const base = DEFAULT_PRESETS[mode];
   const settings: GroupSettings = { ...base, ...input, mode };
+  if (
+    typeof settings.openingAt !== 'number' ||
+    !Number.isFinite(settings.openingAt) ||
+    settings.openingAt <= 0
+  ) {
+    settings.openingAt = null;
+  }
+  if (settings.ceremonyMode !== 'reyes' && settings.ceremonyMode !== 'amigo_invisible') {
+    settings.ceremonyMode = null;
+  }
 
   // Backfill the v2 dimensions once at the read/write boundary. Legacy groups retain the
   // semantics of their old budgetScope; new presets use their canonical topology defaults.

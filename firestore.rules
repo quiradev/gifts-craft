@@ -334,6 +334,48 @@ service cloud.firestore {
       return exists(ref) && uid() in get(ref).data.get('memberUids', []);
     }
 
+    // Estado de la entrega de regalos en vivo (`groups/{gid}/state/ceremony`). Un solo documento
+    // público que escuchan todos los móviles; la forma se valida aquí para que nadie cuele mapas
+    // raros en la lista de regalos ni nombres fuera del grupo.
+    function validCeremony(gid, data) {
+      return data.active is bool
+        && (data.active == false || groupData(gid).get('archived', false) != true)
+        && data.mode in ['reyes', 'amigo_invisible']
+        && data.openerId is string
+        && data.openerId.size() > 0
+        && data.managerId is string
+        && data.managerId.size() > 0
+        && groupData(gid).memberUids.hasAll([data.openerId, data.managerId])
+        && data.gifts is list
+        && data.gifts.size() <= 100
+        && (data.get('aiFinalGuessId', null) == null
+            || (data.aiFinalGuessId is string && groupData(gid).memberUids.hasAll([data.aiFinalGuessId])))
+        && data.get('aiFinalRevealed', false) is bool
+        && (data.get('aiFinalCorrect', null) == null || data.aiFinalCorrect is bool)
+        && data.get('playedUids', []) is list
+        && data.get('playedUids', []).size() <= 100
+        && data.updatedAt is timestamp
+        && data.keys().hasOnly([
+             'active', 'mode', 'openerId', 'managerId', 'gifts',
+             'aiFinalGuessId', 'aiFinalRevealed', 'aiFinalCorrect', 'playedUids', 'updatedAt',
+           ]);
+    }
+
+    function ceremonyManager(gid) {
+      let ref = /databases/$(database)/documents/groups/$(gid)/state/ceremony;
+      return exists(ref) && get(ref).data.get('managerId', '') == uid();
+    }
+
+    function validCeremonyPrivate(gid, data) {
+      return data.fromId is string
+        && data.fromId.size() > 0
+        && groupData(gid).memberUids.hasAll([data.fromId])
+        && (data.get('title', null) == null
+            || (data.title is string && data.title.size() <= 200))
+        && data.get('revealed', false) is bool
+        && data.keys().hasOnly(['fromId', 'title', 'revealed']);
+    }
+
     function validAssociationShape(data) {
       return data.fromUnitId is string
         && data.fromUnitId.size() > 0
@@ -526,7 +568,7 @@ service cloud.firestore {
       allow update: if isAdmin(gid)
         && changedKeys().hasOnly([
              'settings', 'exclusions', 'assignmentsDrawnAt', 'assignmentsRevealedAt', 'assignmentsId',
-             'adminUids', 'name', 'inviteCode', 'updatedAt',
+             'adminUids', 'name', 'inviteCode', 'updatedAt', 'archived', 'archivedAt', 'archivedBy',
            ])
         && settingsValid();
 
@@ -783,6 +825,45 @@ service cloud.firestore {
         allow delete: if isMember(gid)
           && inTeam(gid, teamId)
           && (uid() == resource.data.get('authorUid', '') || isAdmin(gid));
+      }
+    }
+
+    match /groups/{gid}/state/ceremony {
+      allow read: if isMember(gid);
+
+      // Cualquier miembro puede abrir la entrega y queda como gestor; actualizan su gestor, un
+      // admin o quien abre (marcar regalos), y un miembro puede empezar de cero si estaba cerrada.
+      allow create: if isMember(gid)
+        && request.resource.data.managerId == uid()
+        && validCeremony(gid, request.resource.data);
+
+      allow update: if isMember(gid)
+        && validCeremony(gid, request.resource.data)
+        && (isAdmin(gid)
+          || resource.data.managerId == uid()
+          || (request.resource.data.managerId == uid() && resource.data.active == false)
+          // El abridor y cualquier miembro que esté mirando pueden marcar aperturas y apuestas
+          // sin tocar el turno, el abridor ni el número de regalos. Cerrar o cambiar de turno
+          // sigue siendo del gestor, del owner o de un admin.
+          || (request.resource.data.active == resource.data.active
+              && request.resource.data.openerId == resource.data.openerId
+              && request.resource.data.managerId == resource.data.managerId
+              && request.resource.data.mode == resource.data.mode
+              && request.resource.data.gifts.size() == resource.data.gifts.size()));
+
+      allow delete: if isAdmin(gid);
+
+      // Subdocumento privado por regalo: autor y título. Lo leen el autor y un owner/admin
+      // (para resolver la apuesta); el gestor no, así no ve autores mientras coordina.
+      match /private/{giftId} {
+        allow read: if isMember(gid)
+          && (isAdmin(gid) || resource.data.fromId == uid());
+
+        allow create, update: if isMember(gid)
+          && (isAdmin(gid) || ceremonyManager(gid))
+          && validCeremonyPrivate(gid, request.resource.data);
+
+        allow delete: if isMember(gid) && (isAdmin(gid) || ceremonyManager(gid));
       }
     }
 

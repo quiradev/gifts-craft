@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { normalizeInviteCode } from '../lib/invite';
 
-export type GroupTab = 'wishes' | 'draw' | 'expenses' | 'associations' | 'members' | 'settings';
+export type GroupTab = 'wishes' | 'draw' | 'expenses' | 'associations' | 'members' | 'ceremony' | 'settings';
 
 export type Route =
   | { name: 'home' }
@@ -10,7 +10,7 @@ export type Route =
   | { name: 'join'; code: string }
   | { name: 'group'; groupId: string; tab: GroupTab; memberUid?: string; secretRoom?: boolean; teamId?: string; teamRoom?: boolean };
 
-const TABS: GroupTab[] = ['wishes', 'draw', 'expenses', 'associations', 'members', 'settings'];
+const TABS: GroupTab[] = ['wishes', 'draw', 'expenses', 'associations', 'members', 'ceremony', 'settings'];
 
 /**
  * Hash routing: GitHub Pages serves static files only, so `#/g/abc/wishes` needs no server

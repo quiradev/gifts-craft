@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useI18n } from '../../i18n';
+import type { CeremonyState } from '../../lib/ceremony';
 import { useRoomCounts } from '../../lib/useRoomCount';
 import { Icon } from '../../components/Icon';
 import { AvoidBoard } from '../../components/AvoidBoard';
@@ -35,6 +36,7 @@ export function WishesTab({
   customImages,
   hiddenForMe,
   gate,
+  ceremony = null,
   onWatchWish,
   onError,
   onInfo,
@@ -66,6 +68,8 @@ export function WishesTab({
    * the assigned recipient's list is visible (`lib/drawGate.ts`).
    */
   gate: WishListGate;
+  /** Ceremonia actual: en directo pinta el recordatorio en verde; cerrada enseña lo revelado. */
+  ceremony?: CeremonyState | null;
   /** Opens the buyer-space listener for one wish; the card calls it when it scrolls in. */
   onWatchWish: (wishId: string) => void;
   onError: (message: string) => void;
@@ -133,6 +137,14 @@ export function WishesTab({
     gate.kind === 'assigned'
       ? collective?.targetTeam?.name || namesOf(gate.recipientUids) || namesByUid.get(gate.recipientUid) || ''
       : '';
+  const openingAt = settings.openingAt;
+  const openingDiff = openingAt !== null ? openingAt - Date.now() : null;
+  const openingDue = openingAt !== null && Date.now() >= openingAt;
+  /** En Deseos solo es un recordatorio discreto cuando falta día o dos (o es el día). */
+  const openingSoon =
+    openingDiff !== null &&
+    openingDiff <= 2 * 24 * 60 * 60 * 1000 &&
+    openingDiff >= -12 * 60 * 60 * 1000;
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
@@ -159,6 +171,72 @@ export function WishesTab({
           </button>
         </div>
       </div>
+
+      {openingSoon ? (
+        <section
+          className={`flex flex-wrap items-center gap-3 rounded-2xl border p-3 ${
+            openingDue ? 'border-primary/50 bg-primary-soft' : 'border-border bg-surface'
+          }`}
+        >
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-soft text-primary">
+            <Icon name="card_giftcard" size={20} />
+          </span>
+          <p className="min-w-0 flex-1 text-sm font-semibold">
+            {openingDue ? t('wishes.opening.due') : t('wishes.opening.soon')}
+          </p>
+          <a
+            href={`#/g/${groupId}/ceremony`}
+            className="touch-target inline-flex items-center rounded-xl border border-border px-3 py-2 text-sm font-semibold text-secondary"
+          >
+            {t('wishes.opening.moreInfo')}
+          </a>
+        </section>
+      ) : null}
+
+      {ceremony && !ceremony.active && ceremony.gifts.length > 0 ? (
+        <section className="space-y-3 rounded-2xl border border-border bg-surface p-4">
+          <p className="text-sm font-semibold">{t('wishes.revealed.title')}</p>
+          <ul className="space-y-2">
+            {ceremony.gifts.map((gift, index) => (
+              <li key={gift.id} className="rounded-xl border border-border p-3">
+                <p className="font-semibold">
+                  {ceremony.mode === 'reyes'
+                    ? gift.title ?? t('ceremony.giftNumber', { n: index + 1 })
+                    : t('ceremony.giftNumber', { n: index + 1 })}
+                </p>
+                <p className="text-xs text-muted">
+                  {t('wishes.revealed.for', { name: namesByUid.get(ceremony.openerId) ?? '—' })}
+                  {gift.giverId
+                    ? ` · ${t('wishes.revealed.from', { name: namesByUid.get(gift.giverId) ?? '—' })}`
+                    : ''}
+                </p>
+                {gift.guessedById ? (
+                  <p
+                    className={`mt-1 text-xs font-semibold ${
+                      gift.correct ? 'text-success' : 'text-danger'
+                    }`}
+                  >
+                    {gift.correct
+                      ? t('ceremony.guessCorrect', {
+                          name: namesByUid.get(gift.giverId ?? '') ?? namesByUid.get(gift.guessedById) ?? '—',
+                        })
+                      : t('ceremony.guessWrong', {
+                          name: namesByUid.get(gift.giverId ?? '') ?? namesByUid.get(gift.guessedById) ?? '—',
+                        })}
+                  </p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          {ceremony.mode === 'amigo_invisible' && ceremony.aiFinalGuessId ? (
+            <p className="text-sm text-muted">
+              {t('ceremony.aiGuessRecorded', {
+                name: namesByUid.get(ceremony.aiFinalGuessId) ?? '—',
+              })}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
 
       {gate.kind === 'locked' ? <ListLock reason="untilDraw" /> : null}
 

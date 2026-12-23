@@ -24,6 +24,15 @@ import { useAssociations } from '../lib/useAssociations';
 import { MemberPage } from './group/MemberPage';
 import { SecretRoom } from './group/SecretRoom';
 import { TeamRoom } from './group/TeamRoom';
+import { CeremonyIdle, CeremonyScreen } from './group/CeremonyScreen';
+import { subscribeCeremony, startCeremony, saveCeremonyPrivate } from '../data/ceremony';
+import {
+  buildCeremonyGifts,
+  buildCeremonyPrivateGifts,
+  ceremonyModeFor,
+  startCeremonyState,
+} from '../lib/ceremony';
+import type { CeremonyState } from '../lib/ceremony';
 import { coordinationAvailable } from '../lib/coordination';
 import { canViewMemberList, wishListGate } from '../lib/drawGate';
 import { collectiveContext } from '../lib/collectiveMode';
@@ -138,6 +147,7 @@ export function GroupView({
   /** Lo que el sorteo me ha asignado; solo lo sé yo, ni el creador ni los admins leen esto. */
   const [myRecipients, setMyRecipients] = useState<string[]>([]);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [ceremony, setCeremony] = useState<CeremonyState | null>(null);
   const [removed, setRemoved] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'error' | 'info' } | null>(null);
 
@@ -164,6 +174,8 @@ export function GroupView({
       cancelled = true;
     };
   }, [groupId, user]);
+
+  useEffect(() => subscribeCeremony(groupId, setCeremony), [groupId]);
 
   useEffect(
     () =>
@@ -517,8 +529,34 @@ export function GroupView({
   const isAdmin = role !== 'member';
   const viewerName = namesByUid.get(viewerUid) ?? user?.displayName ?? '';
   const exclusionCount = group.exclusions?.length ?? 0;
-  const tabs = visibleTabs(group.settings, exclusionCount, { isAdmin });
-  const activeTab = resolveTab(tab, group.settings, exclusionCount, { isAdmin });
+  const baseTabs = visibleTabs(group.settings, exclusionCount, { isAdmin });
+  // La pestaña Entrega está siempre disponible: en reposo muestra la fecha prevista y que aún
+  // no se ha iniciado; mientras hay ceremonia, la partida en vivo.
+  const tabs = [...baseTabs, 'ceremony' as const];
+  const resolvedTab = resolveTab(tab, group.settings, exclusionCount, { isAdmin });
+  const activeTab = tab === 'ceremony' ? ('ceremony' as const) : resolvedTab;
+  const startCeremonyHere = async (openerUid: string, giftCount = 1) => {
+    const mode = ceremonyModeFor(group.settings);
+    let gifts = buildCeremonyGifts(visibleWishes, openerUid, mode);
+    // En amigo invisible las listas ajenas no se leen: el gestor fija el número de regalos
+    // (contador) al iniciar; se crean genéricos sin título ni autor.
+    if (mode === 'amigo_invisible') {
+      const count = Math.max(1, Math.min(20, Math.floor(giftCount)));
+      gifts = Array.from({ length: count }, (_, index) => ({
+        id: `gift-${Date.now()}-${index + 1}`,
+        opened: false,
+        guessedById: null,
+      }));
+    }
+    await startCeremony(
+      group.id,
+      startCeremonyState({ mode, managerId: viewerUid, openerId: openerUid, gifts }),
+    );
+    await saveCeremonyPrivate(
+      group.id,
+      buildCeremonyPrivateGifts(visibleWishes, openerUid, mode),
+    ).catch(() => undefined);
+  };
 
   /**
    * One member's page is a route, not a dialog: `#/g/<id>/m/<uid>`. It renders instead of the
@@ -662,7 +700,12 @@ export function GroupView({
           money and a roster only for admins, say), the bar would be one button pointing at the page
           you are already on. It comes back by itself the moment a second section applies. */}
       {removed || settingsView || tabs.length <= 1 ? null : (
-        <GroupTabs groupId={groupId} tabs={tabs} activeTab={activeTab} />
+        <GroupTabs
+          groupId={groupId}
+          tabs={tabs}
+          activeTab={activeTab}
+          ceremonyActive={ceremony?.active === true}
+        />
       )}
 
       <div className={`flex flex-col gap-5 ${motion}`}>
@@ -688,6 +731,7 @@ export function GroupView({
             customImages={customImages}
             hiddenForMe={hiddenForMe}
             gate={gate}
+            ceremony={ceremony}
             onWatchWish={watchWish}
             onError={(message) => setToast({ message, tone: 'error' })}
             onInfo={(message) => setToast({ message, tone: 'info' })}
@@ -715,6 +759,27 @@ export function GroupView({
           />
         ) : null}
 
+        {activeTab === 'ceremony' ? (
+          ceremony?.active ? (
+            <CeremonyScreen
+              groupId={groupId}
+              ceremony={ceremony}
+              members={members}
+              wishes={visibleWishes}
+              viewerUid={viewerUid}
+              isAdmin={isAdmin}
+              assignmentsId={group.assignmentsId}
+              onError={(message) => setToast({ message, tone: 'error' })}
+            />
+          ) : (
+            <CeremonyIdle
+              groupId={groupId}
+              openingAt={group.settings.openingAt}
+              hasRevealed={!!ceremony && !ceremony.active && ceremony.gifts.length > 0}
+            />
+          )
+        ) : null}
+
         {activeTab === 'members' ? (
           <MembersTab
             group={group}
@@ -724,6 +789,8 @@ export function GroupView({
             canRemove={!removed && isAdmin}
             wishes={visibleWishes}
             frozen={removed}
+            ceremony={ceremony}
+            onStartCeremony={startCeremonyHere}
             onError={(message) => setToast({ message, tone: 'error' })}
             onLeft={() => navigate('/')}
             onRemoved={(name) => setToast({ message: t('members.removedToast', { name }), tone: 'info' })}
@@ -821,6 +888,7 @@ export function GroupView({
             isAdmin={isAdmin}
             isOwner={role === 'owner'}
             frozen={removed}
+            ceremony={ceremony}
             onError={(message) => setToast({ message, tone: 'error' })}
             onSaved={() => setToast({ message: t('common.saved'), tone: 'info' })}
             onDeleted={() => navigate('/')}

@@ -10,6 +10,7 @@ const LABELS: Record<GroupTab, TranslationKey> = {
   expenses: 'tab.expenses',
   associations: 'tab.associations',
   members: 'tab.members',
+  ceremony: 'tab.ceremony',
   settings: 'tab.settings',
 };
 
@@ -21,12 +22,13 @@ const LABELS: Record<GroupTab, TranslationKey> = {
  * `partner_exchange` does not exist in the bundled Material Icons font (it is a Material Symbols
  * addition), so the closest glyph that *does* exist wins.
  */
-const ICONS: Record<GroupTab, 'redeem' | 'casino' | 'payments' | 'handshake' | 'groups' | 'settings'> = {
+const ICONS: Record<GroupTab, 'redeem' | 'casino' | 'payments' | 'handshake' | 'groups' | 'card_giftcard' | 'settings'> = {
   wishes: 'redeem',
   draw: 'casino',
   expenses: 'payments',
   associations: 'handshake',
   members: 'groups',
+  ceremony: 'card_giftcard',
   settings: 'settings',
 };
 
@@ -97,11 +99,13 @@ export function GroupTabs({
   groupId,
   tabs,
   activeTab,
+  ceremonyActive = false,
   className = '',
 }: {
   groupId: string;
   tabs: GroupTab[];
   activeTab: GroupTab;
+  ceremonyActive?: boolean;
   className?: string;
 }) {
   const { t } = useI18n();
@@ -128,13 +132,19 @@ export function GroupTabs({
                 button is what made the bar look heavy. Colour and shape both say which tab is on,
                 so the state is never colour alone. */}
             <span
-              className={`grid size-11 place-items-center rounded-full ${
+              className={`relative grid size-11 place-items-center rounded-full ${
                 activeTab === id
                   ? 'bg-primary-soft text-primary'
                   : 'text-muted hover:text-secondary'
               } sm:size-auto sm:rounded-none sm:bg-transparent sm:text-inherit`}
             >
               <Icon name={ICONS[id]} size={24} />
+              {id === 'ceremony' && ceremonyActive ? (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1 right-1 size-2.5 rounded-full bg-success ring-2 ring-surface motion-safe:animate-pulse sm:top-0 sm:right-0"
+                />
+              ) : null}
             </span>
             {/* Icon only on a phone, but the name stays in the tree for a screen reader: `hidden`
                 would take the label out of the accessibility tree on mobile as well. */}

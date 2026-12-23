@@ -3,6 +3,7 @@ import { useI18n } from '../i18n';
 import { useAuth } from '../auth/AuthProvider';
 import { AppError, joinGroupByCode, subscribeGroups } from '../data/groups';
 import type { Group } from '../data/groups';
+import { subscribeCeremony } from '../data/ceremony';
 import { navigate } from '../app/router';
 
 export function Dashboard() {
@@ -13,6 +14,7 @@ export function Dashboard() {
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [liveGroups, setLiveGroups] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!user) return;
@@ -25,6 +27,25 @@ export function Dashboard() {
       () => setLoadError(t('state.loadFailed')),
     );
   }, [user, t]);
+
+  const groupIds = groups.map((group) => group.id).join(',');
+
+  useEffect(() => {
+    if (!groupIds) {
+      setLiveGroups({});
+      return;
+    }
+    const unsubs = groupIds.split(',').map((groupId) =>
+      subscribeCeremony(groupId, (state) => {
+        setLiveGroups((current) => {
+          const active = state?.active === true;
+          if (current[groupId] === active) return current;
+          return { ...current, [groupId]: active };
+        });
+      }),
+    );
+    return () => unsubs.forEach((unsubscribe) => unsubscribe());
+  }, [groupIds]);
 
   if (!user) return null;
 
@@ -81,19 +102,42 @@ export function Dashboard() {
         </div>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {groups.map((group) => (
-            <li key={group.id}>
-              <a
-                href={`#/g/${group.id}`}
-                className="block rounded-2xl border border-border bg-surface p-4 transition-shadow hover:shadow-[0_1px_2px_rgba(27,42,47,.06),0_4px_12px_rgba(27,42,47,.04)]"
-              >
-                <p className="font-semibold">{group.name}</p>
-                <p className="mt-1 text-sm text-muted">
-                  {group.memberCount} · <span className="numeric">{group.inviteCode}</span>
-                </p>
-              </a>
-            </li>
-          ))}
+          {groups.map((group) => {
+            const live = liveGroups[group.id] === true;
+            return (
+              <li key={group.id}>
+                <a
+                  href={`#/g/${group.id}${live ? '/ceremony' : ''}`}
+                  className={`block rounded-2xl border p-4 transition-shadow hover:shadow-[0_1px_2px_rgba(27,42,47,.06),0_4px_12px_rgba(27,42,47,.04)] ${
+                    live ? 'border-success/60 bg-success/10' : 'border-border bg-surface'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-semibold">
+                      {group.name}
+                      {group.archived ? (
+                        <span className="ml-2 rounded-full bg-neutral px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-muted">
+                          {t('dashboard.archived')}
+                        </span>
+                      ) : null}
+                    </p>
+                    {live ? (
+                      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-success/15 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-success">
+                        <span
+                          aria-hidden="true"
+                          className="inline-block size-2 rounded-full bg-success motion-safe:animate-pulse"
+                        />
+                        {t('ceremony.groupLive')}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-1 text-sm text-muted">
+                    {group.memberCount} · <span className="numeric">{group.inviteCode}</span>
+                  </p>
+                </a>
+              </li>
+            );
+          })}
         </ul>
       )}
 

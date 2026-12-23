@@ -1,6 +1,11 @@
 # GiftsCraft — Modo «abrir regalos»
 
-Estado: **especificado, no construido** (2026-12-13). Tarjetas: **T65** (núcleo: estado,
+> **Sustituido en ruta y estado (2026-12-23).** La entrega de regalos se implementa con el diseño
+> consolidado de `docs/specs/amigo-invisible-celebracion.md`: `groups/{gid}/state/ceremony` (no
+> `reveal/state`), tarjeta en Miembros y pestaña dinámica «Entrega» (T105). Este documento se
+> conserva como referencia histórica del primer diseño.
+
+Estado: **especificado, no construido** (2026-12-13) — superado por la ceremonia de 2026-12-17. Tarjetas: **T65** (núcleo: estado,
 congelación y pantalla compartida), **T66** (adivinar quién regaló, con puntuación), **T67**
 (navegación del grupo: barra inferior / botón) y **T68** (ajustes como pantalla propia con
 «Volver» y transición). Las cuatro están en el backlog **sin poder iniciarse**.

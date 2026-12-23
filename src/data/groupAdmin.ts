@@ -135,6 +135,20 @@ export function normalizeAvoid(entries: string[]): string[] {
  * So the rename is one batch: the group and its invite, or the card would keep announcing the
  * old name for ever.
  */
+export async function setGroupArchived(
+  groupId: string,
+  actorUid: string,
+  archived: boolean,
+): Promise<void> {
+  const firestore = requireDb();
+  await updateDoc(doc(firestore, 'groups', groupId), {
+    archived,
+    archivedAt: serverTimestamp(),
+    archivedBy: actorUid,
+    updatedAt: serverTimestamp(),
+  });
+}
+
 export async function updateGroupName(
   groupId: string,
   name: string,
