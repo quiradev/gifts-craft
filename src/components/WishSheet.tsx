@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
+import type { TranslationKey } from '../i18n';
 import { candidateReaders } from '../lib/audience';
 import { Sheet, inputClass } from './Sheet';
 import { Icon } from './Icon';
@@ -177,14 +178,11 @@ export function WishSheet({
   const gifting = recipientUid !== viewerUid;
   const isIdea = wish?.type === 'idea';
   /** An idea has no buyer space, so the photo and the price do not exist for one. */
-  const restricted = visibility !== 'group' && (gifting || wish?.type === 'idea');
+  const restricted = visibility !== 'group';
   /** `null` while the probe is in flight: the open option stays available until it says no. */
   const openAllowed = surprisesAllowed !== false;
-  const effectiveVisibility: IdeaVisibility = !gifting
-    ? 'group'
-    : visibility === 'group' && !openAllowed
-      ? 'secret'
-      : visibility;
+  const effectiveVisibility: IdeaVisibility =
+    visibility === 'group' && gifting && !openAllowed ? 'secret' : visibility;
   const viewerUids = normalizeViewerUids(
     [viewerUid, ...viewers],
     viewerUid,
@@ -481,19 +479,27 @@ export function WishSheet({
    * for is never on the list — the path already keeps them out, and the checklist does not offer
    * them, so the two cannot disagree.
    */
-  const visibilityField = !gifting ? null : (
+  const visibilityField = (
     <fieldset className="rounded-xl border border-border p-3">
       <legend className="px-1 text-sm font-semibold">{t('wishForm.visibility')}</legend>
-      <p className="mb-2 text-xs text-muted">{t('wishForm.visibilityHint')}</p>
+      <p className="mb-2 text-xs text-muted">
+        {t(gifting ? 'wishForm.visibilityHint' : 'wishForm.visibilityOwnHint')}
+      </p>
       <div className="space-y-2">
         {(
-          [
-            ['secret', 'wishForm.visibilitySecret', 'wishForm.visibilitySecretHint'],
-            ['selected', 'wishForm.visibilitySelected', 'wishForm.visibilitySelectedHint'],
-            ['group', 'wishForm.visibilityGroup', 'wishForm.visibilityGroupHint'],
-          ] as const
+          (gifting
+            ? [
+                ['secret', 'wishForm.visibilitySecret', 'wishForm.visibilitySecretHint'],
+                ['selected', 'wishForm.visibilitySelected', 'wishForm.visibilitySelectedHint'],
+                ['group', 'wishForm.visibilityGroup', 'wishForm.visibilityGroupHint'],
+              ]
+            : [
+                ['secret', 'wishForm.visibilitySecret', 'wishForm.visibilitySecretHint'],
+                ['selected', 'wishForm.visibilitySelected', 'wishForm.visibilitySelectedHint'],
+                ['group', 'wishForm.visibilityOwnGroup', 'wishForm.visibilityOwnGroupHint'],
+              ]) as readonly (readonly [IdeaVisibility, TranslationKey, TranslationKey])[]
         ).map(([value, label, hint]) => {
-          const disabled = value === 'group' && !openAllowed;
+          const disabled = value === 'group' && gifting && !openAllowed;
           return (
             <label
               key={value}
@@ -541,7 +547,9 @@ export function WishSheet({
                 <span className="truncate">{candidate.displayName}</span>
               </label>
             ))}
-          <p className="pt-1 text-xs text-muted">{t('wishForm.viewersHint')}</p>
+          <p className="pt-1 text-xs text-muted">
+            {t(gifting ? 'wishForm.viewersHint' : 'wishForm.viewersOwnHint')}
+          </p>
         </div>
       ) : null}
       {(() => {
@@ -555,7 +563,9 @@ export function WishSheet({
               ? readerNames.length > 0
                 ? t('wishForm.whoSeesSelected', { names: readerNames.join(', ') })
                 : t('wishForm.whoSeesSelectedNone')
-              : t('wishForm.whoSeesGroup', { name: recipientName });
+              : gifting
+                ? t('wishForm.whoSeesGroup', { name: recipientName })
+                : t('wishForm.whoSeesOwnGroup');
         return (
           <div className="mt-3 rounded-xl border border-dashed border-border bg-neutral/40 p-3">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
@@ -578,7 +588,7 @@ export function WishSheet({
                     ? t('wishes.visibility.secret')
                     : effectiveVisibility === 'selected'
                       ? t('wishes.visibility.selected', { count: viewerUids.length })
-                      : t('wishes.visibility.surprise')}
+                      : t(gifting ? 'wishes.visibility.surprise' : 'wishes.visibility.public')}
                 </span>
               </span>
             </div>

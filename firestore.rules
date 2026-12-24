@@ -1670,12 +1670,11 @@ service cloud.firestore {
       // The viewers, and nobody else. Not the recipient (the path already says so, and the list
       // is checked again: a list that lies must not open the box), not an admin.
       allow read: if isMember(gid)
-        && uid() != rid
+        && (uid() != rid || resource.data.get('createdByUid', '') == uid())
         && uid() in resource.data.get('viewerUids', [])
         && canReadRecipientList(gid, rid);
 
       allow create: if canWriteMember(gid)
-        && uid() != rid
         && canReadRecipientList(gid, rid)
         && request.resource.data.createdByUid == uid()
         && request.resource.data.recipientUid == rid
@@ -1694,7 +1693,6 @@ service cloud.firestore {
       // Its author rewrites it, the viewer list included: who knows is the author's promise to
       // the people they told. An admin is absent, as over every wish (T49).
       allow update: if canWriteMember(gid)
-        && uid() != rid
         && canReadRecipientList(gid, rid)
         && uid() == resource.data.createdByUid
         && changedKeys().hasOnly([
@@ -1711,20 +1709,18 @@ service cloud.firestore {
               && groupData(gid).memberUids.hasAll(request.resource.data.viewerUids)))
       // The author takes their own idea back; an admin moderates without ever reading it.
       allow delete: if isMember(gid)
-        && uid() != rid
         && (uid() == resource.data.createdByUid || isAdmin(gid));
 
       // Foto de la idea: mismo documento aparte que en un deseo normal; la leen sus lectores
-      // (viewerUids) y la escribe su autor.
+      // (viewerUids) y la escribe su autor, también en una idea propia.
       match /media/{mediaId} {
         allow read: if isMember(gid)
-          && uid() != rid
+          && (uid() != rid || get(/databases/$(database)/documents/groups/$(gid)/recipientWishes/$(rid)/ideas/$(ideaId)).data.createdByUid == uid())
           && canReadRecipientList(gid, rid)
           && uid() in get(/databases/$(database)/documents/groups/$(gid)/recipientWishes/$(rid)/ideas/$(ideaId)).data.get('viewerUids', []);
 
         allow create, update: if canWriteMember(gid)
           && mediaId == 'photo'
-          && uid() != rid
           && canReadRecipientList(gid, rid)
           && uid() == get(/databases/$(database)/documents/groups/$(gid)/recipientWishes/$(rid)/ideas/$(ideaId)).data.createdByUid
           && request.resource.data.keys().hasOnly(['dataUrl', 'width', 'height', 'updatedAt'])
@@ -1733,7 +1729,6 @@ service cloud.firestore {
           && request.resource.data.dataUrl.matches('data:image/(jpeg|png|webp);base64,.+');
 
         allow delete: if isMember(gid)
-          && uid() != rid
           && (uid() == get(/databases/$(database)/documents/groups/$(gid)/recipientWishes/$(rid)/ideas/$(ideaId)).data.createdByUid
               || isAdmin(gid));
       }

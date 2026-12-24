@@ -422,6 +422,13 @@ export const es: Record<keyof typeof en, string> = {
   'wishForm.whoSeesSelected': 'La veréis: tú y {names}.',
   'wishForm.whoSeesSelectedNone': 'Solo tú por ahora; marca a alguien para compartirla.',
   'wishForm.whoSeesGroup': 'La verá todo el grupo menos {name}.',
+  'wishForm.visibilityOwnHint':
+    'Tu lista: puedes dejarlo público para el grupo, solo para ti o solo para algunas personas.',
+  'wishForm.visibilityOwnGroup': 'Todo el grupo',
+  'wishForm.visibilityOwnGroupHint': 'Tu lista normal: la ve todo el grupo.',
+  'wishForm.viewersOwnHint': 'Tú estás siempre en la lista; marca a quién más se lo enseñas.',
+  'wishForm.whoSeesOwnGroup': 'La verá todo el grupo.',
+  'wishes.visibility.public': 'Pública · grupo',
   'wishForm.visibility': 'Quién puede verlo',
   'wishForm.visibilityHint':
     'Nunca aparece en la lista de la persona a la que va: solo en la de quienes marques aquí.',

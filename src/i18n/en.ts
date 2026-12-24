@@ -416,6 +416,13 @@ export const en = {
   'wishForm.whoSeesSelected': 'Visible to: you and {names}.',
   'wishForm.whoSeesSelectedNone': 'Only you for now; tick someone to share it.',
   'wishForm.whoSeesGroup': 'Everyone in the group except {name} will see it.',
+  'wishForm.visibilityOwnHint':
+    'Your list: keep it public for the group, only for you, or only for some people.',
+  'wishForm.visibilityOwnGroup': 'Whole group',
+  'wishForm.visibilityOwnGroupHint': 'Your normal list: everyone in the group can see it.',
+  'wishForm.viewersOwnHint': 'You are always on the list; tick who else may see it.',
+  'wishForm.whoSeesOwnGroup': 'Everyone in the group will see it.',
+  'wishes.visibility.public': 'Public · group',
   'wishForm.visibility': 'Who can see it',
   'wishForm.visibilityHint':
     'It never appears in the list of the person it is for — only in the lists of the people you pick here.',

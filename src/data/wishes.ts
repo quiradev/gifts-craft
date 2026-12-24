@@ -281,6 +281,20 @@ export function subscribeWishes(
       listen(collection(firestore, 'groups', groupId, 'wishes'), 'wishes', 'wishes', true),
     );
   }
+  // Ideas propias restringidas: viven en el bucket de su propia lista (recipient == autor) y se
+  // consultan por autor + viewerUids para que la regla sea demostrable.
+  unsubs.push(
+    listen(
+      query(
+        collection(firestore, 'groups', groupId, 'recipientWishes', scope.viewerUid, 'ideas'),
+        where('viewerUids', 'array-contains', scope.viewerUid),
+        where('createdByUid', '==', scope.viewerUid),
+      ),
+      `ideas/${scope.viewerUid}`,
+      `ideas/${scope.viewerUid}`,
+      false,
+    ),
+  );
   for (const recipientUid of otherRecipients) {
     // The viewer's own bucket is not queried: it is theirs to fill, not to read, and asking for it
     // is the one query the rules deny. Both routes under somebody else's recipient are read:
@@ -362,7 +376,7 @@ export async function createWish(groupId: string, draft: WishDraft): Promise<str
   // surprise cannot leave the count lying. (It is its own document and not a field on the member
   // record because the members block of the rules is already at Firestore's expression ceiling;
   // see `TASKS.md` T83.)
-  if (surprise || idea) {
+  if ((surprise || idea) && draft.recipientUid !== draft.createdByUid) {
     batch.set(hiddenRef(groupId, draft.recipientUid), hiddenDelta(1), { merge: true });
   }
 
@@ -904,6 +918,7 @@ export async function moveWishVisibility(input: {
   };
   const sourcePath = wishDocPath(groupId, wish);
   const targetPath = wishDocPath(groupId, ref);
+  const own = wish.recipientUid === wish.createdByUid;
 
   // Same route: only the list of viewers changes, and that is a field write the author owns.
   if (sourcePath === targetPath) {
@@ -925,14 +940,14 @@ export async function moveWishVisibility(input: {
   const batch = writeBatch(firestore);
   batch.set(doc(firestore, targetPath), {
     ...face,
-    audience: 'buyers',
+    audience: target.kind === 'idea' || !own ? 'buyers' : 'group',
     ...(target.kind === 'idea' ? { type: 'idea', viewerUids: target.viewerUids } : {}),
     updatedAt: serverTimestamp(),
   });
   // A surprise needs a buyer space; an idea must not have one. Moving to `surprises` therefore
   // carries the old state when there is one and seeds an empty one when there is not (an idea
   // never had a price or a buyer), and moving to `ideas` removes it with the rest of the source.
-  if (target.kind === 'surprise') {
+  if (target.kind !== 'idea') {
     batch.set(
       doc(firestore, `${targetPath}/private/state`),
       stateSnap.exists()
@@ -940,7 +955,7 @@ export async function moveWishVisibility(input: {
         : {
             recipientUid: wish.recipientUid,
             status: 'available',
-            isSurprise: true,
+            isSurprise: !own,
             priceCents: null,
             reservedByUid: null,
             buyers: [],
