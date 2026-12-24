@@ -112,6 +112,7 @@ const { subscribeWishes, confirmBought, reopenPurchase, leaveWish, setSharing, d
 
 const WISHES = 'groups/g1/wishes';
 const FIRST = 'groups/g1/wishes/w1/private/state';
+const OWN_IDEAS = 'groups/g1/recipientWishes/ana/ideas?viewerUids:ana&createdByUid:ana';
 
 function faces(ids: string[]) {
   return {
@@ -148,6 +149,7 @@ describe('subscribeWishes', () => {
     // name this viewer — the only filter Firestore can prove from a document's own fields.
     expect(harness.opened).toEqual([
       WISHES,
+      OWN_IDEAS,
       'groups/g1/recipientWishes/marta/surprises',
       'groups/g1/recipientWishes/marta/ideas?viewerUids:ana',
       'groups/g1/recipientWishes/luis/surprises',
@@ -176,7 +178,7 @@ describe('subscribeWishes', () => {
     subscribeWishes('g1', SOLO, () => undefined);
     harness.emit(WISHES, faces(['w1', 'w2']));
 
-    expect(harness.opened).toEqual([WISHES]);
+    expect(harness.opened).toEqual([WISHES, OWN_IDEAS]);
   });
 
   it('surfaces a main-list listener failure for the financial empty/error state', () => {
@@ -193,17 +195,17 @@ describe('subscribeWishes', () => {
     feed.watch('w1');
     feed.watch('w1'); // a second card for the same wish is not a second listener
 
-    expect(harness.opened).toEqual([WISHES, FIRST]);
+    expect(harness.opened).toEqual([WISHES, OWN_IDEAS, FIRST]);
   });
 
   it('remembers a wish that became visible before its face arrived', () => {
     const feed = subscribeWishes('g1', SOLO, () => undefined);
     feed.watch('w1');
-    expect(harness.opened).toEqual([WISHES]);
+    expect(harness.opened).toEqual([WISHES, OWN_IDEAS]);
 
     harness.emit(WISHES, faces(['w1']));
 
-    expect(harness.opened).toEqual([WISHES, FIRST]);
+    expect(harness.opened).toEqual([WISHES, OWN_IDEAS, FIRST]);
   });
 
   it('lets go of the buyer space of a wish that disappears', () => {
@@ -247,7 +249,7 @@ describe('subscribeWishes', () => {
     subscribeWishes('g1', SOLO, () => undefined, { eager: true });
     harness.emit(WISHES, faces(['w1', 'w2']));
 
-    expect(harness.opened).toEqual([WISHES, FIRST, 'groups/g1/wishes/w2/private/state']);
+    expect(harness.opened).toEqual([WISHES, OWN_IDEAS, FIRST, 'groups/g1/wishes/w2/private/state']);
   });
 
   it('warns once about a long board, not on every snapshot', () => {
@@ -268,7 +270,7 @@ describe('subscribeWishes', () => {
 
     feed.unsubscribe();
 
-    expect(harness.closed).toEqual([WISHES, FIRST]);
+    expect(harness.closed).toEqual([WISHES, OWN_IDEAS, FIRST]);
   });
 });
 
