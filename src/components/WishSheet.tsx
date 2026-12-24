@@ -527,6 +527,48 @@ export function WishSheet({
           <p className="pt-1 text-xs text-muted">{t('wishForm.viewersHint')}</p>
         </div>
       ) : null}
+      {(() => {
+        const readerNames = viewerUids
+          .filter((uid) => uid !== viewerUid && uid !== recipientUid)
+          .map((uid) => members.find((member) => member.uid === uid)?.displayName ?? uid);
+        const sees =
+          effectiveVisibility === 'secret'
+            ? t('wishForm.whoSeesSecret')
+            : effectiveVisibility === 'selected'
+              ? readerNames.length > 0
+                ? t('wishForm.whoSeesSelected', { names: readerNames.join(', ') })
+                : t('wishForm.whoSeesSelectedNone')
+              : t('wishForm.whoSeesGroup', { name: recipientName });
+        return (
+          <div className="mt-3 rounded-xl border border-dashed border-border bg-neutral/40 p-3">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+              {t('wishForm.previewTitle')}
+            </p>
+            <div className="mt-2 flex gap-2 rounded-xl border border-tertiary bg-tertiary/20 p-2">
+              <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface text-secondary">
+                <Icon name="card_giftcard" size={20} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold">
+                  {title.trim() || t('wishes.noTitle')}
+                </span>
+                {description.trim() ? (
+                  <span className="block line-clamp-2 text-xs text-muted">{description.trim()}</span>
+                ) : null}
+                <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-secondary/50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
+                  <Icon name={effectiveVisibility === 'group' ? 'redeem' : 'lock'} size={12} />
+                  {effectiveVisibility === 'secret'
+                    ? t('wishes.visibility.secret')
+                    : effectiveVisibility === 'selected'
+                      ? t('wishes.visibility.selected', { count: viewerUids.length })
+                      : t('wishes.visibility.surprise')}
+                </span>
+              </span>
+            </div>
+            <p className="mt-2 text-xs text-muted">{sees}</p>
+          </div>
+        );
+      })()}
     </fieldset>
   );
 

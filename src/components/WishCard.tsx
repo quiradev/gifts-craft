@@ -5,7 +5,7 @@ import { Icon } from './Icon';
 import { LinkPill } from './LinkPill';
 import { WishThumb } from './WishThumb';
 import { formatMoney } from '../lib/money';
-import { effectiveStatus, isForeignReservation, isIdeaWish, isRecipientBlind, reservationBadgeKey, visibleBuyers } from '../lib/wishes';
+import { effectiveStatus, isForeignReservation, isIdeaWish, isRecipientBlind, reservationBadgeKey, visibleBuyers, wishAudienceOf } from '../lib/wishes';
 import type { Wish } from '../lib/wishes';
 import type { GroupSettings } from '../lib/settings';
 
@@ -92,6 +92,10 @@ export function WishCard({
   }, [onWatch, wish.id]);
 
   const blind = isRecipientBlind(wish, viewerUid);
+  const audience = wishAudienceOf(wish, viewerUid);
+  const audienceReaders = audience.viewerUids.map((uid) =>
+    uid === viewerUid ? t('wishes.you') : (namesByUid.get(uid) ?? uid),
+  );
   /**
    * Who wrote this line: the person the list belongs to, or somebody else (a surprise). It is the
    * difference the owner asked to *see* (2026-12-17) — a card in soft gold with the author's name
@@ -127,15 +131,20 @@ export function WishCard({
         <span className="min-w-0 flex-1">
           <span className="flex items-start justify-between gap-2">
             <span className="line-clamp-2 text-sm font-semibold">{wish.title || t('wishes.noTitle')}</span>
-            {isIdeaWish(wish) ? (
-              // An idea is not "available" or "reserved": nobody can reserve it, and its status is
-              // not the viewer's business either. What matters is *why* it looks different.
+            {audience.kind === 'secret' || audience.kind === 'selected' ? (
+              // Una idea no es "available" ni "reserved": lo que importa es quién puede leerla.
               <span
                 className="inline-flex shrink-0 items-center gap-1 rounded-full border border-secondary/50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-secondary"
-                title={t('wishes.ideaHint')}
+                title={
+                  audience.kind === 'secret'
+                    ? t('wishes.visibility.secretTitle')
+                    : t('wishes.visibility.selectedTitle', { names: audienceReaders.join(', ') })
+                }
               >
                 <Icon name="lock" size={12} />
-                {t('wishes.idea')}
+                {audience.kind === 'secret'
+                  ? t('wishes.visibility.secret')
+                  : t('wishes.visibility.selected', { count: audience.viewerUids.length })}
               </span>
             ) : !blind && effectiveStatus(wish) !== 'unknown' && wish.state !== null ? (
               <span

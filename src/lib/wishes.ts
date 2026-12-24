@@ -651,6 +651,32 @@ export function ideaVisibilityOf(wish: Pick<WishPublic, 'type' | 'viewerUids'>):
   return (wish.viewerUids ?? []).length > 1 ? 'selected' : 'secret';
 }
 
+/**
+ * Quién puede ver una tarjeta, desde el punto de vista de quien mira:
+ * - `secret`: idea guardada solo para su autor (nadie más del grupo la lee).
+ * - `selected`: idea compartida con unas personas concretas (`viewerUids`).
+ * - `surprise`: deseo añadido para otra persona y visible para todo el grupo menos para ella.
+ * - `own`: deseo normal de una lista.
+ */
+export type WishAudienceKind = 'own' | 'secret' | 'selected' | 'surprise';
+
+export function wishAudienceOf(
+  wish: Pick<WishPublic, 'type' | 'audience' | 'viewerUids' | 'recipientUid' | 'createdByUid'>,
+  viewerUid: string,
+): { kind: WishAudienceKind; viewerUids: string[] } {
+  if (wish.type === 'idea') {
+    const viewerUids = wish.viewerUids ?? [];
+    return { kind: viewerUids.length > 1 ? 'selected' : 'secret', viewerUids };
+  }
+  if (wish.audience === 'buyers') {
+    return { kind: 'secret', viewerUids: wish.viewerUids ?? [] };
+  }
+  if (wish.recipientUid !== viewerUid && wish.createdByUid !== wish.recipientUid) {
+    return { kind: 'surprise', viewerUids: [] };
+  }
+  return { kind: 'own', viewerUids: [] };
+}
+
 /** Whether this viewer may read the idea at all. Mirrors the `ideas` rule, recipient included. */
 export function canReadIdea(wish: Wish, viewerUid: string): Decision {
   if (wish.recipientUid === viewerUid) return deny('recipient');
