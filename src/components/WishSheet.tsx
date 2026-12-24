@@ -214,6 +214,36 @@ export function WishSheet({
    * that came with the item. A symbol is not an image — it is drawn as a glyph in the same square —
    * and a removed picture shows the empty slot again instead of falling back silently.
    */
+  const initial = useRef({
+    recipientUid: wish?.recipientUid ?? defaultRecipientUid ?? viewerUid,
+    title: wish?.title ?? '',
+    url: wish?.url ?? '',
+    description: wish?.description ?? '',
+    category: wish?.category ?? '',
+    priority: wish?.priority ?? null,
+    price: wish?.state?.priceCents != null ? (wish.state.priceCents / 100).toFixed(2) : '',
+    symbol: parseWishSymbol(wish?.imageUrl),
+    visibility: wish?.type === 'idea' ? (ideaVisibilityOf(wish) ?? 'secret') : ('group' as IdeaVisibility),
+    viewers: (wish?.viewerUids ?? []).filter((uid) => uid !== viewerUid && uid !== wish?.recipientUid).join(','),
+    storeName: wish?.storeName ?? null,
+    imageUrl: wish?.imageUrl ?? null,
+  }).current;
+  const dirty =
+    recipientUid !== initial.recipientUid ||
+    title !== initial.title ||
+    url !== initial.url ||
+    description !== initial.description ||
+    category !== initial.category ||
+    priority !== initial.priority ||
+    price !== initial.price ||
+    visibility !== initial.visibility ||
+    viewers.join(',') !== initial.viewers ||
+    storeName !== initial.storeName ||
+    imageUrl !== initial.imageUrl ||
+    !sameSymbol(symbol, initial.symbol) ||
+    picked !== null ||
+    dropped ||
+    cleared;
   const preview = picked
     ? picked
     : cleared
@@ -242,6 +272,10 @@ export function WishSheet({
     setDropped(false);
     setStoreName(null);
     setNote(null);
+    setRecipientUid(defaultRecipientUid ?? viewerUid);
+    setVisibility('group');
+    setViewers([]);
+    setPriority(null);
   };
 
   /**
@@ -604,7 +638,8 @@ export function WishSheet({
       open={open}
       title={t(editing ? 'wishForm.editTitle' : 'wishForm.title')}
       onClose={onClose}
-      footer={
+      dirty={dirty && !busy}
+      footer={(requestClose) =>
         confirmingDelete ? (
           <>
             <button
@@ -634,7 +669,7 @@ export function WishSheet({
             >
               {busy ? t('common.saving') : t(editing ? 'wishForm.saveEdit' : 'wishForm.save')}
             </button>
-            <button type="button" onClick={onClose} className="touch-target rounded-xl border border-border px-4 text-muted">
+            <button type="button" onClick={requestClose} className="touch-target rounded-xl border border-border px-4 text-muted">
               {t('common.cancel')}
             </button>
           </>

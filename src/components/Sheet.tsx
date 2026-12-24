@@ -1,7 +1,9 @@
-import { useId, useRef } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useI18n } from '../i18n';
 import { useFocusTrap } from '../lib/useFocusTrap';
+import { useUnsavedChanges } from '../lib/useUnsavedChanges';
+import { ConfirmDialog } from './ConfirmDialog';
 import { Icon } from './Icon';
 
 /**
@@ -18,25 +20,38 @@ export function Sheet({
   onClose,
   children,
   footer,
+  dirty = false,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
   children: ReactNode;
-  footer?: ReactNode;
+  footer?: ReactNode | ((requestClose: () => void) => ReactNode);
+  /** Si hay datos escritos o cambios sin guardar, pide confirmación antes de cerrar. */
+  dirty?: boolean;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const headingId = useId();
   const { t } = useI18n();
+  const [confirmingClose, setConfirmingClose] = useState(false);
 
-  useFocusTrap(panel, open, onClose);
+  const requestClose = () => {
+    if (dirty) {
+      setConfirmingClose(true);
+      return;
+    }
+    onClose();
+  };
 
+  useUnsavedChanges(open && dirty);
+  useFocusTrap(panel, open, requestClose);
   if (!open) return null;
 
   return (
+    <>
     <div
       className="fixed inset-0 z-40 flex items-end justify-center bg-secondary/40 sm:items-center sm:p-6"
-      onClick={onClose}
+      onClick={requestClose}
       role="presentation"
     >
       <div
@@ -54,7 +69,7 @@ export function Sheet({
           </h2>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label={t('common.close')}
             className="touch-target -mr-2 -mt-1 grid size-9 place-items-center rounded-full text-muted hover:text-secondary"
           >
@@ -62,9 +77,22 @@ export function Sheet({
           </button>
         </div>
         {children}
-        {footer ? <div className="mt-5 flex gap-2">{footer}</div> : null}
+        {footer ? (
+          <div className="mt-5 flex gap-2">
+            {typeof footer === 'function' ? footer(requestClose) : footer}
+          </div>
+        ) : null}
       </div>
     </div>
+    <ConfirmDialog
+      open={confirmingClose}
+      onCancel={() => setConfirmingClose(false)}
+      onConfirm={() => {
+        setConfirmingClose(false);
+        onClose();
+      }}
+    />
+    </>
   );
 }
 

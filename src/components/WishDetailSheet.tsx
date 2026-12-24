@@ -379,11 +379,20 @@ export function WishDetailSheet({
     }
   };
 
+  const hasDrafts =
+    commentDraft.trim().length > 0 ||
+    amount.trim().length > 0 ||
+    shareDraft.trim().length > 0 ||
+    realTotal.trim().length > 0 ||
+    payDraft.trim().length > 0 ||
+    withOthers ||
+    payerUid.length > 0;
   return (
     <Sheet
       open={open}
       title={t('wishDetail.title')}
       onClose={onClose}
+      dirty={hasDrafts}
       footer={
         commentsView ? (
           <div className="flex w-full items-center gap-2">

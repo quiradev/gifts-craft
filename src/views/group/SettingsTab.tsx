@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useUnsavedChanges } from '../../lib/useUnsavedChanges';
 import { useI18n } from '../../i18n';
 import type { TranslationKey } from '../../i18n';
 import {
@@ -230,6 +231,11 @@ export function SettingsTab({
   }, [group.name]);
 
   const patch = (changes: Partial<GroupSettings>) => setSettings((current) => ({ ...current, ...changes }));
+  const normalizedName = name.trim();
+  const dirty =
+    (normalizedName.length > 0 && normalizedName !== group.name) ||
+    JSON.stringify(normalizeSettings(settings)) !== JSON.stringify(normalizeSettings(group.settings));
+  useUnsavedChanges(dirty && isAdmin && !busy);
   const issues = validateSettings(settings, Math.max(group.memberCount, 1));
   const oneToOne = settings.topology === 'one_to_one';
   const teamDraw = oneToOne && settings.allowCollaborations;
@@ -269,6 +275,9 @@ export function SettingsTab({
           </button>
         ) : null}
       </div>
+      {isAdmin && dirty ? (
+        <p className="numeric rounded-xl bg-primary-soft px-4 py-2 text-xs text-warning">{t('settings.unsaved')}</p>
+      ) : null}
 
       {!isAdmin ? (
         <p className="rounded-xl bg-primary-soft px-4 py-3 text-sm text-warning">{t('settings.adminOnly')}</p>

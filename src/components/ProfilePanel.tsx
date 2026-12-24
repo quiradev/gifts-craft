@@ -113,12 +113,14 @@ export function ProfileForm({
   onSave,
   onSignOut,
   onLocaleChange,
+  onDirtyChange,
 }: {
   initial: ProfileDraft;
   saving?: boolean;
   onSave: (draft: ProfileDraft) => Promise<ProfileSaveOutcome | void>;
   onSignOut: () => void;
   onLocaleChange?: (locale: Locale) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t } = useI18n();
   const [draft, setDraft] = useState<ProfileDraft>(initial);
@@ -132,6 +134,9 @@ export function ProfileForm({
   const validation = useMemo(() => validateProfile(draft), [draft]);
   const unchanged = sameProfile(validation.value, initial);
   const working = busy || saving;
+  useEffect(() => {
+    onDirtyChange?.(!unchanged);
+  }, [unchanged, onDirtyChange]);
 
   const save = async () => {
     if (!validation.ok) return;
@@ -280,14 +285,16 @@ export function ProfilePanel({
   onLocaleChange?: (locale: Locale) => void;
 }) {
   const { t } = useI18n();
+  const [dirty, setDirty] = useState(false);
   return (
-    <Sheet open={open} title={t('profile.title')} onClose={onClose}>
+    <Sheet open={open} title={t('profile.title')} onClose={onClose} dirty={dirty}>
       <ProfileForm
         initial={{ displayName: name, photoURL }}
         saving={saving}
         onSave={onSave}
         onSignOut={onSignOut}
         onLocaleChange={onLocaleChange}
+        onDirtyChange={setDirty}
       />
     </Sheet>
   );
