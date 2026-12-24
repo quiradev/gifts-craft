@@ -1714,6 +1714,29 @@ service cloud.firestore {
         && uid() != rid
         && (uid() == resource.data.createdByUid || isAdmin(gid));
 
+      // Foto de la idea: mismo documento aparte que en un deseo normal; la leen sus lectores
+      // (viewerUids) y la escribe su autor.
+      match /media/{mediaId} {
+        allow read: if isMember(gid)
+          && uid() != rid
+          && canReadRecipientList(gid, rid)
+          && uid() in get(/databases/$(database)/documents/groups/$(gid)/recipientWishes/$(rid)/ideas/$(ideaId)).data.get('viewerUids', []);
+
+        allow create, update: if canWriteMember(gid)
+          && mediaId == 'photo'
+          && uid() != rid
+          && canReadRecipientList(gid, rid)
+          && uid() == get(/databases/$(database)/documents/groups/$(gid)/recipientWishes/$(rid)/ideas/$(ideaId)).data.createdByUid
+          && request.resource.data.keys().hasOnly(['dataUrl', 'width', 'height', 'updatedAt'])
+          && request.resource.data.dataUrl is string
+          && request.resource.data.dataUrl.size() <= 600000
+          && request.resource.data.dataUrl.matches('data:image/(jpeg|png|webp);base64,.+');
+
+        allow delete: if isMember(gid)
+          && uid() != rid
+          && (uid() == get(/databases/$(database)/documents/groups/$(gid)/recipientWishes/$(rid)/ideas/$(ideaId)).data.createdByUid
+              || isAdmin(gid));
+      }
     }
   }
 }

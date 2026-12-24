@@ -105,7 +105,7 @@ const ICON_MEMBERS: ReadonlySet<string> = new Set(ICON_CHOICES);
  * trying to enumerate Unicode: a single emoji is 1–2 code points, plus at most a variation
  * selector and a zero-width joiner.
  */
-function isEmoji(value: string): boolean {
+export function isEmoji(value: string): boolean {
   const trimmed = value.trim();
   return trimmed.length > 0 && trimmed.length <= 8 && !/[A-Za-z0-9]/.test(trimmed);
 }

@@ -174,22 +174,24 @@ export function WishesTab({
 
       {openingSoon ? (
         <section
-          className={`flex flex-wrap items-center gap-3 rounded-2xl border p-3 ${
+          className={`flex items-start gap-3 rounded-2xl border p-3 ${
             openingDue ? 'border-primary/50 bg-primary-soft' : 'border-border bg-surface'
           }`}
         >
           <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-soft text-primary">
             <Icon name="card_giftcard" size={20} />
           </span>
-          <p className="min-w-0 flex-1 text-sm font-semibold">
-            {openingDue ? t('wishes.opening.due') : t('wishes.opening.soon')}
-          </p>
-          <a
-            href={`#/g/${groupId}/ceremony`}
-            className="touch-target inline-flex items-center rounded-xl border border-border px-3 py-2 text-sm font-semibold text-secondary"
-          >
-            {t('wishes.opening.moreInfo')}
-          </a>
+          <div className="min-w-0 flex-1 space-y-2">
+            <p className="text-sm font-semibold">
+              {openingDue ? t('wishes.opening.due') : t('wishes.opening.soon')}
+            </p>
+            <a
+              href={`#/g/${groupId}/ceremony`}
+              className="touch-target inline-flex items-center rounded-xl border border-border px-3 py-1.5 text-sm font-semibold text-secondary"
+            >
+              {t('wishes.opening.moreInfo')}
+            </a>
+          </div>
         </section>
       ) : null}
 

@@ -22,6 +22,7 @@ import {
   isWishSymbolUrl,
   parseWishSymbol,
   sameSymbol,
+  isEmoji,
 } from '../lib/symbols';
 import type { WishSymbol } from '../lib/symbols';
 import { SUGGESTED_CATEGORIES, categoryLabelKey } from '../lib/categories';
@@ -129,6 +130,7 @@ export function WishSheet({
    * already carries, so editing the title of an item that is identified by an emoji keeps it.
    */
   const [symbol, setSymbol] = useState<WishSymbol | null>(() => parseWishSymbol(wish?.imageUrl));
+  const [customEmoji, setCustomEmoji] = useState('');
   /** Which chooser is open under the buttons: the emoji grid, the icon grid, or none. */
   const [picking, setPicking] = useState<'emoji' | 'icon' | null>(null);
   /** "Quitar" was pressed: there is no picture at all any more, whatever was stored. */
@@ -401,12 +403,18 @@ export function WishSheet({
               : { kind: 'surprise' },
           });
         }
-        // An idea has no buyer space and no photo (`media/photo` hangs from the face it no longer
-        // has rules for): publishing it starts both from scratch, which is the honest trade for a
-        // proposal nobody bought yet.
+        const imageTarget = { ...wish, type: restricted ? ('idea' as const) : undefined };
+        if (picked) await saveWishImage(groupId, imageTarget, picked);
+        else if (dropped) await deleteWishImage(groupId, imageTarget);
+        if (moving) {
+          // La foto viaja con el documento cuando cambia de clase (idea ↔ sorpresa).
+          if (picked) await saveWishImage(groupId, imageTarget, picked);
+          else if (imageUrl === WISH_IMAGE_REF && (photo ?? customImage)) {
+            await saveWishImage(groupId, imageTarget, (photo ?? customImage) as string);
+          }
+          if (wish.imageUrl === WISH_IMAGE_REF) await deleteWishImage(groupId, wish).catch(() => undefined);
+        }
         if (!isIdea) {
-          if (picked) await saveWishImage(groupId, wish, picked);
-          else if (dropped) await deleteWishImage(groupId, wish);
           const edit = priceEdit({ typed: price, visible: wish.state !== null });
           if (edit.write && !priceLocked) await updateWishPrice({ groupId, wish, priceCents: edit.cents });
         }
@@ -425,8 +433,17 @@ export function WishSheet({
           // Absent for a surprise or a wish of your own; the list is what makes it an idea.
           ...(nextViewers ? { viewerUids: nextViewers } : {}),
         });
-        if (picked && !restricted) {
-          await saveWishImage(groupId, { id: wishId, recipientUid, createdByUid: viewerUid }, picked);
+        if (picked) {
+          await saveWishImage(
+            groupId,
+            {
+              id: wishId,
+              recipientUid,
+              createdByUid: viewerUid,
+              type: nextViewers ? 'idea' : undefined,
+            },
+            picked,
+          );
         }
         // The create sheet stays mounted, so it clears itself for the next wish.
         reset();
@@ -685,10 +702,8 @@ export function WishSheet({
               and an emoji or an icon identifies the item when there is no picture at all — which
               is most of the time, and is what the initials in the card's square were failing to
               do. Two file inputs, not one with a toggle — `capture` is what opens the camera
-              directly on a phone, and a file picker without it is the gallery.
-              Not on an idea: its `media/photo` would hang from a path with no rule for it, so a
-              proposal carries the link's picture and nothing else. */}
-          {restricted ? null : (
+              directly on a phone, and a file picker without it is the gallery. Ideas have their
+              own `media/photo` branch, so they can carry a photo too. */}
           <div>
             <p className="text-sm font-semibold">{t('wishForm.image')}</p>
             <div className="mt-2 flex items-start gap-3">
@@ -778,7 +793,7 @@ export function WishSheet({
                   <div
                     role="group"
                     aria-label={t(picking === 'emoji' ? 'wishForm.iconEmoji' : 'wishForm.iconIcon')}
-                    className="grid grid-cols-6 gap-1.5 sm:grid-cols-8"
+                    className="grid grid-cols-5 gap-2.5 sm:grid-cols-7"
                   >
                     {picking === 'emoji'
                       ? EMOJI_CHOICES.map((emoji) => {
@@ -790,10 +805,10 @@ export function WishSheet({
                               aria-pressed={sameSymbol(symbol, choice)}
                               aria-label={emoji}
                               onClick={() => chooseSymbol(choice)}
-                              className={`grid size-11 place-items-center rounded-xl border text-xl ${
+                              className={`grid size-12 place-items-center rounded-xl text-2xl transition-colors ${
                                 sameSymbol(symbol, choice)
-                                  ? 'border-secondary bg-primary-soft'
-                                  : 'border-border hover:border-secondary'
+                                  ? 'bg-primary-soft ring-2 ring-secondary'
+                                  : 'hover:bg-neutral'
                               }`}
                             >
                               {emoji}
@@ -809,16 +824,49 @@ export function WishSheet({
                               aria-pressed={sameSymbol(symbol, choice)}
                               aria-label={name.replace(/_/g, ' ')}
                               onClick={() => chooseSymbol(choice)}
-                              className={`grid size-11 place-items-center rounded-xl border ${
+                              className={`grid size-12 place-items-center rounded-xl transition-colors ${
                                 sameSymbol(symbol, choice)
-                                  ? 'border-secondary bg-primary-soft text-secondary'
-                                  : 'border-border text-muted hover:border-secondary hover:text-secondary'
+                                  ? 'bg-primary-soft text-secondary ring-2 ring-secondary'
+                                  : 'text-muted hover:bg-neutral hover:text-secondary'
                               }`}
                             >
-                              <Icon name={name} size={22} />
+                              <Icon name={name} size={24} />
                             </button>
                           );
                         })}
+                  </div>
+                ) : null}
+                {picking === 'emoji' ? (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <input
+                      value={customEmoji}
+                      onChange={(event) => setCustomEmoji(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          if (isEmoji(customEmoji)) {
+                            chooseSymbol({ kind: 'emoji', value: customEmoji.trim() });
+                            setCustomEmoji('');
+                          }
+                        }
+                      }}
+                      maxLength={8}
+                      placeholder={t('wishForm.customEmojiPlaceholder')}
+                      aria-label={t('wishForm.customEmoji')}
+                      className="w-28 rounded-xl border border-border px-3 py-2 text-center text-lg"
+                    />
+                    <button
+                      type="button"
+                      disabled={!isEmoji(customEmoji)}
+                      onClick={() => {
+                        chooseSymbol({ kind: 'emoji', value: customEmoji.trim() });
+                        setCustomEmoji('');
+                      }}
+                      className="touch-target rounded-xl border border-border px-3 text-sm font-semibold text-secondary disabled:opacity-50"
+                    >
+                      {t('wishForm.customEmojiAdd')}
+                    </button>
+                    <span className="text-xs text-muted">{t('wishForm.customEmojiHint')}</span>
                   </div>
                 ) : null}
                 {!preview && !glyph ? (
@@ -855,7 +903,6 @@ export function WishSheet({
               }}
             />
           </div>
-          )}
 
           {note ? <p className="rounded-xl bg-primary-soft px-3 py-2 text-xs text-warning">{note}</p> : null}
 
