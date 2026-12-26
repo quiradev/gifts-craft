@@ -151,6 +151,8 @@ export function GroupView({
   const [myRecipients, setMyRecipients] = useState<string[]>([]);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [ceremony, setCeremony] = useState<CeremonyState | null>(null);
+  /** Pestaña interna de Entrega: la partida en vivo o la puntuación. `null` = la que toque. */
+  const [ceremonyPaneChoice, setCeremonyPaneChoice] = useState<'live' | 'score' | null>(null);
   const [removed, setRemoved] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'error' | 'info' } | null>(null);
 
@@ -179,6 +181,13 @@ export function GroupView({
   }, [groupId, user]);
 
   useEffect(() => subscribeCeremony(groupId, setCeremony), [groupId]);
+
+  // Al empezar o cerrar la entrega se vuelve a la vista que toque: la partida en vivo si está
+  // abierta y la puntuación en cuanto se cierra.
+  const ceremonyActive = ceremony?.active === true;
+  useEffect(() => {
+    setCeremonyPaneChoice(null);
+  }, [ceremonyActive]);
 
   useEffect(
     () =>
@@ -543,17 +552,13 @@ export function GroupView({
   const exclusionCount = group.exclusions?.length ?? 0;
   const baseTabs = visibleTabs(group.settings, exclusionCount, { isAdmin });
   // La pestaña Entrega está siempre disponible: en reposo muestra la fecha prevista y que aún
-  // no se ha iniciado; mientras hay ceremonia, la partida en vivo. La de Revelación aparece
-  // cuando hay una entrega cerrada con regalos que puntuar.
-  const showRevealTab = canShowReveal(ceremony);
-  const tabs = [...baseTabs, 'ceremony' as const, ...(showRevealTab ? ['reveal' as const] : [])];
+  // no se ha iniciado; mientras hay ceremonia, la partida en vivo con su puntuación dentro.
+  const tabs = [...baseTabs, 'ceremony' as const];
   const resolvedTab = resolveTab(tab, group.settings, exclusionCount, { isAdmin });
-  const activeTab =
-    tab === 'ceremony'
-      ? ('ceremony' as const)
-      : tab === 'reveal' && showRevealTab
-        ? ('reveal' as const)
-        : resolvedTab;
+  const activeTab = tab === 'ceremony' ? ('ceremony' as const) : resolvedTab;
+  const showScorePane = ceremony !== null && (ceremony.active || canShowReveal(ceremony));
+  const ceremonyPane =
+    ceremonyPaneChoice ?? (!ceremony?.active && canShowReveal(ceremony) ? 'score' : 'live');
   const startCeremonyHere = async (openerUid: string, giftCount = 1) => {
     const mode = ceremonyModeFor(group.settings);
     let gifts = buildCeremonyGifts(visibleWishes, openerUid, mode);
@@ -779,36 +784,62 @@ export function GroupView({
         ) : null}
 
         {activeTab === 'ceremony' ? (
-          ceremony?.active ? (
-            <CeremonyScreen
-              groupId={groupId}
-              ceremony={ceremony}
-              members={members}
-              wishes={visibleWishes}
-              viewerUid={viewerUid}
-              isAdmin={isAdmin}
-              assignmentsId={group.assignmentsId}
-              onError={(message) => setToast({ message, tone: 'error' })}
-            />
-          ) : (
-            <CeremonyIdle
-              groupId={groupId}
-              openingAt={group.settings.openingAt}
-              hasRevealed={!!ceremony && !ceremony.active && ceremony.gifts.length > 0}
-            />
-          )
-        ) : null}
+          <div className="space-y-4">
+            {showScorePane && ceremony ? (
+              // Dos vistas de la misma entrega, como el tablero de Deseos: la partida en vivo y
+              // la clasificación con trofeo/castigo. En el móvil ocupa el ancho entero.
+              <div
+                role="group"
+                aria-label={t('ceremony.board.label')}
+                className="flex gap-1 rounded-xl border border-border bg-surface p-1 sm:w-fit"
+              >
+                {(['live', 'score'] as const).map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={ceremonyPane === id}
+                    onClick={() => setCeremonyPaneChoice(id)}
+                    className={`touch-target flex-1 rounded-xl px-3 py-1.5 text-sm font-semibold sm:flex-none ${
+                      ceremonyPane === id
+                        ? 'bg-secondary text-neutral'
+                        : 'text-muted hover:text-secondary'
+                    }`}
+                  >
+                    {t(id === 'live' ? 'ceremony.board.live' : 'ceremony.board.score')}
+                  </button>
+                ))}
+              </div>
+            ) : null}
 
-        {activeTab === 'reveal' && ceremony && showRevealTab ? (
-          <RevealScreen
-            groupId={groupId}
-            ceremony={ceremony}
-            members={members}
-            teams={associationData.teams}
-            viewerUid={viewerUid}
-            isAdmin={isAdmin}
-            onError={(message) => setToast({ message, tone: 'error' })}
-          />
+            {ceremonyPane === 'score' && ceremony ? (
+              <RevealScreen
+                groupId={groupId}
+                ceremony={ceremony}
+                members={members}
+                teams={associationData.teams}
+                viewerUid={viewerUid}
+                isAdmin={isAdmin}
+                onError={(message) => setToast({ message, tone: 'error' })}
+              />
+            ) : ceremony?.active ? (
+              <CeremonyScreen
+                groupId={groupId}
+                ceremony={ceremony}
+                members={members}
+                wishes={visibleWishes}
+                viewerUid={viewerUid}
+                isAdmin={isAdmin}
+                assignmentsId={group.assignmentsId}
+                onError={(message) => setToast({ message, tone: 'error' })}
+              />
+            ) : (
+              <CeremonyIdle
+                groupId={groupId}
+                openingAt={group.settings.openingAt}
+                hasRevealed={!!ceremony && !ceremony.active && ceremony.gifts.length > 0}
+              />
+            )}
+          </div>
         ) : null}
 
         {activeTab === 'members' ? (

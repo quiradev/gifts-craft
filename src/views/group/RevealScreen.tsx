@@ -156,13 +156,9 @@ export function RevealScreen({
     rowName,
   );
   const { winner, loser } = pickWinnerLoser(ranked);
-  const canScore = isAdmin || viewerUid === ceremony.managerId || viewerUid === ceremony.openerId;
-  const hasContent = turns.some(
-    (turn) =>
-      turn.gifts.some((gift) => gift.opened || gift.surprise === true) ||
-      turn.aiFinalGuessId != null ||
-      turn.aiFinalCorrect != null,
-  );
+  const canScore =
+    !ceremony.active &&
+    (isAdmin || viewerUid === ceremony.managerId || viewerUid === ceremony.openerId);
 
   async function persistTurns(nextTurns: CeremonyTurn[]) {
     if (busy) return;
@@ -296,7 +292,9 @@ export function RevealScreen({
             <Icon name="emoji_events" size={24} />
           </span>
           <div>
-            <p className="text-xs font-bold uppercase tracking-wide text-muted">{t('tab.reveal')}</p>
+            <p className="text-xs font-bold uppercase tracking-wide text-muted">
+              {t('ceremony.board.score')}
+            </p>
             <h2 className="font-display text-xl font-bold">{t('score.title')}</h2>
           </div>
         </div>
@@ -322,7 +320,7 @@ export function RevealScreen({
         ) : null}
       </header>
 
-      {!hasContent ? (
+      {turns.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-border bg-surface p-4 text-center text-sm text-muted">
           {t('score.empty')}
         </p>
@@ -634,7 +632,7 @@ export function RevealScreen({
       )}
 
       <section className="space-y-3 rounded-2xl border border-border bg-surface p-4">
-        <h3 className="font-display text-lg font-bold">{t('tab.reveal')}</h3>
+        <h3 className="font-display text-lg font-bold">{t('score.prizesTitle')}</h3>
         {isAdmin ? (
           <>
             <label className="block space-y-1 text-sm">
