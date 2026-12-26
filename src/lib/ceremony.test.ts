@@ -135,4 +135,27 @@ describe('ceremony document normalisation', () => {
     expect(parsed?.gifts[0]?.title).toBeUndefined();
     expect(parsed?.active).toBe(true);
   });
+
+  it('reads the prize mode and podium prizes, defaulting unknown modes to winner', () => {
+    const state = startCeremonyState({
+      mode: 'reyes',
+      managerId: 'bruno',
+      openerId: 'ana',
+      gifts: [],
+    });
+    const parsed = normalizeCeremony({
+      ...state,
+      prizeMode: 'podium',
+      prizes: { winner: '1º', loser: 'castigo', second: '2º', third: '3º' },
+    });
+    expect(parsed?.prizeMode).toBe('podium');
+    expect(parsed?.prizes).toEqual({ winner: '1º', loser: 'castigo', second: '2º', third: '3º' });
+    expect(normalizeCeremony({ ...state, prizeMode: 'otro' })?.prizeMode).toBe('winner');
+    expect(normalizeCeremony({ ...state, prizes: { winner: 'x' } })?.prizes).toEqual({
+      winner: 'x',
+      loser: '',
+      second: '',
+      third: '',
+    });
+  });
 });

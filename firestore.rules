@@ -372,12 +372,13 @@ service cloud.firestore {
         && data.get('history', []) is list
         && data.get('history', []).size() <= 100
         && data.get('prizes', {}) is map
+        && data.get('prizeMode', 'winner') in ['winner', 'punish', 'podium']
         && data.get('revealByTeams', false) is bool
         && data.updatedAt is timestamp
         && data.keys().hasOnly([
              'active', 'mode', 'openerId', 'managerId', 'gifts',
              'aiFinalGuessId', 'aiFinalRevealed', 'aiFinalCorrect', 'playedUids',
-             'guesses', 'verdicts', 'history', 'prizes', 'revealByTeams', 'updatedAt',
+             'guesses', 'verdicts', 'history', 'prizes', 'prizeMode', 'revealByTeams', 'updatedAt',
            ]);
     }
 
@@ -862,7 +863,8 @@ service cloud.firestore {
         // Los premios de la revelación solo los cambia un admin/owner, nunca el gestor ni el
         // abridor (además de que un miembro cualquiera no puede tocar el resto del documento).
         && (isAdmin(gid)
-          || request.resource.data.get('prizes', {}) == resource.data.get('prizes', {}))
+          || (request.resource.data.get('prizes', {}) == resource.data.get('prizes', {})
+            && request.resource.data.get('prizeMode', 'winner') == resource.data.get('prizeMode', 'winner')))
         && (isAdmin(gid)
           || resource.data.managerId == uid()
           || (request.resource.data.managerId == uid() && resource.data.active == false)

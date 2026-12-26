@@ -3180,14 +3180,20 @@ async function main() {
     }), { allow: true });
   await check('an admin sets the reveal prizes', () =>
     updateDoc(ceremonyPath, {
-      prizes: { winner: 'Un regalo extra', loser: 'Comprar el regalón de Reyes' },
+      prizes: {
+        winner: 'Un regalo extra', loser: 'Comprar el regalón de Reyes',
+        second: 'Un chocolate', third: 'Una vela',
+      },
+      prizeMode: 'podium',
       updatedAt: serverTimestamp(),
     }), { allow: true });
   await signInAs(member);
   await check('a plain member cannot change the reveal prizes', () =>
     updateDoc(ceremonyPath, {
-      prizes: { winner: 'Trampa', loser: '' }, updatedAt: serverTimestamp(),
+      prizes: { winner: 'Trampa', loser: '', second: '', third: '' }, updatedAt: serverTimestamp(),
     }), { allow: false });
+  await check('a plain member cannot change the prize mode', () =>
+    updateDoc(ceremonyPath, { prizeMode: 'winner', updatedAt: serverTimestamp() }), { allow: false });
   await check('a plain member cannot rewrite the reveal history', () =>
     updateDoc(ceremonyPath, { history: [], updatedAt: serverTimestamp() }), { allow: false });
 

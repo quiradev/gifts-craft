@@ -36,7 +36,13 @@ export type CeremonyTurn = {
 export type CeremonyPrizes = {
   winner: string;
   loser: string;
+  /** Clasificación: premios de 2º y 3º puesto (el 1º usa `winner`). */
+  second: string;
+  third: string;
 };
+
+/** Modalidad de premio de la puntuación: trofeo al ganador, castigo al último o podio 1º-2º-3º. */
+export type CeremonyPrizeMode = 'winner' | 'punish' | 'podium';
 
 export type CeremonyPrivateGift = {
   giftId: string;
@@ -63,6 +69,7 @@ export type CeremonyState = {
   history?: CeremonyTurn[];
   /** Premios de la revelación (los configura un admin/owner). */
   prizes?: CeremonyPrizes;
+  prizeMode?: CeremonyPrizeMode;
   /** Puntuar por colectivos en la revelación (si hay colectivos). */
   revealByTeams?: boolean;
   updatedAt?: unknown;
@@ -172,7 +179,8 @@ export function startCeremonyState(input: {
     guesses: {},
     verdicts: {},
     history: [],
-    prizes: { winner: '', loser: '' },
+    prizes: { winner: '', loser: '', second: '', third: '' },
+    prizeMode: 'winner',
     revealByTeams: false,
   };
 }
@@ -291,7 +299,16 @@ function parsePrizes(raw: unknown): CeremonyPrizes {
   const data = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const clean = (value: unknown) =>
     typeof value === 'string' ? value.slice(0, 200) : '';
-  return { winner: clean(data.winner), loser: clean(data.loser) };
+  return {
+    winner: clean(data.winner),
+    loser: clean(data.loser),
+    second: clean(data.second),
+    third: clean(data.third),
+  };
+}
+
+function parsePrizeMode(raw: unknown): CeremonyPrizeMode {
+  return raw === 'punish' || raw === 'podium' || raw === 'winner' ? raw : 'winner';
 }
 
 /** Normaliza el documento leído de Firestore; ausente o con forma rara = sin ceremonia. */
@@ -360,6 +377,7 @@ export function normalizeCeremony(raw: unknown): CeremonyState | null {
     verdicts,
     history,
     prizes: parsePrizes(data.prizes),
+    prizeMode: parsePrizeMode(data.prizeMode),
     revealByTeams: data.revealByTeams === true,
     updatedAt: data.updatedAt,
   };

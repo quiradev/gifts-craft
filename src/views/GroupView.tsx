@@ -153,6 +153,8 @@ export function GroupView({
   const [ceremony, setCeremony] = useState<CeremonyState | null>(null);
   /** Pestaña interna de Entrega: la partida en vivo o la puntuación. `null` = la que toque. */
   const [ceremonyPaneChoice, setCeremonyPaneChoice] = useState<'live' | 'score' | null>(null);
+  const ceremonyPane =
+    ceremonyPaneChoice ?? (!ceremony?.active && canShowReveal(ceremony) ? 'score' : 'live');
   const [removed, setRemoved] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'error' | 'info' } | null>(null);
 
@@ -477,8 +479,10 @@ export function GroupView({
     : false;
   const view: 'board' | 'settings' = settingsView ? 'settings' : 'board';
   const previousView = useRef<'board' | 'settings'>('board');
+  const previousTab = useRef(tab);
+  const previousPane = useRef(ceremonyPane);
   /**
-   * Which way the board ↔ settings move came in, held in state so it can be taken away again.
+   * Which way the last screen move came in, held in state so it can be taken away again.
    *
    * This is not cosmetic. A `transform` — including the identity matrix an animation leaves behind
    * when it fills — makes its element the **containing block for every `position: fixed`
@@ -488,16 +492,29 @@ export function GroupView({
    * taller than the screen it lands off-screen entirely. The animation is 220 ms, so the class is
    * dropped a frame after it ends and no transform survives it — which also protects any sheet
    * opened later, because sheets are not portalled.
+   *
+   * Board ↔ settings keeps its sideways direction; moving between tabs or between the two views of
+   * Entrega uses a shorter, gentler rise so the screen does not just snap in.
    */
   const [motion, setMotion] = useState('');
   useEffect(() => {
-    const from = previousView.current;
+    const fromView = previousView.current;
+    const fromTab = previousTab.current;
+    const fromPane = previousPane.current;
     previousView.current = view;
-    if (from === view) return;
-    setMotion(from === 'board' ? 'group-enter-right' : 'group-enter-left');
+    previousTab.current = tab;
+    previousPane.current = ceremonyPane;
+    if (fromView === view && fromTab === tab && fromPane === ceremonyPane) return;
+    setMotion(
+      fromView !== view
+        ? fromView === 'board'
+          ? 'group-enter-right'
+          : 'group-enter-left'
+        : 'screen-enter',
+    );
     const timer = window.setTimeout(() => setMotion(''), MOTION_MS);
     return () => window.clearTimeout(timer);
-  }, [view]);
+  }, [view, tab, ceremonyPane]);
 
   const closeRules = () => {
     if (group) {
@@ -557,8 +574,6 @@ export function GroupView({
   const resolvedTab = resolveTab(tab, group.settings, exclusionCount, { isAdmin });
   const activeTab = tab === 'ceremony' ? ('ceremony' as const) : resolvedTab;
   const showScorePane = ceremony !== null && (ceremony.active || canShowReveal(ceremony));
-  const ceremonyPane =
-    ceremonyPaneChoice ?? (!ceremony?.active && canShowReveal(ceremony) ? 'score' : 'live');
   const startCeremonyHere = async (openerUid: string, giftCount = 1) => {
     const mode = ceremonyModeFor(group.settings);
     let gifts = buildCeremonyGifts(visibleWishes, openerUid, mode);
@@ -668,7 +683,7 @@ export function GroupView({
       );
     }
     return (
-      <div className="space-y-5">
+      <div className="screen-enter space-y-5">
         {pageMember ? (
           <MemberPage
             groupId={groupId}

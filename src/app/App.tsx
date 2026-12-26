@@ -57,7 +57,9 @@ export function App() {
   if (route.name === 'join') {
     return (
       <Shell>
-        <JoinInvite code={route.code} />
+        <div className="screen-fade">
+          <JoinInvite code={route.code} />
+        </div>
       </Shell>
     );
   }
@@ -66,27 +68,32 @@ export function App() {
   if (!user) {
     return (
       <Shell>
-        <Login />
+        <div className="screen-fade">
+          <Login />
+        </div>
       </Shell>
     );
   }
 
+  const routeKey = route.name === 'group' ? `group:${route.groupId}` : route.name;
   return (
     <Shell>
-      {route.name === 'create' ? (
-        <CreateGroup />
-      ) : route.name === 'group' ? (
-        <GroupView
-          groupId={route.groupId}
-          tab={route.tab}
-          memberUid={route.memberUid}
-          secretRoom={route.secretRoom}
-          teamId={route.teamId}
-          teamRoom={route.teamRoom}
-        />
-      ) : (
-        <Dashboard />
-      )}
+      <div key={routeKey} className="screen-fade">
+        {route.name === 'create' ? (
+          <CreateGroup />
+        ) : route.name === 'group' ? (
+          <GroupView
+            groupId={route.groupId}
+            tab={route.tab}
+            memberUid={route.memberUid}
+            secretRoom={route.secretRoom}
+            teamId={route.teamId}
+            teamRoom={route.teamRoom}
+          />
+        ) : (
+          <Dashboard />
+        )}
+      </div>
     </Shell>
   );
 }

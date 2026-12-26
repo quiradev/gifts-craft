@@ -2,11 +2,17 @@ import { useEffect, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useI18n } from '../../i18n';
 import { Icon } from '../../components/Icon';
+import { Avatar } from '../../components/ProfilePanel';
 import { Sheet } from '../../components/Sheet';
 import { patchCeremony } from '../../data/ceremony';
 import type { Member } from '../../data/groups';
 import { giftGivers } from '../../lib/ceremony';
-import type { CeremonyGift, CeremonyState, CeremonyTurn } from '../../lib/ceremony';
+import type {
+  CeremonyGift,
+  CeremonyPrizeMode,
+  CeremonyState,
+  CeremonyTurn,
+} from '../../lib/ceremony';
 import {
   addRevealSurprise,
   computeRevealScores,
@@ -77,6 +83,31 @@ function ScoreFx({
   );
 }
 
+/** Confeti estático que estalla alrededor de un elemento (podio, ganador). */
+function Burst({ className = '' }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`pointer-events-none absolute inset-0 overflow-visible ${className}`}
+    >
+      {FLOAT_BITS.map((bit, index) => (
+        <span
+          key={index}
+          className={`confetti-burst-bit absolute left-1/2 top-1/2 h-2 w-1.5 rounded-sm ${bit.tone ?? ''}`}
+          style={
+            {
+              '--delay': `${bit.delay}s`,
+              '--dx': `${bit.dx}px`,
+              '--dy': `${bit.dy}px`,
+              '--rot': `${bit.rot}deg`,
+            } as CSSProperties
+          }
+        />
+      ))}
+    </span>
+  );
+}
+
 function toggleUid(list: readonly string[], uid: string): string[] {
   return list.includes(uid) ? list.filter((entry) => entry !== uid) : [...list, uid];
 }
@@ -108,6 +139,9 @@ export function RevealScreen({
   } | null>(null);
   const [prizeWinner, setPrizeWinner] = useState(ceremony.prizes?.winner ?? '');
   const [prizeLoser, setPrizeLoser] = useState(ceremony.prizes?.loser ?? '');
+  const [prizeSecond, setPrizeSecond] = useState(ceremony.prizes?.second ?? '');
+  const [prizeThird, setPrizeThird] = useState(ceremony.prizes?.third ?? '');
+  const [prizeMode, setPrizeMode] = useState<CeremonyPrizeMode>(ceremony.prizeMode ?? 'winner');
   const [giverEdit, setGiverEdit] = useState<{
     turnIndex: number;
     gift: CeremonyGift;
@@ -123,7 +157,16 @@ export function RevealScreen({
   useEffect(() => {
     setPrizeWinner(ceremony.prizes?.winner ?? '');
     setPrizeLoser(ceremony.prizes?.loser ?? '');
-  }, [ceremony.prizes?.winner, ceremony.prizes?.loser]);
+    setPrizeSecond(ceremony.prizes?.second ?? '');
+    setPrizeThird(ceremony.prizes?.third ?? '');
+    setPrizeMode(ceremony.prizeMode ?? 'winner');
+  }, [
+    ceremony.prizes?.winner,
+    ceremony.prizes?.loser,
+    ceremony.prizes?.second,
+    ceremony.prizes?.third,
+    ceremony.prizeMode,
+  ]);
 
   useEffect(() => {
     if (!fx) return;
@@ -159,6 +202,38 @@ export function RevealScreen({
   const canScore =
     !ceremony.active &&
     (isAdmin || viewerUid === ceremony.managerId || viewerUid === ceremony.openerId);
+  const memberByUid = useMemo(
+    () => new Map(members.map((member) => [member.uid, member])),
+    [members],
+  );
+  /** Miembro de una fila (o el primero de su colectivo, para el avatar del grupo). */
+  const rowMember = (row: RevealScore): Member | undefined =>
+    row.key.startsWith('uid:')
+      ? memberByUid.get(row.key.slice(4))
+      : (members.find((member) => row.memberUids.includes(member.uid)) ?? undefined);
+  const mode: CeremonyPrizeMode = ceremony.prizeMode ?? 'winner';
+  const prizes = ceremony.prizes;
+  const modeLabel: Record<CeremonyPrizeMode, string> = {
+    winner: t('score.prizeMode.winner'),
+    punish: t('score.prizeMode.punish'),
+    podium: t('score.prizeMode.podium'),
+  };
+  const placeLabel = ['', t('score.place1'), t('score.place2'), t('score.place3')] as const;
+  /** Premio que le toca a un puesto (1º usa el premio del ganador). */
+  const prizeForPlace = (place: number): string => {
+    if (place === 1) return (prizes?.winner ?? '').trim();
+    if (place === 2) return (prizes?.second ?? '').trim();
+    if (place === 3) return (prizes?.third ?? '').trim();
+    return '';
+  };
+  const eligible = ranked.filter((row) => row.attempts > 0);
+  const podiumRows = eligible.slice(0, 3);
+  const prizeDirty =
+    prizeMode !== (ceremony.prizeMode ?? 'winner') ||
+    prizeWinner.trim() !== (prizes?.winner ?? '') ||
+    prizeLoser.trim() !== (prizes?.loser ?? '') ||
+    prizeSecond.trim() !== (prizes?.second ?? '') ||
+    prizeThird.trim() !== (prizes?.third ?? '');
 
   async function persistTurns(nextTurns: CeremonyTurn[]) {
     if (busy) return;
@@ -243,7 +318,13 @@ export function RevealScreen({
     setBusy(true);
     try {
       await patchCeremony(groupId, {
-        prizes: { winner: prizeWinner.trim().slice(0, 200), loser: prizeLoser.trim().slice(0, 200) },
+        prizes: {
+          winner: prizeWinner.trim().slice(0, 200),
+          loser: prizeLoser.trim().slice(0, 200),
+          second: prizeSecond.trim().slice(0, 200),
+          third: prizeThird.trim().slice(0, 200),
+        },
+        prizeMode,
       });
     } catch {
       onError(t('error.generic'));
@@ -326,36 +407,190 @@ export function RevealScreen({
         </p>
       ) : (
         <>
+          {mode === 'podium' ? (
+            <section className="podium-card relative space-y-4 overflow-hidden rounded-3xl border border-border bg-surface p-4 sm:p-5">
+              <div className="flex items-center gap-2">
+                <span className="grid size-9 place-items-center rounded-full bg-tertiary/20 text-tertiary">
+                  <Icon name="emoji_events" size={20} />
+                </span>
+                <h3 className="font-display text-lg font-bold">{t('score.podiumTitle')}</h3>
+              </div>
+              {podiumRows.length === 0 ? (
+                <p className="text-sm text-muted">{t('score.podiumEmpty')}</p>
+              ) : (
+                <div className="podium-stage">
+                  {([2, 1, 3] as const).map((place) => {
+                    const row = podiumRows[place - 1];
+                    if (!row) return null;
+                    const member = rowMember(row);
+                    const name = rowName(row);
+                    const pct = Math.round(row.accuracy * 100);
+                    const prize = prizeForPlace(place);
+                    return (
+                      <div key={place} className={`podium-col podium-col-${place}`}>
+                        <div className={`podium-figure podium-figure-${place}`}>
+                          <span className="relative inline-block">
+                            <Avatar
+                              name={name}
+                              photoURL={row.key.startsWith('team:') ? '' : (member?.photoURL ?? '')}
+                              className={`podium-avatar podium-avatar-${place}`}
+                            />
+                            {place === 1 ? (
+                              <span className="podium-crown" aria-hidden="true">
+                                <Icon name="emoji_events" size={16} />
+                              </span>
+                            ) : null}
+                            {place === 1 ? <Burst /> : null}
+                          </span>
+                          <p className="mt-2 w-full truncate text-center text-sm font-semibold">
+                            {name}
+                          </p>
+                          <p className="text-[11px] text-muted">
+                            {t('score.accuracy', { pct })} ·{' '}
+                            {t('score.attempts', { hits: row.hits, attempts: row.attempts })}
+                          </p>
+                          {prize ? <p className={`podium-prize podium-prize-${place}`}>{prize}</p> : null}
+                        </div>
+                        <div className={`podium-bar podium-bar-${place}`}>
+                          <span className="podium-place">{placeLabel[place]}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          ) : mode === 'winner' && winner ? (
+            <section className="spotlight spotlight-winner relative overflow-hidden rounded-3xl border border-success/40 bg-success/10 p-4 sm:p-5">
+              <Burst />
+              <div className="relative flex items-center gap-4">
+                <span className="relative inline-block shrink-0">
+                  <Avatar
+                    name={rowName(winner)}
+                    photoURL={winner.key.startsWith('team:') ? '' : (rowMember(winner)?.photoURL ?? '')}
+                    className="spotlight-avatar size-16 text-xl ring-4 ring-tertiary/60 sm:size-20 sm:text-2xl"
+                  />
+                  <span className="spotlight-badge" aria-hidden="true">
+                    <Icon name="emoji_events" size={16} />
+                  </span>
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-success">
+                    {t('score.winner')}
+                  </p>
+                  <p className="truncate font-display text-xl font-bold">{rowName(winner)}</p>
+                  <p className="text-sm text-muted">
+                    {t('score.accuracy', { pct: Math.round(winner.accuracy * 100) })} ·{' '}
+                    {t('score.attempts', { hits: winner.hits, attempts: winner.attempts })}
+                  </p>
+                  {prizeForPlace(1) ? (
+                    <p className="mt-1.5 inline-flex rounded-full bg-surface px-3 py-1 text-sm font-semibold text-success">
+                      {t('score.prizeWinner')}: {prizeForPlace(1)}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            </section>
+          ) : mode === 'punish' ? (
+            <section className="spotlight spotlight-loser relative overflow-hidden rounded-3xl border border-danger/40 bg-danger/5 p-4 sm:p-5">
+              {loser ? (
+                <div className="relative flex items-center gap-4">
+                  <span className="relative inline-block shrink-0">
+                    <Avatar
+                      name={rowName(loser)}
+                      photoURL={loser.key.startsWith('team:') ? '' : (rowMember(loser)?.photoURL ?? '')}
+                      className="spotlight-avatar-loser size-16 text-xl ring-4 ring-danger/40 sm:size-20 sm:text-2xl"
+                    />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-danger">
+                      {t('score.loser')}
+                    </p>
+                    <p className="truncate font-display text-xl font-bold">{rowName(loser)}</p>
+                    <p className="text-sm text-muted">
+                      {t('score.accuracy', { pct: Math.round(loser.accuracy * 100) })} ·{' '}
+                      {t('score.attempts', { hits: loser.hits, attempts: loser.attempts })}
+                    </p>
+                    {(prizes?.loser ?? '').trim() ? (
+                      <p className="mt-1.5 inline-flex rounded-full bg-surface px-3 py-1 text-sm font-semibold text-danger">
+                        {t('score.prizeLoser')}: {prizes?.loser}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              ) : (
+                <p className="relative text-sm text-muted">{t('score.noLoser')}</p>
+              )}
+            </section>
+          ) : null}
+
           <section className="space-y-3 rounded-2xl border border-border bg-surface p-4">
             <h3 className="font-display text-lg font-bold">{t('score.leaderboard')}</h3>
             <ol className="space-y-2">
               {ranked.map((row, index) => {
                 const isWinner = winner?.key === row.key;
                 const isLoser = loser?.key === row.key && winner?.key !== row.key;
+                const place = placeLabel[index + 1];
+                const inPodium = mode === 'podium' && index < 3 && row.attempts > 0;
+                const rowPrize =
+                  mode === 'podium'
+                    ? inPodium
+                      ? prizeForPlace(index + 1)
+                      : ''
+                    : mode === 'winner' && isWinner
+                      ? prizeForPlace(1)
+                      : mode === 'punish' && isLoser
+                        ? (prizes?.loser ?? '').trim()
+                        : '';
                 const pct = Math.round(row.accuracy * 100);
+                const member = rowMember(row);
                 return (
                   <li
                     key={row.key}
                     className={`flex items-center gap-3 rounded-2xl border p-3 ${
-                      isWinner
-                        ? 'border-success/50 bg-success/10'
-                        : isLoser
-                          ? 'border-danger/40 bg-danger/5'
-                          : 'border-border bg-surface'
+                      mode === 'podium' && inPodium
+                        ? index === 0
+                          ? 'border-tertiary/60 bg-tertiary/10'
+                          : index === 1
+                            ? 'border-border bg-surface shadow-[inset_3px_0_0_#c7cdd1]'
+                            : 'border-border bg-surface shadow-[inset_3px_0_0_#c98c63]'
+                        : mode === 'winner' && isWinner
+                          ? 'border-success/50 bg-success/10'
+                          : mode === 'punish' && isLoser
+                            ? 'border-danger/40 bg-danger/5'
+                            : 'border-border bg-surface'
                     }`}
                   >
-                    <span className="grid size-8 shrink-0 place-items-center rounded-full bg-neutral text-sm font-bold">
-                      {index + 1}
-                    </span>
+                    <div className="relative shrink-0">
+                      <Avatar
+                        name={rowName(row)}
+                        photoURL={row.key.startsWith('team:') ? '' : (member?.photoURL ?? '')}
+                        className="size-10 text-sm"
+                      />
+                      <span className="absolute -bottom-1 -right-1 grid size-5 place-items-center rounded-full border border-border bg-surface text-[10px] font-bold">
+                        {index + 1}
+                      </span>
+                    </div>
                     <div className="min-w-0 flex-1">
                       <p className="flex flex-wrap items-center gap-2 font-semibold">
                         <span className="truncate">{rowName(row)}</span>
-                        {isWinner ? (
+                        {mode === 'podium' && inPodium ? (
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              index === 0
+                                ? 'bg-tertiary text-secondary'
+                                : index === 1
+                                  ? 'bg-[#c7cdd1] text-secondary'
+                                  : 'bg-[#c98c63] text-surface'
+                            }`}
+                          >
+                            {place}
+                          </span>
+                        ) : mode === 'winner' && isWinner ? (
                           <span className="rounded-full bg-success px-2 py-0.5 text-[10px] font-bold uppercase text-surface">
                             {t('score.winner')}
                           </span>
-                        ) : null}
-                        {isLoser ? (
+                        ) : mode === 'punish' && isLoser ? (
                           <span className="rounded-full bg-danger px-2 py-0.5 text-[10px] font-bold uppercase text-surface">
                             {t('score.loser')}
                           </span>
@@ -377,14 +612,17 @@ export function RevealScreen({
                           />
                         </div>
                       ) : null}
-                      {isWinner && (ceremony.prizes?.winner ?? '').trim() ? (
-                        <p className="mt-1 text-xs font-semibold text-success">
-                          {t('score.prizeWinner')}: {ceremony.prizes?.winner}
-                        </p>
-                      ) : null}
-                      {isLoser && (ceremony.prizes?.loser ?? '').trim() ? (
-                        <p className="mt-1 text-xs font-semibold text-danger">
-                          {t('score.prizeLoser')}: {ceremony.prizes?.loser}
+                      {rowPrize ? (
+                        <p
+                          className={`mt-1 text-xs font-semibold ${
+                            mode === 'punish' ? 'text-danger' : 'text-success'
+                          }`}
+                        >
+                          {mode === 'podium'
+                            ? `${place}: ${rowPrize}`
+                            : mode === 'winner'
+                              ? `${t('score.prizeWinner')}: ${rowPrize}`
+                              : `${t('score.prizeLoser')}: ${rowPrize}`}
                         </p>
                       ) : null}
                     </div>
@@ -437,7 +675,14 @@ export function RevealScreen({
               return (
                 <div key={turnIndex} className="space-y-3 rounded-2xl border border-border p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="font-semibold">{nameOf(turn.openerId)}</p>
+                    <div className="flex items-center gap-2">
+                      <Avatar
+                        name={nameOf(turn.openerId)}
+                        photoURL={memberByUid.get(turn.openerId)?.photoURL ?? ''}
+                        className="size-8 text-xs"
+                      />
+                      <p className="font-semibold">{nameOf(turn.openerId)}</p>
+                    </div>
                     <span className="text-xs text-muted">
                       {openedCount} {t('ceremony.giftsOpened')}
                     </span>
@@ -633,37 +878,94 @@ export function RevealScreen({
 
       <section className="space-y-3 rounded-2xl border border-border bg-surface p-4">
         <h3 className="font-display text-lg font-bold">{t('score.prizesTitle')}</h3>
+        <div role="group" aria-label={t('score.prizeMode')} className="space-y-1">
+          <span className="text-sm font-semibold">{t('score.prizeMode')}</span>
+          {isAdmin ? (
+            <div className="flex flex-wrap gap-1.5">
+              {(['winner', 'punish', 'podium'] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={prizeMode === value}
+                  onClick={() => setPrizeMode(value)}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                    prizeMode === value
+                      ? 'bg-secondary text-white'
+                      : 'border border-border text-muted hover:border-secondary'
+                  }`}
+                >
+                  {modeLabel[value]}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted">{modeLabel[mode]}</p>
+          )}
+        </div>
         {isAdmin ? (
           <>
-            <label className="block space-y-1 text-sm">
-              <span className="font-semibold">{t('score.prizeWinner')}</span>
-              <input
-                type="text"
-                value={prizeWinner}
-                maxLength={200}
-                onChange={(event) => setPrizeWinner(event.target.value)}
-                placeholder={t('score.prizeWinnerPlaceholder')}
-                className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm"
-              />
-            </label>
-            <label className="block space-y-1 text-sm">
-              <span className="font-semibold">{t('score.prizeLoser')}</span>
-              <input
-                type="text"
-                value={prizeLoser}
-                maxLength={200}
-                onChange={(event) => setPrizeLoser(event.target.value)}
-                placeholder={t('score.prizeLoserPlaceholder')}
-                className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm"
-              />
-            </label>
+            {prizeMode === 'winner' ? (
+              <label className="block space-y-1 text-sm">
+                <span className="font-semibold">{t('score.prizeWinner')}</span>
+                <input
+                  type="text"
+                  value={prizeWinner}
+                  maxLength={200}
+                  onChange={(event) => setPrizeWinner(event.target.value)}
+                  placeholder={t('score.prizeWinnerPlaceholder')}
+                  className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm"
+                />
+              </label>
+            ) : prizeMode === 'punish' ? (
+              <label className="block space-y-1 text-sm">
+                <span className="font-semibold">{t('score.prizeLoser')}</span>
+                <input
+                  type="text"
+                  value={prizeLoser}
+                  maxLength={200}
+                  onChange={(event) => setPrizeLoser(event.target.value)}
+                  placeholder={t('score.prizeLoserPlaceholder')}
+                  className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm"
+                />
+              </label>
+            ) : (
+              <div className="space-y-3">
+                <label className="block space-y-1 text-sm">
+                  <span className="font-semibold">{t('score.prizeFirst')}</span>
+                  <input
+                    type="text"
+                    value={prizeWinner}
+                    maxLength={200}
+                    onChange={(event) => setPrizeWinner(event.target.value)}
+                    placeholder={t('score.prizeWinnerPlaceholder')}
+                    className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm"
+                  />
+                </label>
+                <label className="block space-y-1 text-sm">
+                  <span className="font-semibold">{t('score.prizeSecond')}</span>
+                  <input
+                    type="text"
+                    value={prizeSecond}
+                    maxLength={200}
+                    onChange={(event) => setPrizeSecond(event.target.value)}
+                    className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm"
+                  />
+                </label>
+                <label className="block space-y-1 text-sm">
+                  <span className="font-semibold">{t('score.prizeThird')}</span>
+                  <input
+                    type="text"
+                    value={prizeThird}
+                    maxLength={200}
+                    onChange={(event) => setPrizeThird(event.target.value)}
+                    className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm"
+                  />
+                </label>
+              </div>
+            )}
             <button
               type="button"
-              disabled={
-                busy ||
-                (prizeWinner.trim() === (ceremony.prizes?.winner ?? '') &&
-                  prizeLoser.trim() === (ceremony.prizes?.loser ?? ''))
-              }
+              disabled={busy || !prizeDirty}
               onClick={() => void savePrizes()}
               className="touch-target rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-surface disabled:opacity-40"
             >
@@ -672,19 +974,34 @@ export function RevealScreen({
           </>
         ) : (
           <>
-            {(ceremony.prizes?.winner ?? '').trim() ? (
+            {mode === 'winner' && (prizes?.winner ?? '').trim() ? (
               <p className="text-sm">
                 <span className="font-semibold">{t('score.prizeWinner')}:</span>{' '}
-                {ceremony.prizes?.winner}
+                {prizes?.winner}
               </p>
             ) : null}
-            {(ceremony.prizes?.loser ?? '').trim() ? (
+            {mode === 'punish' && (prizes?.loser ?? '').trim() ? (
               <p className="text-sm">
                 <span className="font-semibold">{t('score.prizeLoser')}:</span>{' '}
-                {ceremony.prizes?.loser}
+                {prizes?.loser}
               </p>
             ) : null}
-            {!(ceremony.prizes?.winner ?? '').trim() && !(ceremony.prizes?.loser ?? '').trim() ? (
+            {mode === 'podium'
+              ? ([1, 2, 3] as const).map((place) =>
+                  prizeForPlace(place) ? (
+                    <p key={place} className="text-sm">
+                      <span className="font-semibold">{placeLabel[place]}:</span>{' '}
+                      {prizeForPlace(place)}
+                    </p>
+                  ) : null,
+                )
+              : null}
+            {((mode === 'winner' && !(prizes?.winner ?? '').trim()) ||
+              (mode === 'punish' && !(prizes?.loser ?? '').trim()) ||
+              (mode === 'podium' &&
+                !prizeForPlace(1) &&
+                !prizeForPlace(2) &&
+                !prizeForPlace(3))) ? (
               <p className="text-sm text-muted">{t('score.adminOnlyPrizes')}</p>
             ) : null}
           </>
