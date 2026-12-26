@@ -369,11 +369,15 @@ service cloud.firestore {
         && data.get('playedUids', []).size() <= 100
         && data.get('guesses', {}) is map
         && data.get('verdicts', {}) is map
+        && data.get('history', []) is list
+        && data.get('history', []).size() <= 100
+        && data.get('prizes', {}) is map
+        && data.get('revealByTeams', false) is bool
         && data.updatedAt is timestamp
         && data.keys().hasOnly([
              'active', 'mode', 'openerId', 'managerId', 'gifts',
              'aiFinalGuessId', 'aiFinalRevealed', 'aiFinalCorrect', 'playedUids',
-             'guesses', 'verdicts', 'updatedAt',
+             'guesses', 'verdicts', 'history', 'prizes', 'revealByTeams', 'updatedAt',
            ]);
     }
 
@@ -855,6 +859,10 @@ service cloud.firestore {
 
       allow update: if isMember(gid)
         && validCeremony(gid, request.resource.data)
+        // Los premios de la revelación solo los cambia un admin/owner, nunca el gestor ni el
+        // abridor (además de que un miembro cualquiera no puede tocar el resto del documento).
+        && (isAdmin(gid)
+          || request.resource.data.get('prizes', {}) == resource.data.get('prizes', {}))
         && (isAdmin(gid)
           || resource.data.managerId == uid()
           || (request.resource.data.managerId == uid() && resource.data.active == false)

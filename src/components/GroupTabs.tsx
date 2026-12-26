@@ -11,6 +11,7 @@ const LABELS: Record<GroupTab, TranslationKey> = {
   associations: 'tab.associations',
   members: 'tab.members',
   ceremony: 'tab.ceremony',
+  reveal: 'tab.reveal',
   settings: 'tab.settings',
 };
 
@@ -22,13 +23,14 @@ const LABELS: Record<GroupTab, TranslationKey> = {
  * `partner_exchange` does not exist in the bundled Material Icons font (it is a Material Symbols
  * addition), so the closest glyph that *does* exist wins.
  */
-const ICONS: Record<GroupTab, 'redeem' | 'casino' | 'payments' | 'handshake' | 'groups' | 'card_giftcard' | 'settings'> = {
+const ICONS: Record<GroupTab, 'redeem' | 'casino' | 'payments' | 'handshake' | 'groups' | 'card_giftcard' | 'emoji_events' | 'settings'> = {
   wishes: 'redeem',
   draw: 'casino',
   expenses: 'payments',
   associations: 'handshake',
   members: 'groups',
   ceremony: 'card_giftcard',
+  reveal: 'emoji_events',
   settings: 'settings',
 };
 

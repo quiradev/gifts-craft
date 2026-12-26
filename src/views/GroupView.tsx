@@ -25,6 +25,8 @@ import { MemberPage } from './group/MemberPage';
 import { SecretRoom } from './group/SecretRoom';
 import { TeamRoom } from './group/TeamRoom';
 import { CeremonyIdle, CeremonyScreen } from './group/CeremonyScreen';
+import { RevealScreen } from './group/RevealScreen';
+import { canShowReveal } from '../lib/reveal';
 import { subscribeCeremony, startCeremony, saveCeremonyPrivate } from '../data/ceremony';
 import {
   buildCeremonyGifts,
@@ -541,10 +543,17 @@ export function GroupView({
   const exclusionCount = group.exclusions?.length ?? 0;
   const baseTabs = visibleTabs(group.settings, exclusionCount, { isAdmin });
   // La pestaña Entrega está siempre disponible: en reposo muestra la fecha prevista y que aún
-  // no se ha iniciado; mientras hay ceremonia, la partida en vivo.
-  const tabs = [...baseTabs, 'ceremony' as const];
+  // no se ha iniciado; mientras hay ceremonia, la partida en vivo. La de Revelación aparece
+  // cuando hay una entrega cerrada con regalos que puntuar.
+  const showRevealTab = canShowReveal(ceremony);
+  const tabs = [...baseTabs, 'ceremony' as const, ...(showRevealTab ? ['reveal' as const] : [])];
   const resolvedTab = resolveTab(tab, group.settings, exclusionCount, { isAdmin });
-  const activeTab = tab === 'ceremony' ? ('ceremony' as const) : resolvedTab;
+  const activeTab =
+    tab === 'ceremony'
+      ? ('ceremony' as const)
+      : tab === 'reveal' && showRevealTab
+        ? ('reveal' as const)
+        : resolvedTab;
   const startCeremonyHere = async (openerUid: string, giftCount = 1) => {
     const mode = ceremonyModeFor(group.settings);
     let gifts = buildCeremonyGifts(visibleWishes, openerUid, mode);
@@ -788,6 +797,18 @@ export function GroupView({
               hasRevealed={!!ceremony && !ceremony.active && ceremony.gifts.length > 0}
             />
           )
+        ) : null}
+
+        {activeTab === 'reveal' && ceremony && showRevealTab ? (
+          <RevealScreen
+            groupId={groupId}
+            ceremony={ceremony}
+            members={members}
+            teams={associationData.teams}
+            viewerUid={viewerUid}
+            isAdmin={isAdmin}
+            onError={(message) => setToast({ message, tone: 'error' })}
+          />
         ) : null}
 
         {activeTab === 'members' ? (

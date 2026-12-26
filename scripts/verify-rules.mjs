@@ -3164,6 +3164,33 @@ async function main() {
       archived: false, archivedAt: serverTimestamp(), archivedBy: owner.uid, updatedAt: serverTimestamp(),
     }), { allow: true });
 
+  await signInAs(owner);
+  await check('manager saves the reveal history', () =>
+    updateDoc(ceremonyPath, {
+      history: [{
+        openerId: other.uid,
+        gifts: [{
+          id: 'gift-1', title: 'Prueba', opened: true, guessedById: member.uid,
+          correct: false, giverId: member.uid,
+        }],
+        aiFinalGuessId: null,
+        aiFinalCorrect: null,
+      }],
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+  await check('an admin sets the reveal prizes', () =>
+    updateDoc(ceremonyPath, {
+      prizes: { winner: 'Un regalo extra', loser: 'Comprar el regalón de Reyes' },
+      updatedAt: serverTimestamp(),
+    }), { allow: true });
+  await signInAs(member);
+  await check('a plain member cannot change the reveal prizes', () =>
+    updateDoc(ceremonyPath, {
+      prizes: { winner: 'Trampa', loser: '' }, updatedAt: serverTimestamp(),
+    }), { allow: false });
+  await check('a plain member cannot rewrite the reveal history', () =>
+    updateDoc(ceremonyPath, { history: [], updatedAt: serverTimestamp() }), { allow: false });
+
 
   await cleanup(drawGroupId, drawWishIds, drawCode);
 

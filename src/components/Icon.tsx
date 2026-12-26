@@ -55,6 +55,7 @@ export const ICONS = [
   // The wish-symbol catalogue (`src/lib/symbols.ts` picks from these, and a name that is not here
   // does not compile). Everyday objects, because a glyph is what stands in for a missing photo.
   'card_giftcard',
+  'emoji_events',
   'home',
   'spa',
   'flight',

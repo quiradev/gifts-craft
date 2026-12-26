@@ -1,0 +1,874 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { CSSProperties } from 'react';
+import { useI18n } from '../../i18n';
+import { Icon } from '../../components/Icon';
+import { Sheet } from '../../components/Sheet';
+import { patchCeremony } from '../../data/ceremony';
+import type { Member } from '../../data/groups';
+import { giftGivers } from '../../lib/ceremony';
+import type { CeremonyGift, CeremonyState, CeremonyTurn } from '../../lib/ceremony';
+import {
+  addRevealSurprise,
+  computeRevealScores,
+  giftOutcome,
+  patchRevealFinalVerdict,
+  patchRevealGift,
+  pickWinnerLoser,
+  rankRevealScores,
+  revealTurns,
+} from '../../lib/reveal';
+import type { RevealOutcome, RevealScore, RevealTeam } from '../../lib/reveal';
+
+const FLOAT_BITS = Array.from({ length: 14 }, (_, index) => {
+  const angle = (Math.PI * 2 * index) / 14 + (index % 3) * 0.2;
+  const distance = 52 + ((index * 31) % 70);
+  return {
+    dx: Math.round(Math.cos(angle) * distance),
+    dy: Math.round(Math.sin(angle) * distance - 16),
+    rot: 160 + ((index * 47) % 420),
+    delay: (index % 4) * 0.03,
+    tone: ['bg-tertiary', 'bg-primary', 'bg-success', 'bg-secondary'][index % 4],
+  };
+});
+
+/** Animación al marcar un acierto (+1 con confeti) o un fallo (−1). */
+function ScoreFx({
+  x,
+  y,
+  kind,
+  label,
+}: {
+  x: number;
+  y: number;
+  kind: 'hit' | 'miss';
+  label: string;
+}) {
+  return (
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-50 overflow-hidden">
+      {kind === 'hit' ? (
+        <>
+          {FLOAT_BITS.map((bit, index) => (
+            <span
+              key={index}
+              className={`confetti-burst-bit absolute h-2 w-1.5 rounded-sm ${bit.tone ?? ''}`}
+              style={
+                {
+                  left: x,
+                  top: y,
+                  '--delay': `${bit.delay}s`,
+                  '--dx': `${bit.dx}px`,
+                  '--dy': `${bit.dy}px`,
+                  '--rot': `${bit.rot}deg`,
+                } as CSSProperties
+              }
+            />
+          ))}
+        </>
+      ) : null}
+      <span
+        className={`score-float absolute font-display text-3xl font-extrabold drop-shadow-sm ${
+          kind === 'hit' ? 'text-success' : 'text-danger'
+        }`}
+        style={{ left: x, top: y }}
+      >
+        {label}
+      </span>
+    </div>
+  );
+}
+
+function toggleUid(list: readonly string[], uid: string): string[] {
+  return list.includes(uid) ? list.filter((entry) => entry !== uid) : [...list, uid];
+}
+
+export function RevealScreen({
+  groupId,
+  ceremony,
+  members,
+  teams,
+  viewerUid,
+  isAdmin,
+  onError,
+}: {
+  groupId: string;
+  ceremony: CeremonyState;
+  members: Member[];
+  teams: RevealTeam[];
+  viewerUid: string;
+  isAdmin: boolean;
+  onError: (message: string) => void;
+}) {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [fx, setFx] = useState<{
+    key: number;
+    kind: 'hit' | 'miss';
+    x: number;
+    y: number;
+  } | null>(null);
+  const [prizeWinner, setPrizeWinner] = useState(ceremony.prizes?.winner ?? '');
+  const [prizeLoser, setPrizeLoser] = useState(ceremony.prizes?.loser ?? '');
+  const [giverEdit, setGiverEdit] = useState<{
+    turnIndex: number;
+    gift: CeremonyGift;
+    givers: string[];
+    surprise: boolean;
+  } | null>(null);
+  const [surpriseOpen, setSurpriseOpen] = useState(false);
+  const [surpriseFor, setSurpriseFor] = useState('');
+  const [surpriseTitle, setSurpriseTitle] = useState('');
+  const [surpriseGivers, setSurpriseGivers] = useState<string[]>([]);
+  const [surpriseOutcome, setSurpriseOutcome] = useState<RevealOutcome>('pending');
+
+  useEffect(() => {
+    setPrizeWinner(ceremony.prizes?.winner ?? '');
+    setPrizeLoser(ceremony.prizes?.loser ?? '');
+  }, [ceremony.prizes?.winner, ceremony.prizes?.loser]);
+
+  useEffect(() => {
+    if (!fx) return;
+    const timer = window.setTimeout(() => setFx(null), 1050);
+    return () => window.clearTimeout(timer);
+  }, [fx]);
+
+  const nameByUid = useMemo(
+    () => new Map(members.map((member) => [member.uid, member.displayName])),
+    [members],
+  );
+  const nameOf = (uid: string | null) => (uid ? nameByUid.get(uid) ?? '—' : '—');
+  const turns = revealTurns(ceremony);
+  const byTeams = ceremony.revealByTeams === true && teams.length > 0;
+  const teamNameByKey = useMemo(
+    () => new Map(teams.map((team) => [`team:${team.id}`, team.name])),
+    [teams],
+  );
+  const rowName = (row: RevealScore) =>
+    teamNameByKey.get(row.key) ??
+    (row.key.startsWith('team:') ? t('score.teams') : nameOf(row.key.slice(4)));
+
+  const ranked = rankRevealScores(
+    computeRevealScores(turns, {
+      mode: ceremony.mode,
+      memberUids: members.map((member) => member.uid),
+      teams,
+      byTeams,
+    }),
+    rowName,
+  );
+  const { winner, loser } = pickWinnerLoser(ranked);
+  const canScore = isAdmin || viewerUid === ceremony.managerId || viewerUid === ceremony.openerId;
+  const hasContent = turns.some(
+    (turn) =>
+      turn.gifts.some((gift) => gift.opened || gift.surprise === true) ||
+      turn.aiFinalGuessId != null ||
+      turn.aiFinalCorrect != null,
+  );
+
+  async function persistTurns(nextTurns: CeremonyTurn[]) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await patchCeremony(groupId, { history: nextTurns });
+    } catch {
+      onError(t('error.generic'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function fireFx(kind: 'hit' | 'miss', el?: Element | null) {
+    const rect = el?.getBoundingClientRect();
+    const x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
+    const y = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
+    setFx({ key: Date.now(), kind, x, y });
+  }
+
+  function markOutcome(
+    turnIndex: number,
+    gift: CeremonyGift,
+    correct: boolean | null,
+    el?: Element | null,
+  ) {
+    if (correct === true) fireFx('hit', el);
+    else if (correct === false) fireFx('miss', el);
+    void persistTurns(patchRevealGift(turns, turnIndex, gift.id, { correct }));
+  }
+
+  function markFinal(turnIndex: number, correct: boolean | null, el?: Element | null) {
+    if (correct === true) fireFx('hit', el);
+    else if (correct === false) fireFx('miss', el);
+    void persistTurns(patchRevealFinalVerdict(turns, turnIndex, correct));
+  }
+
+  function openGiverEdit(turnIndex: number, gift: CeremonyGift) {
+    setGiverEdit({
+      turnIndex,
+      gift,
+      givers: giftGivers(gift),
+      surprise: gift.surprise === true,
+    });
+  }
+
+  function saveGiverEdit() {
+    if (!giverEdit) return;
+    const givers = giverEdit.givers;
+    const next = patchRevealGift(turns, giverEdit.turnIndex, giverEdit.gift.id, {
+      giverUids: givers,
+      giverId: givers[0] ?? null,
+      surprise: giverEdit.surprise,
+    });
+    setGiverEdit(null);
+    void persistTurns(next);
+  }
+
+  function openSurprise(recipientUid?: string) {
+    setSurpriseFor(recipientUid ?? members[0]?.uid ?? '');
+    setSurpriseTitle('');
+    setSurpriseGivers([]);
+    setSurpriseOutcome('pending');
+    setSurpriseOpen(true);
+  }
+
+  function saveSurprise() {
+    if (!surpriseTitle.trim() || !surpriseFor) return;
+    const next = addRevealSurprise(turns, {
+      id: `surprise-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      recipientUid: surpriseFor,
+      title: surpriseTitle,
+      giverUids: surpriseGivers,
+      outcome: surpriseOutcome,
+    });
+    setSurpriseOpen(false);
+    void persistTurns(next);
+  }
+
+  async function savePrizes() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await patchCeremony(groupId, {
+        prizes: { winner: prizeWinner.trim().slice(0, 200), loser: prizeLoser.trim().slice(0, 200) },
+      });
+    } catch {
+      onError(t('error.generic'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleTeams() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await patchCeremony(groupId, { revealByTeams: !byTeams });
+    } catch {
+      onError(t('error.generic'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const outcomeBadge = (outcome: RevealOutcome) =>
+    outcome === 'hit'
+      ? 'bg-success/15 text-success'
+      : outcome === 'miss'
+        ? 'bg-danger/15 text-danger'
+        : 'bg-neutral text-muted';
+
+  const outcomeLabel = (outcome: RevealOutcome) =>
+    outcome === 'hit' ? t('score.hit') : outcome === 'miss' ? t('score.miss') : t('score.pending');
+
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-5">
+      {fx ? (
+        <ScoreFx
+          key={fx.key}
+          x={fx.x}
+          y={fx.y}
+          kind={fx.kind}
+          label={fx.kind === 'hit' ? t('score.plusOne') : t('score.minusOne')}
+        />
+      ) : null}
+
+      <header className="space-y-2 rounded-3xl border border-border bg-surface p-5">
+        <div className="flex items-center gap-3">
+          <span className="grid size-11 shrink-0 place-items-center rounded-full bg-primary-soft text-primary">
+            <Icon name="emoji_events" size={24} />
+          </span>
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wide text-muted">{t('tab.reveal')}</p>
+            <h2 className="font-display text-xl font-bold">{t('score.title')}</h2>
+          </div>
+        </div>
+        <p className="text-sm text-muted">{t('score.subtitle')}</p>
+        <p className="text-xs text-muted">
+          {t('score.manager', { name: nameOf(ceremony.managerId) })}
+          {canScore ? ` ${t('score.managerHint')}` : ''}
+        </p>
+        {teams.length > 0 && canScore ? (
+          <label className="flex items-start gap-2 rounded-xl border border-border p-3 text-sm">
+            <input
+              type="checkbox"
+              checked={byTeams}
+              disabled={busy}
+              onChange={() => void toggleTeams()}
+              className="mt-0.5 size-4"
+            />
+            <span>
+              <span className="font-semibold">{t('score.teamToggle')}</span>
+              <span className="block text-xs text-muted">{t('score.teamToggleHint')}</span>
+            </span>
+          </label>
+        ) : null}
+      </header>
+
+      {!hasContent ? (
+        <p className="rounded-2xl border border-dashed border-border bg-surface p-4 text-center text-sm text-muted">
+          {t('score.empty')}
+        </p>
+      ) : (
+        <>
+          <section className="space-y-3 rounded-2xl border border-border bg-surface p-4">
+            <h3 className="font-display text-lg font-bold">{t('score.leaderboard')}</h3>
+            <ol className="space-y-2">
+              {ranked.map((row, index) => {
+                const isWinner = winner?.key === row.key;
+                const isLoser = loser?.key === row.key && winner?.key !== row.key;
+                const pct = Math.round(row.accuracy * 100);
+                return (
+                  <li
+                    key={row.key}
+                    className={`flex items-center gap-3 rounded-2xl border p-3 ${
+                      isWinner
+                        ? 'border-success/50 bg-success/10'
+                        : isLoser
+                          ? 'border-danger/40 bg-danger/5'
+                          : 'border-border bg-surface'
+                    }`}
+                  >
+                    <span className="grid size-8 shrink-0 place-items-center rounded-full bg-neutral text-sm font-bold">
+                      {index + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="flex flex-wrap items-center gap-2 font-semibold">
+                        <span className="truncate">{rowName(row)}</span>
+                        {isWinner ? (
+                          <span className="rounded-full bg-success px-2 py-0.5 text-[10px] font-bold uppercase text-surface">
+                            {t('score.winner')}
+                          </span>
+                        ) : null}
+                        {isLoser ? (
+                          <span className="rounded-full bg-danger px-2 py-0.5 text-[10px] font-bold uppercase text-surface">
+                            {t('score.loser')}
+                          </span>
+                        ) : null}
+                      </p>
+                      <p className="text-xs text-muted">
+                        {row.attempts > 0
+                          ? `${t('score.accuracy', { pct })} · ${t('score.attempts', {
+                              hits: row.hits,
+                              attempts: row.attempts,
+                            })}`
+                          : t('score.noAttempts')}
+                      </p>
+                      {row.attempts > 0 ? (
+                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-border">
+                          <div
+                            className="h-full rounded-full bg-success transition-all"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      ) : null}
+                      {isWinner && (ceremony.prizes?.winner ?? '').trim() ? (
+                        <p className="mt-1 text-xs font-semibold text-success">
+                          {t('score.prizeWinner')}: {ceremony.prizes?.winner}
+                        </p>
+                      ) : null}
+                      {isLoser && (ceremony.prizes?.loser ?? '').trim() ? (
+                        <p className="mt-1 text-xs font-semibold text-danger">
+                          {t('score.prizeLoser')}: {ceremony.prizes?.loser}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1 text-xs font-bold">
+                      {row.hits > 0 ? (
+                        <span className="rounded-full bg-success/15 px-2 py-0.5 text-success">
+                          +{row.hits}
+                        </span>
+                      ) : null}
+                      {row.misses > 0 ? (
+                        <span className="rounded-full bg-danger/15 px-2 py-0.5 text-danger">
+                          −{row.misses}
+                        </span>
+                      ) : null}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+
+          <section className="space-y-3 rounded-2xl border border-border bg-surface p-4">
+            <h3 className="font-display text-lg font-bold">{t('score.turnsTitle')}</h3>
+            {canScore ? (
+              <button
+                type="button"
+                onClick={() => openSurprise()}
+                className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-1.5 text-sm font-semibold text-secondary"
+              >
+                <Icon name="add" size={18} />
+                {t('score.addSurprise')}
+              </button>
+            ) : null}
+
+            {turns.map((turn, turnIndex) => {
+              const visibleGifts =
+                ceremony.mode === 'reyes'
+                  ? turn.gifts.filter(
+                      (gift) => gift.opened || gift.surprise === true || gift.correct != null,
+                    )
+                  : turn.gifts.filter((gift) => gift.surprise === true);
+              const openedCount = turn.gifts.filter((gift) => gift.opened).length;
+              if (
+                visibleGifts.length === 0 &&
+                turn.aiFinalGuessId == null &&
+                turn.aiFinalCorrect == null
+              ) {
+                return null;
+              }
+              return (
+                <div key={turnIndex} className="space-y-3 rounded-2xl border border-border p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold">{nameOf(turn.openerId)}</p>
+                    <span className="text-xs text-muted">
+                      {openedCount} {t('ceremony.giftsOpened')}
+                    </span>
+                  </div>
+
+                  {ceremony.mode === 'amigo_invisible' ? (
+                    <div className="space-y-2 rounded-xl border border-border p-3">
+                      <p className="text-sm font-semibold">
+                        {turn.aiFinalGuessId
+                          ? t('score.finalGuess', { name: nameOf(turn.aiFinalGuessId) })
+                          : t('score.finalNoGuess')}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {turn.aiFinalCorrect != null ? (
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                              turn.aiFinalCorrect
+                                ? 'bg-success/15 text-success'
+                                : 'bg-danger/15 text-danger'
+                            }`}
+                          >
+                            {turn.aiFinalCorrect ? t('score.hit') : t('score.miss')}
+                          </span>
+                        ) : null}
+                        {canScore ? (
+                          <>
+                            <span className="text-xs text-muted">{t('score.finalVerdict')}</span>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={(event) =>
+                                markFinal(turnIndex, true, event.currentTarget)
+                              }
+                              aria-pressed={turn.aiFinalCorrect === true}
+                              className={`touch-target rounded-full border px-3 py-1 text-xs font-semibold ${
+                                turn.aiFinalCorrect === true
+                                  ? 'border-success bg-success/15 text-success'
+                                  : 'border-border text-secondary'
+                              }`}
+                            >
+                              {t('score.hit')}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={(event) =>
+                                markFinal(turnIndex, false, event.currentTarget)
+                              }
+                              aria-pressed={turn.aiFinalCorrect === false}
+                              className={`touch-target rounded-full border px-3 py-1 text-xs font-semibold ${
+                                turn.aiFinalCorrect === false
+                                  ? 'border-danger bg-danger/15 text-danger'
+                                  : 'border-border text-secondary'
+                              }`}
+                            >
+                              {t('score.miss')}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void persistTurns(
+                                patchRevealFinalVerdict(turns, turnIndex, null),
+                              )}
+                              className="touch-target rounded-full border border-border px-3 py-1 text-xs font-semibold text-muted"
+                            >
+                              {t('score.clearOutcome')}
+                            </button>
+                          </>
+                        ) : null}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {visibleGifts.map((gift, giftIndex) => {
+                    const outcome = giftOutcome(gift);
+                    const givers = giftGivers(gift);
+                    return (
+                      <div key={gift.id} className="space-y-2 rounded-xl border border-border p-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-semibold">
+                              {gift.title ?? t('ceremony.giftNumber', { n: giftIndex + 1 })}
+                            </p>
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide">
+                              {gift.surprise ? (
+                                <span className="rounded-full bg-tertiary/15 px-2 py-0.5 text-tertiary">
+                                  {t('score.surprise')}
+                                </span>
+                              ) : (
+                                <span className="rounded-full bg-neutral px-2 py-0.5 text-muted">
+                                  {t('score.fromList')}
+                                </span>
+                              )}
+                              <span
+                                className={`rounded-full px-2 py-0.5 normal-case ${outcomeBadge(
+                                  outcome,
+                                )}`}
+                              >
+                                {outcomeLabel(outcome)}
+                              </span>
+                            </div>
+                          </div>
+                          {canScore ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => openGiverEdit(turnIndex, gift)}
+                              className="touch-target rounded-full border border-border px-3 py-1 text-xs font-semibold text-secondary"
+                            >
+                              {t('score.giversLabel')}
+                            </button>
+                          ) : null}
+                        </div>
+
+                        <div className="space-y-0.5 text-xs text-muted">
+                          <p>
+                            {givers.length > 0
+                              ? t('score.giftFrom', {
+                                  names: givers.map((uid) => nameOf(uid)).join(', '),
+                                })
+                              : t('score.unknownGiver')}
+                          </p>
+                          <p>
+                            {gift.guessedById
+                              ? t('score.guess', { name: nameOf(gift.guessedById) })
+                              : t('score.noGuess')}
+                          </p>
+                        </div>
+
+                        {canScore ? (
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={(event) =>
+                                markOutcome(turnIndex, gift, true, event.currentTarget)
+                              }
+                              aria-pressed={gift.correct === true}
+                              className={`touch-target rounded-full border px-3 py-1 text-xs font-semibold ${
+                                gift.correct === true
+                                  ? 'border-success bg-success/15 text-success'
+                                  : 'border-border text-secondary'
+                              }`}
+                            >
+                              {t('score.hit')}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={(event) =>
+                                markOutcome(turnIndex, gift, false, event.currentTarget)
+                              }
+                              aria-pressed={gift.correct === false}
+                              className={`touch-target rounded-full border px-3 py-1 text-xs font-semibold ${
+                                gift.correct === false
+                                  ? 'border-danger bg-danger/15 text-danger'
+                                  : 'border-border text-secondary'
+                              }`}
+                            >
+                              {t('score.miss')}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy || gift.correct == null}
+                              onClick={() => markOutcome(turnIndex, gift, null)}
+                              className="touch-target rounded-full border border-border px-3 py-1 text-xs font-semibold text-muted disabled:opacity-40"
+                            >
+                              {t('score.clearOutcome')}
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+
+                  {canScore && ceremony.mode === 'reyes' ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => openSurprise(turn.openerId)}
+                      className="touch-target inline-flex items-center gap-1 text-xs font-semibold text-secondary"
+                    >
+                      <Icon name="add" size={16} />
+                      {t('score.addSurprise')}
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })}
+          </section>
+        </>
+      )}
+
+      <section className="space-y-3 rounded-2xl border border-border bg-surface p-4">
+        <h3 className="font-display text-lg font-bold">{t('tab.reveal')}</h3>
+        {isAdmin ? (
+          <>
+            <label className="block space-y-1 text-sm">
+              <span className="font-semibold">{t('score.prizeWinner')}</span>
+              <input
+                type="text"
+                value={prizeWinner}
+                maxLength={200}
+                onChange={(event) => setPrizeWinner(event.target.value)}
+                placeholder={t('score.prizeWinnerPlaceholder')}
+                className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block space-y-1 text-sm">
+              <span className="font-semibold">{t('score.prizeLoser')}</span>
+              <input
+                type="text"
+                value={prizeLoser}
+                maxLength={200}
+                onChange={(event) => setPrizeLoser(event.target.value)}
+                placeholder={t('score.prizeLoserPlaceholder')}
+                className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm"
+              />
+            </label>
+            <button
+              type="button"
+              disabled={
+                busy ||
+                (prizeWinner.trim() === (ceremony.prizes?.winner ?? '') &&
+                  prizeLoser.trim() === (ceremony.prizes?.loser ?? ''))
+              }
+              onClick={() => void savePrizes()}
+              className="touch-target rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-surface disabled:opacity-40"
+            >
+              {t('score.savePrizes')}
+            </button>
+          </>
+        ) : (
+          <>
+            {(ceremony.prizes?.winner ?? '').trim() ? (
+              <p className="text-sm">
+                <span className="font-semibold">{t('score.prizeWinner')}:</span>{' '}
+                {ceremony.prizes?.winner}
+              </p>
+            ) : null}
+            {(ceremony.prizes?.loser ?? '').trim() ? (
+              <p className="text-sm">
+                <span className="font-semibold">{t('score.prizeLoser')}:</span>{' '}
+                {ceremony.prizes?.loser}
+              </p>
+            ) : null}
+            {!(ceremony.prizes?.winner ?? '').trim() && !(ceremony.prizes?.loser ?? '').trim() ? (
+              <p className="text-sm text-muted">{t('score.adminOnlyPrizes')}</p>
+            ) : null}
+          </>
+        )}
+      </section>
+
+      <Sheet
+        open={giverEdit !== null}
+        title={t('score.giversLabel')}
+        onClose={() => setGiverEdit(null)}
+        dirty={
+          giverEdit
+            ? giverEdit.surprise !== (giverEdit.gift.surprise === true) ||
+              giverEdit.givers.join(',') !== giftGivers(giverEdit.gift).join(',')
+            : false
+        }
+        footer={(requestClose) => (
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={requestClose}
+              className="touch-target rounded-xl border border-border px-4 py-2 text-sm font-semibold text-secondary"
+            >
+              {t('score.cancel')}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={saveGiverEdit}
+              className="touch-target rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-surface disabled:opacity-40"
+            >
+              {t('score.save')}
+            </button>
+          </div>
+        )}
+      >
+        {giverEdit ? (
+          <div className="space-y-3">
+            <p className="text-sm font-semibold">
+              {giverEdit.gift.title ?? t('ceremony.giftNumber', { n: 1 })}
+            </p>
+            <p className="text-xs text-muted">{t('score.multiGiversHint')}</p>
+            <div className="flex flex-wrap gap-2">
+              {members.map((member) => {
+                const selected = giverEdit.givers.includes(member.uid);
+                return (
+                  <button
+                    key={member.uid}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() =>
+                      setGiverEdit({
+                        ...giverEdit,
+                        givers: toggleUid(giverEdit.givers, member.uid),
+                      })
+                    }
+                    className={`touch-target rounded-full border px-3 py-1.5 text-sm font-semibold ${
+                      selected
+                        ? 'border-primary bg-primary-soft text-primary'
+                        : 'border-border text-secondary'
+                    }`}
+                  >
+                    {member.displayName}
+                  </button>
+                );
+              })}
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={giverEdit.surprise}
+                onChange={(event) =>
+                  setGiverEdit({ ...giverEdit, surprise: event.target.checked })
+                }
+                className="size-4"
+              />
+              {t('score.surprise')}
+            </label>
+          </div>
+        ) : null}
+      </Sheet>
+
+      <Sheet
+        open={surpriseOpen}
+        title={t('score.surpriseTitle')}
+        onClose={() => setSurpriseOpen(false)}
+        dirty={surpriseTitle.trim().length > 0}
+        footer={(requestClose) => (
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={requestClose}
+              className="touch-target rounded-xl border border-border px-4 py-2 text-sm font-semibold text-secondary"
+            >
+              {t('score.cancel')}
+            </button>
+            <button
+              type="button"
+              disabled={busy || !surpriseTitle.trim() || !surpriseFor}
+              onClick={saveSurprise}
+              className="touch-target rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-surface disabled:opacity-40"
+            >
+              {t('score.save')}
+            </button>
+          </div>
+        )}
+      >
+        <div className="space-y-4">
+          <label className="block space-y-1 text-sm">
+            <span className="font-semibold">{t('score.surpriseRecipient')}</span>
+            <select
+              value={surpriseFor}
+              onChange={(event) => setSurpriseFor(event.target.value)}
+              className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm"
+            >
+              {members.map((member) => (
+                <option key={member.uid} value={member.uid}>
+                  {member.displayName}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block space-y-1 text-sm">
+            <span className="font-semibold">{t('score.surpriseName')}</span>
+            <input
+              type="text"
+              value={surpriseTitle}
+              maxLength={200}
+              onChange={(event) => setSurpriseTitle(event.target.value)}
+              className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm"
+            />
+          </label>
+          <div className="space-y-1 text-sm">
+            <span className="font-semibold">{t('score.surpriseGivers')}</span>
+            <p className="text-xs text-muted">{t('score.multiGiversHint')}</p>
+            <div className="flex flex-wrap gap-2">
+              {members.map((member) => {
+                const selected = surpriseGivers.includes(member.uid);
+                return (
+                  <button
+                    key={member.uid}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setSurpriseGivers(toggleUid(surpriseGivers, member.uid))}
+                    className={`touch-target rounded-full border px-3 py-1.5 text-sm font-semibold ${
+                      selected
+                        ? 'border-primary bg-primary-soft text-primary'
+                        : 'border-border text-secondary'
+                    }`}
+                  >
+                    {member.displayName}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="space-y-1">
+            <span className="text-sm font-semibold">{t('score.surpriseOutcome')}</span>
+            <div className="flex flex-wrap gap-2">
+              {(['pending', 'hit', 'miss'] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={surpriseOutcome === value}
+                  onClick={() => setSurpriseOutcome(value)}
+                  className={`touch-target rounded-full border px-3 py-1 text-sm font-semibold ${
+                    surpriseOutcome === value
+                      ? value === 'hit'
+                        ? 'border-success bg-success/15 text-success'
+                        : value === 'miss'
+                          ? 'border-danger bg-danger/15 text-danger'
+                          : 'border-border bg-neutral text-secondary'
+                      : 'border-border text-secondary'
+                  }`}
+                >
+                  {outcomeLabel(value)}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </Sheet>
+    </div>
+  );
+}

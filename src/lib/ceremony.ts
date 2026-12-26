@@ -19,6 +19,23 @@ export type CeremonyGift = {
   correct?: boolean | null;
   /** Solo se escribe cuando hay veredicto de la apuesta (Reyes); nunca en amigo invisible. */
   giverId?: string | null;
+  /** Varios compradores del mismo regalo: la apuesta acierta si coincide con cualquiera. */
+  giverUids?: string[];
+  /** Regalo no listado (sorpresa), añadido en la entrega o en la revelación. */
+  surprise?: boolean;
+};
+
+/** Un turno ya jugado de la ceremonia: quién abrió, sus regalos y su apuesta final en AI. */
+export type CeremonyTurn = {
+  openerId: string;
+  gifts: CeremonyGift[];
+  aiFinalGuessId?: string | null;
+  aiFinalCorrect?: boolean | null;
+};
+
+export type CeremonyPrizes = {
+  winner: string;
+  loser: string;
 };
 
 export type CeremonyPrivateGift = {
@@ -42,6 +59,12 @@ export type CeremonyState = {
   /** Apuestas (giftId -> uid) y veredictos (giftId -> resultado), mutables por cualquier miembro. */
   guesses?: Record<string, string>;
   verdicts?: Record<string, { correct: boolean; giverId: string }>;
+  /** Turnos ya cerrados de la ceremonia (para la revelación y la puntuación). */
+  history?: CeremonyTurn[];
+  /** Premios de la revelación (los configura un admin/owner). */
+  prizes?: CeremonyPrizes;
+  /** Puntuar por colectivos en la revelación (si hay colectivos). */
+  revealByTeams?: boolean;
   updatedAt?: unknown;
 };
 
@@ -116,9 +139,18 @@ export function buildCeremonyPrivateGifts(
 export function guessVerdict(
   guessedById: string | null,
   fromId: string | null | undefined,
+  fromIds?: readonly string[],
 ): { correct: boolean; giverId: string } | null {
-  if (!guessedById || !fromId) return null;
-  return { correct: guessedById === fromId, giverId: fromId };
+  const givers = fromIds && fromIds.length > 0 ? fromIds : fromId ? [fromId] : [];
+  const first = givers[0];
+  if (!guessedById || !first) return null;
+  return { correct: givers.includes(guessedById), giverId: first };
+}
+
+/** Quiénes regalaron un regalo (uno o varios compradores). */
+export function giftGivers(gift: Pick<CeremonyGift, 'giverId' | 'giverUids'>): string[] {
+  if (gift.giverUids && gift.giverUids.length > 0) return gift.giverUids;
+  return gift.giverId ? [gift.giverId] : [];
 }
 
 export function startCeremonyState(input: {
@@ -139,6 +171,9 @@ export function startCeremonyState(input: {
     playedUids: [],
     guesses: {},
     verdicts: {},
+    history: [],
+    prizes: { winner: '', loser: '' },
+    revealByTeams: false,
   };
 }
 
@@ -193,8 +228,70 @@ export function addExtraGift(
       ...(clean ? { title: clean.slice(0, 120) } : {}),
       opened: false,
       guessedById: null,
+      surprise: true,
     },
   ];
+}
+
+/** El turno que está en curso, tal como se guardará en el historial. */
+export function turnFromCeremony(
+  ceremony: Pick<CeremonyState, 'openerId' | 'gifts' | 'aiFinalGuessId' | 'aiFinalCorrect'>,
+  gifts: CeremonyGift[] = ceremony.gifts,
+): CeremonyTurn {
+  return {
+    openerId: ceremony.openerId,
+    gifts,
+    aiFinalGuessId: ceremony.aiFinalGuessId ?? null,
+    aiFinalCorrect: ceremony.aiFinalCorrect ?? null,
+  };
+}
+
+export function turnHasContent(turn: CeremonyTurn): boolean {
+  return (
+    turn.gifts.some((gift) => gift.opened || !!gift.guessedById || gift.surprise === true) ||
+    turn.aiFinalGuessId != null ||
+    turn.aiFinalCorrect != null
+  );
+}
+
+/** Normaliza un regalo tal como se lee de Firestore (documento público o turno del historial). */
+function parseCeremonyGift(
+  entry: unknown,
+  mode: CeremonyMode,
+  allowTitle: boolean,
+  guesses?: Record<string, string>,
+  verdicts?: Record<string, { correct: boolean; giverId: string }>,
+): CeremonyGift | null {
+  if (!entry || typeof entry !== 'object') return null;
+  const record = entry as Record<string, unknown>;
+  if (typeof record.id !== 'string') return null;
+  const guess = guesses?.[record.id];
+  const verdict = verdicts?.[record.id];
+  const giverUids = Array.isArray(record.giverUids)
+    ? record.giverUids.filter((uid): uid is string => typeof uid === 'string' && uid.length > 0)
+    : [];
+  const titleAllowed = mode === 'reyes' || allowTitle;
+  return {
+    id: record.id,
+    ...(typeof record.title === 'string' && titleAllowed ? { title: record.title } : {}),
+    opened: record.opened === true,
+    guessedById: guess ?? (typeof record.guessedById === 'string' ? record.guessedById : null),
+    ...(verdict
+      ? { correct: verdict.correct, giverId: verdict.giverId }
+      : {
+          ...(typeof record.correct === 'boolean' ? { correct: record.correct } : {}),
+          ...(typeof record.giverId === 'string' ? { giverId: record.giverId } : {}),
+        }),
+    ...(giverUids.length > 0 ? { giverUids } : {}),
+    ...(record.surprise === true ? { surprise: true } : {}),
+  };
+}
+
+function parsePrizes(raw: unknown): CeremonyPrizes {
+  const data = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const clean = (value: unknown) =>
+    typeof value === 'string' ? value.slice(0, 200) : '';
+  return { winner: clean(data.winner), loser: clean(data.loser) };
 }
 
 /** Normaliza el documento leído de Firestore; ausente o con forma rara = sin ceremonia. */
@@ -222,23 +319,29 @@ export function normalizeCeremony(raw: unknown): CeremonyState | null {
   const rawGifts = Array.isArray(data.gifts) ? data.gifts : [];
   const gifts: CeremonyGift[] = [];
   for (const entry of rawGifts) {
-    if (!entry || typeof entry !== 'object') continue;
-    const record = entry as Record<string, unknown>;
-    if (typeof record.id !== 'string') continue;
-    const guess = guesses[record.id];
-    const verdict = verdicts[record.id];
-    gifts.push({
-      id: record.id,
-      ...(typeof record.title === 'string' && mode === 'reyes' ? { title: record.title } : {}),
-      opened: record.opened === true,
-      guessedById:
-        guess ?? (typeof record.guessedById === 'string' ? record.guessedById : null),
-      ...(verdict
-        ? { correct: verdict.correct, giverId: verdict.giverId }
-        : {
-            ...(typeof record.correct === 'boolean' ? { correct: record.correct } : {}),
-            ...(typeof record.giverId === 'string' ? { giverId: record.giverId } : {}),
-          }),
+    const gift = parseCeremonyGift(entry, mode, false, guesses, verdicts);
+    if (gift) gifts.push(gift);
+  }
+  const rawHistory = Array.isArray(data.history) ? data.history : [];
+  const history: CeremonyTurn[] = [];
+  for (const rawTurn of rawHistory) {
+    if (!rawTurn || typeof rawTurn !== 'object') continue;
+    const turn = rawTurn as Record<string, unknown>;
+    if (typeof turn.openerId !== 'string') continue;
+    const turnGifts: CeremonyGift[] = [];
+    if (Array.isArray(turn.gifts)) {
+      for (const entry of turn.gifts) {
+        // Los turnos del historial guardan el título ya revelado (en AI solo los añadidos en la
+        // revelación lo traen); la ceremonia en directo sigue sin filtrarlo.
+        const gift = parseCeremonyGift(entry, mode, true);
+        if (gift) turnGifts.push(gift);
+      }
+    }
+    history.push({
+      openerId: turn.openerId,
+      gifts: turnGifts,
+      aiFinalGuessId: typeof turn.aiFinalGuessId === 'string' ? turn.aiFinalGuessId : null,
+      aiFinalCorrect: typeof turn.aiFinalCorrect === 'boolean' ? turn.aiFinalCorrect : null,
     });
   }
   return {
@@ -255,6 +358,9 @@ export function normalizeCeremony(raw: unknown): CeremonyState | null {
       : [],
     guesses,
     verdicts,
+    history,
+    prizes: parsePrizes(data.prizes),
+    revealByTeams: data.revealByTeams === true,
     updatedAt: data.updatedAt,
   };
 }

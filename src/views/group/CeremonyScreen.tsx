@@ -16,6 +16,8 @@ import {
   guessCandidates,
   guessVerdict,
   setGiftOpened,
+  turnFromCeremony,
+  turnHasContent,
 } from '../../lib/ceremony';
 import type { CeremonyGift, CeremonyState } from '../../lib/ceremony';
 import {
@@ -294,18 +296,33 @@ export function CeremonyScreen({
       const revealIds: string[] = [];
       if (ceremony.mode === 'reyes') {
         // Antes de cerrar, completa el autor que falte para que el resumen público lo enseñe.
+        // Si el regalo lo compraron entre varios, se guardan todos para que la apuesta acierte
+        // con cualquiera de ellos.
         for (const gift of ceremony.gifts) {
           const priv = await getCeremonyPrivate(groupId, gift.id);
           if (!priv?.fromId) continue;
           revealIds.push(gift.id);
-          if (!gift.giverId) {
-            gifts = gifts.map((entry) =>
-              entry.id === gift.id ? { ...entry, giverId: priv.fromId } : entry,
-            );
-          }
+          const wish = wishes.find((entry) => entry.id === gift.id);
+          const stateBuyers = wish?.state?.buyerUids ?? [];
+          const givers = stateBuyers.length > 0 ? stateBuyers : [priv.fromId];
+          gifts = gifts.map((entry) =>
+            entry.id === gift.id
+              ? {
+                  ...entry,
+                  giverId: givers[0] ?? entry.giverId ?? null,
+                  ...(givers.length > 0 ? { giverUids: givers } : {}),
+                }
+              : entry,
+          );
         }
       }
-      await patchCeremony(groupId, { active: false, gifts });
+      // El último turno se guarda también en el historial: la pestaña Revelación puntúa todos
+      // los turnos, no solo el que quedó en pantalla al cerrar.
+      const currentTurn = turnFromCeremony(ceremony, gifts);
+      const history = turnHasContent(currentTurn)
+        ? [...(ceremony.history ?? []), currentTurn]
+        : (ceremony.history ?? []);
+      await patchCeremony(groupId, { active: false, gifts, history });
       if (revealIds.length > 0) {
         await markCeremonyPrivateRevealed(groupId, revealIds).catch(() => undefined);
       }
@@ -333,10 +350,16 @@ export function CeremonyScreen({
         guessedById: null,
       }));
     }
+    // Guarda el turno que se acaba en el historial antes de cambiar de abridor.
+    const currentTurn = turnFromCeremony(ceremony);
+    const history = turnHasContent(currentTurn)
+      ? [...(ceremony.history ?? []), currentTurn]
+      : (ceremony.history ?? []);
     await run({
       openerId: nextUid,
       gifts,
       playedUids,
+      history,
       guesses: {},
       verdicts: {},
       aiFinalGuessId: null,

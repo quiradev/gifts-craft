@@ -308,3 +308,33 @@
     animation: brand-float 2.4s ease-in-out infinite;
   }
 }
+
+/* --- Revelación: +1 / −1 al marcar un acierto o un fallo -------------------------------- */
+
+@keyframes score-float {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.6);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -90%) scale(1.2);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -210%) scale(0.9);
+  }
+}
+
+.score-float {
+  transform: translate(-50%, -50%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .score-float {
+    animation: score-float 1s ease-out both;
+  }
+}
