@@ -397,6 +397,15 @@ service cloud.firestore {
         && get(ref).data.get('openerId', '') == who;
     }
 
+    // Cerrada la entrega de Reyes, los regalos ya se han revelado: cada uno puede ver por fin
+    // el estado de su propia lista para poder puntuarla en la clasificación final.
+    function ceremonyFinishedReyes(gid) {
+      let ref = /databases/$(database)/documents/groups/$(gid)/state/ceremony;
+      return exists(ref)
+        && get(ref).data.get('active', false) == false
+        && get(ref).data.get('mode', '') == 'reyes';
+    }
+
     function validCeremonyPrivate(gid, data) {
       return data.fromId is string
         && data.fromId.size() > 0
@@ -968,7 +977,7 @@ service cloud.firestore {
       match /private/{docId} {
         allow read: if isMember(gid)
           && uid() == wishRecipient(gid, wishId)
-          && ceremonyOpenerReyes(gid, uid());
+          && (ceremonyOpenerReyes(gid, uid()) || ceremonyFinishedReyes(gid));
         allow read: if isMember(gid)
           && uid() != wishRecipient(gid, wishId)
           && canReadRecipientList(gid, wishRecipient(gid, wishId));

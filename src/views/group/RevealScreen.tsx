@@ -13,7 +13,8 @@ import type {
   CeremonyState,
   CeremonyTurn,
 } from '../../lib/ceremony';
-import type { Wish } from '../../lib/wishes';
+import type { Wish, WishPrivate } from '../../lib/wishes';
+import { fetchWishStates } from '../../data/wishes';
 import {
   addRevealSurprise,
   computeRevealScores,
@@ -156,6 +157,7 @@ export function RevealScreen({
   const [surpriseTitle, setSurpriseTitle] = useState('');
   const [surpriseGivers, setSurpriseGivers] = useState<string[]>([]);
   const [surpriseOutcome, setSurpriseOutcome] = useState<RevealOutcome>('pending');
+  const [ownStates, setOwnStates] = useState<Map<string, WishPrivate>>(new Map());
 
   useEffect(() => {
     setPrizeWinner(ceremony.prizes?.winner ?? '');
@@ -176,6 +178,26 @@ export function RevealScreen({
     const timer = window.setTimeout(() => setFx(null), 1050);
     return () => window.clearTimeout(timer);
   }, [fx]);
+
+  // Con la entrega de Reyes cerrada, las reglas dejan leer por fin el estado de la propia
+  // lista: se usa para poder cargar también los regalos propios en la clasificación final.
+  useEffect(() => {
+    if (ceremony.mode !== 'reyes' || ceremony.active || !viewerUid) {
+      setOwnStates(new Map());
+      return;
+    }
+    const ownIds = wishes
+      .filter((wish) => wish.recipientUid === viewerUid)
+      .map((wish) => wish.id);
+    if (ownIds.length === 0) return;
+    let cancelled = false;
+    void fetchWishStates(groupId, ownIds).then((states) => {
+      if (!cancelled) setOwnStates(states);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [groupId, ceremony.mode, ceremony.active, viewerUid, wishes]);
 
   const nameByUid = useMemo(
     () => new Map(members.map((member) => [member.uid, member.displayName])),
@@ -258,9 +280,11 @@ export function RevealScreen({
     const out: CeremonyGift[] = [];
     for (const wish of wishes) {
       if (wish.recipientUid !== memberUid || (wish.type ?? 'wish') !== 'wish') continue;
-      if (wish.state?.status !== 'bought' && wish.state?.status !== 'reserved') continue;
-      const buyers = wish.state.buyerUids ?? [];
-      const fallback = wish.state.boughtByUid ?? wish.state.reservedByUid ?? null;
+      const state =
+        wish.state ?? (memberUid === viewerUid ? ownStates.get(wish.id) ?? null : null);
+      if (state?.status !== 'bought' && state?.status !== 'reserved') continue;
+      const buyers = state.buyerUids ?? [];
+      const fallback = state.boughtByUid ?? state.reservedByUid ?? null;
       const givers = buyers.length > 0 ? buyers : fallback ? [fallback] : [];
       out.push({
         id: wish.id,

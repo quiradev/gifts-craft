@@ -3203,6 +3203,13 @@ async function main() {
   await check('a plain member cannot rewrite the reveal history', () =>
     updateDoc(ceremonyPath, { history: [], updatedAt: serverTimestamp() }), { allow: false });
 
+  await signInAs(owner);
+  await check('manager closes the ceremony', () =>
+    updateDoc(ceremonyPath, { active: false, updatedAt: serverTimestamp() }), { allow: true });
+  await signInAs(member);
+  await check('after the Reyes ceremony is closed a member CAN read their own buyer space', () =>
+    getDoc(doc(db, 'groups', drawGroupId, 'wishes', drawWishMember, 'private', 'state')), { allow: true });
+
 
   await cleanup(drawGroupId, drawWishIds, drawCode);
 
