@@ -3125,6 +3125,12 @@ async function main() {
     }), { allow: true });
   await check('manager creates a private gift subdocument', () =>
     setDoc(privatePath, { fromId: member.uid, title: 'Prueba' }), { allow: true });
+  await signInAs(other);
+  await check('the active Reyes opener CAN read their own buyer space', () =>
+    getDoc(doc(db, 'groups', drawGroupId, 'wishes', drawWishOther, 'private', 'state')), { allow: true });
+  await signInAs(member);
+  await check('a non-opener recipient still CANNOT read their own buyer space', () =>
+    getDoc(doc(db, 'groups', drawGroupId, 'wishes', drawWishMember, 'private', 'state')), { allow: false });
   await signInAs(member);
   await check('the giver reads their own private gift subdocument', () =>
     getDoc(privatePath), { allow: true });

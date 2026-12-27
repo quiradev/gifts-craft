@@ -137,6 +137,34 @@ function recordFinancialTransition(input: {
   }
 }
 
+/**
+ * Lee la cara privada de una lista de deseos, ignorando las que las reglas no dejen leer.
+ * Sirve para que el gestor que abre su propio turno en Reyes pueda construir su lista de
+ * regalos: las reglas le permiten leer su propio `private/state` solo mientras es el abridor
+ * activo de una ceremonia de Reyes.
+ */
+export async function fetchWishStates(
+  groupId: string,
+  wishIds: readonly string[],
+): Promise<Map<string, WishPrivate>> {
+  const out = new Map<string, WishPrivate>();
+  if (!db) return out;
+  const firestore = db;
+  await Promise.all(
+    wishIds.map(async (id) => {
+      try {
+        const snapshot = await getDoc(
+          doc(firestore, 'groups', groupId, 'wishes', id, 'private', 'state'),
+        );
+        if (snapshot.exists()) out.set(id, snapshot.data() as WishPrivate);
+      } catch {
+        /* no legible: se queda fuera */
+      }
+    }),
+  );
+  return out;
+}
+
 export function subscribeWishes(
   groupId: string,
   scope: {

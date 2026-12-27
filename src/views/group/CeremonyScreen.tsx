@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n';
 import { db } from '../../firebase';
 import { getMyRecipients } from '../../data/assignments';
 import { BrandMark } from '../../components/BrandMark';
 import { Icon } from '../../components/Icon';
+import { Avatar } from '../../components/ProfilePanel';
 import { Sheet } from '../../components/Sheet';
+import { fetchWishStates } from '../../data/wishes';
+import type { Wish, WishPrivate } from '../../lib/wishes';
 import {
   addExtraGift,
   buildCeremonyGifts,
@@ -27,7 +31,6 @@ import {
   saveCeremonyPrivate,
 } from '../../data/ceremony';
 import type { Member } from '../../data/groups';
-import type { Wish } from '../../lib/wishes';
 
 /**
  * Pantalla de la entrega de regalos en vivo: un solo documento (`state/ceremony`) escuchado por
@@ -71,17 +74,32 @@ function CeremonyConfetti({ x, y }: { x: number; y: number }) {
 }
 
 
-/** Pestaña Entrega cuando no hay ceremonia en directo: muestra la fecha prevista y cómo empezar. */
+/** Pestaña Entrega cuando no hay ceremonia en directo: fecha prevista, o entrega finalizada. */
 export function CeremonyIdle({
   groupId,
   openingAt,
   hasRevealed,
+  finished = false,
+  members = [],
+  mode = 'reyes',
+  onStart,
+  onShowScore,
 }: {
   groupId: string;
   openingAt: number | null;
   hasRevealed: boolean;
+  /** Hay una entrega cerrada con datos: la vista enseña «finalizada» y reiniciar, no la fecha. */
+  finished?: boolean;
+  members?: Member[];
+  mode?: 'reyes' | 'amigo_invisible';
+  onStart?: (openerUid: string, giftCount?: number) => Promise<void>;
+  onShowScore?: () => void;
 }) {
   const { t, locale } = useI18n();
+  const [restartOpen, setRestartOpen] = useState(false);
+  const [openerUid, setOpenerUid] = useState('');
+  const [giftCount, setGiftCount] = useState(1);
+  const [starting, setStarting] = useState(false);
   const dateLabel =
     openingAt !== null
       ? new Intl.DateTimeFormat(locale === 'es' ? 'es-ES' : 'en-GB', {
@@ -89,6 +107,127 @@ export function CeremonyIdle({
           timeStyle: 'short',
         }).format(new Date(openingAt))
       : '';
+
+  const restart = async () => {
+    const opener = openerUid || members[0]?.uid;
+    if (!opener || !onStart || starting) return;
+    setStarting(true);
+    try {
+      await onStart(opener, mode === 'amigo_invisible' ? Math.max(1, Math.min(20, giftCount)) : undefined);
+      setRestartOpen(false);
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  if (finished) {
+    return (
+      <div className="mx-auto w-full max-w-3xl">
+        <section className="space-y-3 rounded-3xl border border-border bg-surface p-6 text-center">
+          <BrandMark variant="gift" size={56} className="mx-auto size-14" />
+          <p className="text-xs font-bold uppercase tracking-wide text-muted">{t('tab.ceremony')}</p>
+          <h2 className="font-display text-xl font-bold">{t('ceremony.idle.finishedTitle')}</h2>
+          <p className="inline-flex rounded-full bg-success/15 px-3 py-1 text-xs font-semibold text-success">
+            {t('ceremony.idle.finished')}
+          </p>
+          <p className="text-sm text-muted">{t('ceremony.idle.finishedHint')}</p>
+          <div className="flex flex-wrap justify-center gap-2 pt-1">
+            {onShowScore ? (
+              <button
+                type="button"
+                onClick={onShowScore}
+                className="touch-target inline-flex items-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-surface"
+              >
+                {t('ceremony.idle.seeScore')}
+              </button>
+            ) : null}
+            {hasRevealed ? (
+              <a
+                href={`#/g/${groupId}/wishes`}
+                className="touch-target inline-flex items-center rounded-xl border border-border px-4 py-2 text-sm font-semibold text-secondary"
+              >
+                {t('ceremony.idle.seeRevealed')}
+              </a>
+            ) : null}
+          </div>
+          {onStart ? (
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenerUid(members[0]?.uid ?? '');
+                  setGiftCount(1);
+                  setRestartOpen(true);
+                }}
+                className="touch-target inline-flex items-center rounded-xl border border-danger/60 px-3 py-1.5 text-xs font-semibold text-danger"
+              >
+                {t('ceremony.idle.restart')}
+              </button>
+            </div>
+          ) : null}
+        </section>
+        {onStart ? (
+          <Sheet
+            open={restartOpen}
+            title={t('ceremony.restartTitle')}
+            onClose={() => setRestartOpen(false)}
+            footer={
+              <>
+                <button
+                  type="button"
+                  onClick={() => setRestartOpen(false)}
+                  className="touch-target flex-1 rounded-xl border border-border px-4 text-sm font-semibold text-muted"
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="button"
+                  disabled={starting || !members.some((member) => member.uid === openerUid)}
+                  onClick={() => void restart()}
+                  className="touch-target flex-1 rounded-xl bg-primary px-4 text-sm font-semibold text-surface disabled:opacity-50"
+                >
+                  {t('ceremony.restartConfirm')}
+                </button>
+              </>
+            }
+          >
+            <p className="text-sm text-muted">{t('ceremony.restartHint')}</p>
+            <label className="mt-3 block text-sm font-semibold">
+              {t('ceremony.startOpener')}
+              <select
+                value={openerUid}
+                onChange={(event) => setOpenerUid(event.target.value)}
+                className="mt-1 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm"
+              >
+                {members.map((member) => (
+                  <option key={member.uid} value={member.uid}>
+                    {member.displayName}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {mode === 'amigo_invisible' ? (
+              <label className="mt-3 block text-sm font-semibold">
+                {t('ceremony.startGiftCount')}
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={giftCount}
+                  onChange={(event) => setGiftCount(Number(event.target.value) || 1)}
+                  className="mt-1 w-28 rounded-xl border border-border bg-surface px-3 py-2 text-sm"
+                />
+                <span className="mt-1 block text-xs font-normal text-muted">
+                  {t('ceremony.startGiftCountHint')}
+                </span>
+              </label>
+            ) : null}
+          </Sheet>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto w-full max-w-3xl">
       <section className="space-y-3 rounded-3xl border border-border bg-surface p-6 text-center">
@@ -125,6 +264,56 @@ export function CeremonyIdle({
   );
 }
 
+/**
+ * Pantalla de «pasa el móvil»: al cambiar de abridor o pasar la gestión a otra persona en el
+ * mismo dispositivo, tapa la entrega hasta que esa persona coge el teléfono. Solo la ve el
+ * dispositivo que hizo el cambio.
+ */
+function PassPhone({
+  member,
+  role,
+  onContinue,
+}: {
+  member: Member | null;
+  role: 'opener' | 'manager';
+  onContinue: () => void;
+}) {
+  const { t } = useI18n();
+  const name = member?.displayName ?? '—';
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('ceremony.passPhone.title', { name })}
+      className="pass-phone fixed inset-0 z-50 flex flex-col items-center justify-center gap-5 bg-surface p-6 text-center"
+    >
+      <span className="pass-phone-avatar relative inline-block">
+        <Avatar name={name} photoURL={member?.photoURL ?? ''} className="size-28 text-4xl" />
+      </span>
+      <div className="space-y-2">
+        <p className="text-xs font-bold uppercase tracking-[0.18em] text-muted">
+          {t('ceremony.passPhone.eyebrow')}
+        </p>
+        <h2 className="font-display text-3xl font-bold">{t('ceremony.passPhone.title', { name })}</h2>
+        <p className="mx-auto max-w-sm text-sm text-muted">
+          {t(role === 'opener' ? 'ceremony.passPhone.opener' : 'ceremony.passPhone.manager', {
+            name,
+          })}
+        </p>
+      </div>
+      <button
+        type="button"
+        autoFocus
+        onClick={onContinue}
+        className="pass-phone-button touch-target rounded-2xl bg-primary px-8 py-3 text-lg font-bold text-surface shadow-sm"
+      >
+        {t('ceremony.passPhone.continue', { name })}
+      </button>
+    </div>,
+    document.body,
+  );
+}
+
 export function CeremonyScreen({
   groupId,
   ceremony,
@@ -149,6 +338,10 @@ export function CeremonyScreen({
   const [extraTitle, setExtraTitle] = useState('');
   const [switchOpen, setSwitchOpen] = useState(false);
   const [handoverOpen, setHandoverOpen] = useState(false);
+  const [passPhone, setPassPhone] = useState<{
+    toUid: string;
+    role: 'opener' | 'manager';
+  } | null>(null);
   const [aiGuessPhase, setAiGuessPhase] = useState(false);
   const [nextOpen, setNextOpen] = useState(false);
   const [spinning, setSpinning] = useState(false);
@@ -175,13 +368,15 @@ export function CeremonyScreen({
   const nameOf = (uid: string | null) =>
     members.find((member) => member.uid === uid)?.displayName ?? '—';
 
-  async function run(patch: Partial<Omit<CeremonyState, 'updatedAt'>>) {
-    if (busy) return;
+  async function run(patch: Partial<Omit<CeremonyState, 'updatedAt'>>): Promise<boolean> {
+    if (busy) return false;
     setBusy(true);
     try {
       await patchCeremony(groupId, patch);
+      return true;
     } catch {
       onError(t('error.generic'));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -294,17 +489,34 @@ export function CeremonyScreen({
     try {
       let gifts = ceremony.gifts;
       const revealIds: string[] = [];
+      // Si quien cierra está abriendo su propio turno, las reglas le dejan leer el estado de
+      // sus deseos mientras la ceremonia sigue activa: de ahí salen los autores que no puede
+      // resolver el subdoc privado (que solo leen el autor y un admin).
+      let selfStates: Map<string, WishPrivate> | null = null;
+      if (ceremony.mode === 'reyes' && ceremony.openerId === viewerUid) {
+        selfStates = await fetchWishStates(
+          groupId,
+          ceremony.gifts.map((gift) => gift.id),
+        );
+      }
       if (ceremony.mode === 'reyes') {
         // Antes de cerrar, completa el autor que falte para que el resumen público lo enseñe.
         // Si el regalo lo compraron entre varios, se guardan todos para que la apuesta acierte
         // con cualquiera de ellos.
         for (const gift of ceremony.gifts) {
           const priv = await getCeremonyPrivate(groupId, gift.id);
-          if (!priv?.fromId) continue;
+          const ownState = selfStates?.get(gift.id);
+          const fallbackFromId =
+            priv?.fromId ??
+            ownState?.buyerUids?.[0] ??
+            ownState?.boughtByUid ??
+            ownState?.reservedByUid ??
+            null;
+          if (!fallbackFromId) continue;
           revealIds.push(gift.id);
           const wish = wishes.find((entry) => entry.id === gift.id);
-          const stateBuyers = wish?.state?.buyerUids ?? [];
-          const givers = stateBuyers.length > 0 ? stateBuyers : [priv.fromId];
+          const stateBuyers = wish?.state?.buyerUids ?? ownState?.buyerUids ?? [];
+          const givers = stateBuyers.length > 0 ? stateBuyers : [fallbackFromId];
           gifts = gifts.map((entry) =>
             entry.id === gift.id
               ? {
@@ -333,15 +545,16 @@ export function CeremonyScreen({
     }
   }
 
-  async function setOpener(nextUid: string, markPlayed = false) {
-    if (!nextUid || nextUid === ceremony.openerId) return;
+  async function setOpener(nextUid: string, markPlayed = false): Promise<boolean> {
+    if (!nextUid || nextUid === ceremony.openerId) return false;
     const playedUids = Array.from(
       new Set([
         ...(ceremony.playedUids ?? []),
         ...(markPlayed ? [ceremony.openerId] : []),
       ]),
     );
-    let gifts = buildCeremonyGifts(wishes, nextUid, ceremony.mode);
+    const selfOpener = ceremony.mode === 'reyes' && nextUid === viewerUid;
+    let gifts = selfOpener ? [] : buildCeremonyGifts(wishes, nextUid, ceremony.mode);
     if (ceremony.mode === 'amigo_invisible') {
       const count = Math.max(1, ceremony.gifts.length);
       gifts = Array.from({ length: count }, (_, index) => ({
@@ -355,7 +568,7 @@ export function CeremonyScreen({
     const history = turnHasContent(currentTurn)
       ? [...(ceremony.history ?? []), currentTurn]
       : (ceremony.history ?? []);
-    await run({
+    const ok = await run({
       openerId: nextUid,
       gifts,
       playedUids,
@@ -366,16 +579,40 @@ export function CeremonyScreen({
       aiFinalRevealed: false,
       aiFinalCorrect: null,
     });
+    if (!ok) return false;
+    if (selfOpener) {
+      // El gestor abre su propio turno: ya es el abridor activo, así que puede leer el estado
+      // de sus deseos (regla `ceremonyOpenerReyes`) y con eso se construyen sus regalos y sus
+      // subdocs privados.
+      const ownStates = await fetchWishStates(
+        groupId,
+        wishes.filter((wish) => wish.recipientUid === viewerUid).map((wish) => wish.id),
+      );
+      const hydrated = wishes.map((wish) =>
+        wish.recipientUid === viewerUid ? { ...wish, state: ownStates.get(wish.id) ?? null } : wish,
+      );
+      const built = buildCeremonyGifts(hydrated, viewerUid, 'reyes');
+      if (built.length > 0) {
+        await run({ gifts: built });
+      }
+      await saveCeremonyPrivate(
+        groupId,
+        buildCeremonyPrivateGifts(hydrated, viewerUid, 'reyes'),
+      ).catch(() => undefined);
+      return true;
+    }
     await saveCeremonyPrivate(
       groupId,
       buildCeremonyPrivateGifts(wishes, nextUid, ceremony.mode),
     ).catch(() => undefined);
+    return true;
   }
 
   async function switchOpener(nextUid: string) {
     if (!nextUid || nextUid === ceremony.openerId) return;
     setSwitchOpen(false);
-    await setOpener(nextUid);
+    const ok = await setOpener(nextUid);
+    if (ok && nextUid !== viewerUid) setPassPhone({ toUid: nextUid, role: 'opener' });
   }
 
   async function chooseNext(nextUid: string, originEl?: Element | null) {
@@ -384,7 +621,8 @@ export function CeremonyScreen({
     setSpinning(false);
     setRouletteName('');
     if (originEl) fireConfettiFrom(originEl);
-    await setOpener(nextUid, true);
+    const ok = await setOpener(nextUid, true);
+    if (ok && nextUid !== viewerUid) setPassPhone({ toUid: nextUid, role: 'opener' });
   }
 
   function spinRoulette() {
@@ -413,27 +651,25 @@ export function CeremonyScreen({
     step();
   }
 
-  /** El gestor ve los títulos; el abridor solo cuando el regalo está abierto. */
-  const seesAllTitles = viewerUid === ceremony.managerId;
+  /**
+   * El gestor, un admin y el propio abridor ven los títulos de todos los regalos del turno
+   * (el abridor para saber qué le toca abrir; el gestor/admin para coordinar). El resto ve el
+   * título solo cuando el regalo ya está abierto.
+   */
+  const seesAllTitles =
+    viewerUid === ceremony.managerId || viewerUid === ceremony.openerId || isAdmin;
   const titleFor = (gift: CeremonyGift, index: number) => {
     if (ceremony.mode === 'amigo_invisible') return t('ceremony.giftNumber', { n: index + 1 });
     if (gift.title && (gift.opened || seesAllTitles)) return gift.title;
     return t('ceremony.giftHidden');
   };
   const handoverCandidates = members.filter(
-    (member) => member.uid !== ceremony.managerId && member.uid !== ceremony.openerId,
+    (member) => member.uid !== ceremony.managerId,
   );
-  /**
-   * Posibles siguientes abridores: todos menos el gestor y quien está abriendo ahora. Con dos
-   * personas no queda nadie más, así que el gestor entra también como siguiente abridor.
-   */
-  const regularNext = members.filter(
-    (member) => member.uid !== ceremony.managerId && member.uid !== ceremony.openerId,
+  /** Posibles siguientes abridores: cualquiera menos quien está abriendo ahora (gestor incluido). */
+  const nextCandidates = members.filter(
+    (member) => member.uid !== ceremony.openerId,
   );
-  const nextCandidates =
-    regularNext.length > 0
-      ? regularNext
-      : members.filter((member) => member.uid !== ceremony.openerId);
   const playedUids = new Set(ceremony.playedUids ?? []);
 
   const candidates = guessCandidates(members, ceremony.openerId);
@@ -443,6 +679,13 @@ export function CeremonyScreen({
   return (
     <div className="mx-auto w-full max-w-3xl space-y-5">
       {burst ? <CeremonyConfetti key={burst.key} x={burst.x} y={burst.y} /> : null}
+      {passPhone ? (
+        <PassPhone
+          member={members.find((member) => member.uid === passPhone.toUid) ?? null}
+          role={passPhone.role}
+          onContinue={() => setPassPhone(null)}
+        />
+      ) : null}
       <header className="space-y-3 rounded-3xl border border-success/40 bg-success/10 p-4">
         <div className="flex items-center gap-3">
           <BrandMark variant="gift" size={44} className="size-11 shrink-0" />
@@ -860,7 +1103,12 @@ export function CeremonyScreen({
               disabled={busy}
               onClick={() => {
                 setHandoverOpen(false);
-                void run({ managerId: member.uid });
+                void (async () => {
+                  const ok = await run({ managerId: member.uid });
+                  if (ok && member.uid !== viewerUid) {
+                    setPassPhone({ toUid: member.uid, role: 'manager' });
+                  }
+                })();
               }}
               className="touch-target flex w-full items-center justify-between rounded-xl border border-border px-4 text-left text-sm font-semibold text-secondary"
             >
@@ -877,25 +1125,23 @@ export function CeremonyScreen({
       >
         <p className="mb-3 text-sm text-muted">{t('ceremony.switchHint')}</p>
         <div className="space-y-2">
-          {members
-            .filter((member) => member.uid !== ceremony.managerId)
-            .map((member) => (
-              <button
-                key={member.uid}
-                type="button"
-                disabled={busy}
-                onClick={() => void switchOpener(member.uid)}
-                aria-pressed={member.uid === ceremony.openerId}
-                className={`touch-target flex w-full items-center justify-between rounded-xl border px-4 text-left text-sm font-semibold ${
-                  member.uid === ceremony.openerId
-                    ? 'border-primary bg-primary-soft text-primary'
-                    : 'border-border text-secondary'
-                }`}
-              >
-                {member.displayName}
-                {member.uid === ceremony.openerId ? <Icon name="check" size={18} /> : null}
-              </button>
-            ))}
+          {members.map((member) => (
+            <button
+              key={member.uid}
+              type="button"
+              disabled={busy}
+              onClick={() => void switchOpener(member.uid)}
+              aria-pressed={member.uid === ceremony.openerId}
+              className={`touch-target flex w-full items-center justify-between rounded-xl border px-4 text-left text-sm font-semibold ${
+                member.uid === ceremony.openerId
+                  ? 'border-primary bg-primary-soft text-primary'
+                  : 'border-border text-secondary'
+              }`}
+            >
+              {member.displayName}
+              {member.uid === ceremony.openerId ? <Icon name="check" size={18} /> : null}
+            </button>
+          ))}
         </div>
       </Sheet>
     </div>

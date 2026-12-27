@@ -4,7 +4,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { subscribeGroup, isMemberOf, subscribeMembers } from '../data/groups';
 import type { Group, Member, Role } from '../data/groups';
 import { forgetGroup } from '../data/groupAdmin';
-import { subscribeWishes } from '../data/wishes';
+import { subscribeWishes, fetchWishStates } from '../data/wishes';
 import type { WishFeed } from '../data/wishes';
 import { WISH_IMAGE_REF, needsEveryWishState, redactFor } from '../lib/wishes';
 import { canSeeGiftPrice, giversByRecipient, redactGiftPrice } from '../lib/audience';
@@ -27,7 +27,7 @@ import { TeamRoom } from './group/TeamRoom';
 import { CeremonyIdle, CeremonyScreen } from './group/CeremonyScreen';
 import { RevealScreen } from './group/RevealScreen';
 import { canShowReveal } from '../lib/reveal';
-import { subscribeCeremony, startCeremony, saveCeremonyPrivate } from '../data/ceremony';
+import { subscribeCeremony, startCeremony, saveCeremonyPrivate, patchCeremony } from '../data/ceremony';
 import {
   buildCeremonyGifts,
   buildCeremonyPrivateGifts,
@@ -576,7 +576,8 @@ export function GroupView({
   const showScorePane = ceremony !== null && (ceremony.active || canShowReveal(ceremony));
   const startCeremonyHere = async (openerUid: string, giftCount = 1) => {
     const mode = ceremonyModeFor(group.settings);
-    let gifts = buildCeremonyGifts(visibleWishes, openerUid, mode);
+    const selfOpener = mode === 'reyes' && openerUid === viewerUid;
+    let gifts = selfOpener ? [] : buildCeremonyGifts(visibleWishes, openerUid, mode);
     // En amigo invisible las listas ajenas no se leen: el gestor fija el número de regalos
     // (contador) al iniciar; se crean genéricos sin título ni autor.
     if (mode === 'amigo_invisible') {
@@ -587,10 +588,35 @@ export function GroupView({
         guessedById: null,
       }));
     }
-    await startCeremony(
-      group.id,
-      startCeremonyState({ mode, managerId: viewerUid, openerId: openerUid, gifts }),
-    );
+    const nextState = startCeremonyState({ mode, managerId: viewerUid, openerId: openerUid, gifts });
+    // Una entrega nueva conserva los premios (trofeo/castigo y modalidad) de la anterior.
+    if (ceremony && !ceremony.active) {
+      if (ceremony.prizes) nextState.prizes = ceremony.prizes;
+      if (ceremony.prizeMode) nextState.prizeMode = ceremony.prizeMode;
+      if (ceremony.revealByTeams) nextState.revealByTeams = ceremony.revealByTeams;
+    }
+    await startCeremony(group.id, nextState);
+    if (selfOpener) {
+      // El gestor que abre su propio turno no puede ver el estado de su lista hasta que la
+      // ceremonia está activa y él es el abridor (regla `ceremonyOpenerReyes`). Con la
+      // ceremonia ya creada se lee su estado y se construyen sus regalos.
+      const ownStates = await fetchWishStates(
+        group.id,
+        visibleWishes.filter((wish) => wish.recipientUid === viewerUid).map((wish) => wish.id),
+      );
+      const hydrated = visibleWishes.map((wish) =>
+        wish.recipientUid === viewerUid ? { ...wish, state: ownStates.get(wish.id) ?? null } : wish,
+      );
+      const built = buildCeremonyGifts(hydrated, viewerUid, 'reyes');
+      if (built.length > 0) {
+        await patchCeremony(group.id, { gifts: built }).catch(() => undefined);
+      }
+      await saveCeremonyPrivate(
+        group.id,
+        buildCeremonyPrivateGifts(hydrated, viewerUid, 'reyes'),
+      ).catch(() => undefined);
+      return;
+    }
     await saveCeremonyPrivate(
       group.id,
       buildCeremonyPrivateGifts(visibleWishes, openerUid, mode),
@@ -852,6 +878,11 @@ export function GroupView({
                 groupId={groupId}
                 openingAt={group.settings.openingAt}
                 hasRevealed={!!ceremony && !ceremony.active && ceremony.gifts.length > 0}
+                finished={!!ceremony && !ceremony.active && canShowReveal(ceremony)}
+                members={members}
+                mode={ceremonyModeFor(group.settings)}
+                onStart={startCeremonyHere}
+                onShowScore={() => setCeremonyPaneChoice('score')}
               />
             )}
           </div>

@@ -63,7 +63,10 @@ export function MembersTab({
   const [giftCount, setGiftCount] = useState(1);
   const [starting, setStarting] = useState(false);
   const ceremonyMode = ceremonyModeFor(group.settings);
-  const potentialOpeners = members.filter((member) => member.uid !== viewerUid);
+  // El propio gestor también puede abrir sus regalos: la ceremonia activa le deja leer el
+  // estado de su lista mientras es el abridor. Antes se excluía a sí mismo y no había forma
+  // de que le tocara abrir sin otro móvil.
+  const potentialOpeners = members;
   const openerName = members.find((member) => member.uid === ceremony?.openerId)?.displayName ?? '—';
   const managerName = members.find((member) => member.uid === ceremony?.managerId)?.displayName ?? '—';
 

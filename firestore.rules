@@ -387,6 +387,16 @@ service cloud.firestore {
       return exists(ref) && get(ref).data.get('managerId', '') == uid();
     }
 
+    // El abridor de su propio turno en Reyes puede leer el estado de sus deseos mientras dura
+    // ese turno: es la única forma de construir su lista de regalos cuando el gestor abre.
+    function ceremonyOpenerReyes(gid, who) {
+      let ref = /databases/$(database)/documents/groups/$(gid)/state/ceremony;
+      return exists(ref)
+        && get(ref).data.get('active', false) == true
+        && get(ref).data.get('mode', '') == 'reyes'
+        && get(ref).data.get('openerId', '') == who;
+    }
+
     function validCeremonyPrivate(gid, data) {
       return data.fromId is string
         && data.fromId.size() > 0
@@ -956,6 +966,9 @@ service cloud.firestore {
       // instead of cosmetic — and the answer comes from the parent wish, not from the copy
       // this document carries.
       match /private/{docId} {
+        allow read: if isMember(gid)
+          && uid() == wishRecipient(gid, wishId)
+          && ceremonyOpenerReyes(gid, uid());
         allow read: if isMember(gid)
           && uid() != wishRecipient(gid, wishId)
           && canReadRecipientList(gid, wishRecipient(gid, wishId));
