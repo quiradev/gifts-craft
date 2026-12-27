@@ -1020,6 +1020,8 @@ export const es: Record<keyof typeof en, string> = {
   'score.manager': '{name} puntúa la revelación.',
   'score.managerHint': 'El gestor, quien abre o un admin pueden marcar quién regaló cada cosa y si la apuesta acertó.',
   'score.empty': 'Todavía no hay regalos abiertos que revelar.',
+  'score.noTurnGifts': 'Sin regalos en su turno. Puedes cargar los de su lista o añadir un regalo sorpresa.',
+  'score.loadListGifts': 'Cargar regalos de la lista ({count})',
   'score.teamToggle': 'Puntuar por equipos',
   'score.teamToggleHint': 'Suma a todos los del mismo colectivo.',
   'score.leaderboard': 'Clasificación',

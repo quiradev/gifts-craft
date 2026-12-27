@@ -1015,6 +1015,8 @@ export const en = {
   'score.manager': '{name} scores the reveal.',
   'score.managerHint': 'The manager, the opener or an admin can mark who gave each present and whether the guess was right.',
   'score.empty': 'There are no opened presents to reveal yet.',
+  'score.noTurnGifts': 'No presents in this turn. You can load their list presents or add a surprise present.',
+  'score.loadListGifts': 'Load list presents ({count})',
   'score.teamToggle': 'Score by team',
   'score.teamToggleHint': 'Adds up everyone in the same collective.',
   'score.leaderboard': 'Scoreboard',

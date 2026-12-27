@@ -13,6 +13,7 @@ import type {
   CeremonyState,
   CeremonyTurn,
 } from '../../lib/ceremony';
+import type { Wish } from '../../lib/wishes';
 import {
   addRevealSurprise,
   computeRevealScores,
@@ -117,6 +118,7 @@ export function RevealScreen({
   ceremony,
   members,
   teams,
+  wishes,
   viewerUid,
   isAdmin,
   onError,
@@ -125,6 +127,7 @@ export function RevealScreen({
   ceremony: CeremonyState;
   members: Member[];
   teams: RevealTeam[];
+  wishes: Wish[];
   viewerUid: string;
   isAdmin: boolean;
   onError: (message: string) => void;
@@ -246,6 +249,46 @@ export function RevealScreen({
       setBusy(false);
     }
   }
+
+  /** Ids de regalos que ya están en algún turno (para no duplicar al cargar de la lista). */
+  const assignedGiftIds = new Set(turns.flatMap((turn) => turn.gifts.map((gift) => gift.id)));
+  /** Regalos comprados/reservados de la lista de una persona, con sus compradores como regalantes. */
+  const listGiftsFor = (memberUid: string): CeremonyGift[] => {
+    if (ceremony.mode !== 'reyes') return [];
+    const out: CeremonyGift[] = [];
+    for (const wish of wishes) {
+      if (wish.recipientUid !== memberUid || (wish.type ?? 'wish') !== 'wish') continue;
+      if (wish.state?.status !== 'bought' && wish.state?.status !== 'reserved') continue;
+      const buyers = wish.state.buyerUids ?? [];
+      const fallback = wish.state.boughtByUid ?? wish.state.reservedByUid ?? null;
+      const givers = buyers.length > 0 ? buyers : fallback ? [fallback] : [];
+      out.push({
+        id: wish.id,
+        title: wish.title,
+        opened: true,
+        guessedById: null,
+        ...(givers.length > 0 ? { giverId: givers[0], giverUids: givers } : {}),
+      });
+    }
+    return out;
+  };
+  const missingListGifts = (memberUid: string): CeremonyGift[] =>
+    listGiftsFor(memberUid).filter((gift) => !assignedGiftIds.has(gift.id));
+  function loadListGifts(memberUid: string) {
+    if (busy) return;
+    const gifts = missingListGifts(memberUid);
+    if (gifts.length === 0) return;
+    const existing = turns.findIndex((turn) => turn.openerId === memberUid);
+    const nextTurns =
+      existing >= 0
+        ? turns.map((turn, index) =>
+            index === existing ? { ...turn, gifts: [...turn.gifts, ...gifts] } : turn,
+          )
+        : [...turns, { openerId: memberUid, gifts }];
+    void persistTurns(nextTurns);
+  }
+  const turnOpenerUids = new Set(turns.map((turn) => turn.openerId));
+  const missingTurnMembers = members.filter((member) => !turnOpenerUids.has(member.uid));
 
   function fireFx(kind: 'hit' | 'miss', el?: Element | null) {
     const rect = el?.getBoundingClientRect();
@@ -401,12 +444,7 @@ export function RevealScreen({
         ) : null}
       </header>
 
-      {turns.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border bg-surface p-4 text-center text-sm text-muted">
-          {t('score.empty')}
-        </p>
-      ) : (
-        <>
+      <>
           {mode === 'podium' ? (
             <section className="podium-card relative space-y-4 overflow-hidden rounded-3xl border border-border bg-surface p-4 sm:p-5">
               <div className="flex items-center gap-2">
@@ -658,22 +696,35 @@ export function RevealScreen({
             ) : null}
 
             {turns.map((turn, turnIndex) => {
+              // En la entregada cerrada ya no hay spoilers que proteger: se muestran todos los
+              // regalos del turno (abiertos o no) para poder puntuarlos. En AI solo las sorpresas
+              // (los regalos genéricos no se puntúan uno a uno).
               const visibleGifts =
                 ceremony.mode === 'reyes'
-                  ? turn.gifts.filter(
-                      (gift) => gift.opened || gift.surprise === true || gift.correct != null,
-                    )
+                  ? ceremony.active
+                    ? turn.gifts.filter(
+                        (gift) => gift.opened || gift.surprise === true || gift.correct != null,
+                      )
+                    : turn.gifts
                   : turn.gifts.filter((gift) => gift.surprise === true);
               const openedCount = turn.gifts.filter((gift) => gift.opened).length;
-              if (
+              const pendingListGifts =
+                canScore && ceremony.mode === 'reyes' && !ceremony.active
+                  ? missingListGifts(turn.openerId)
+                  : [];
+              const showNoGifts =
                 visibleGifts.length === 0 &&
-                turn.aiFinalGuessId == null &&
-                turn.aiFinalCorrect == null
-              ) {
-                return null;
-              }
+                (ceremony.mode === 'reyes' ||
+                  (turn.aiFinalGuessId == null && turn.aiFinalCorrect == null));
               return (
-                <div key={turnIndex} className="space-y-3 rounded-2xl border border-border p-3">
+                <div
+                  key={turnIndex}
+                  className={`space-y-3 rounded-2xl border p-3 ${
+                    visibleGifts.length === 0 && showNoGifts
+                      ? 'border-dashed border-border'
+                      : 'border-border'
+                  }`}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Avatar
@@ -687,6 +738,12 @@ export function RevealScreen({
                       {openedCount} {t('ceremony.giftsOpened')}
                     </span>
                   </div>
+
+                  {showNoGifts ? (
+                    <p className="rounded-xl border border-dashed border-border p-3 text-xs text-muted">
+                      {t('score.noTurnGifts')}
+                    </p>
+                  ) : null}
 
                   {ceremony.mode === 'amigo_invisible' ? (
                     <div className="space-y-2 rounded-xl border border-border p-3">
@@ -858,23 +915,86 @@ export function RevealScreen({
                     );
                   })}
 
-                  {canScore && ceremony.mode === 'reyes' ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => openSurprise(turn.openerId)}
-                      className="touch-target inline-flex items-center gap-1 text-xs font-semibold text-secondary"
-                    >
-                      <Icon name="add" size={16} />
-                      {t('score.addSurprise')}
-                    </button>
+                  {canScore ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {pendingListGifts.length > 0 ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => loadListGifts(turn.openerId)}
+                          className="touch-target rounded-xl border border-border px-3 py-1.5 text-xs font-semibold text-secondary disabled:opacity-40"
+                        >
+                          {t('score.loadListGifts', { count: pendingListGifts.length })}
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => openSurprise(turn.openerId)}
+                        className="touch-target inline-flex items-center gap-1 text-xs font-semibold text-secondary disabled:opacity-40"
+                      >
+                        <Icon name="add" size={16} />
+                        {t('score.addSurprise')}
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+            {missingTurnMembers.map((member) => {
+              const pendingListGifts =
+                canScore && ceremony.mode === 'reyes' && !ceremony.active
+                  ? missingListGifts(member.uid)
+                  : [];
+              return (
+                <div
+                  key={`missing-${member.uid}`}
+                  className="space-y-3 rounded-2xl border border-dashed border-border p-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Avatar
+                        name={member.displayName}
+                        photoURL={member.photoURL}
+                        className="size-8 text-xs"
+                      />
+                      <p className="font-semibold">{member.displayName}</p>
+                    </div>
+                    <span className="rounded-full bg-neutral px-2.5 py-0.5 text-[11px] font-semibold text-muted">
+                      {t('score.noAttempts')}
+                    </span>
+                  </div>
+                  <p className="rounded-xl border border-dashed border-border p-3 text-xs text-muted">
+                    {t('score.noTurnGifts')}
+                  </p>
+                  {canScore ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {pendingListGifts.length > 0 ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => loadListGifts(member.uid)}
+                          className="touch-target rounded-xl border border-border px-3 py-1.5 text-xs font-semibold text-secondary disabled:opacity-40"
+                        >
+                          {t('score.loadListGifts', { count: pendingListGifts.length })}
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => openSurprise(member.uid)}
+                        className="touch-target inline-flex items-center gap-1 rounded-xl border border-border px-3 py-1.5 text-xs font-semibold text-secondary disabled:opacity-40"
+                      >
+                        <Icon name="add" size={16} />
+                        {t('score.addSurprise')}
+                      </button>
+                    </div>
                   ) : null}
                 </div>
               );
             })}
           </section>
-        </>
-      )}
+      </>
 
       <section className="space-y-3 rounded-2xl border border-border bg-surface p-4">
         <h3 className="font-display text-lg font-bold">{t('score.prizesTitle')}</h3>

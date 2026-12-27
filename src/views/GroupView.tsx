@@ -858,6 +858,7 @@ export function GroupView({
                 ceremony={ceremony}
                 members={members}
                 teams={associationData.teams}
+                wishes={visibleWishes}
                 viewerUid={viewerUid}
                 isAdmin={isAdmin}
                 onError={(message) => setToast({ message, tone: 'error' })}
